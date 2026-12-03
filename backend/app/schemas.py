@@ -1,0 +1,41 @@
+from typing import Any, Dict, Optional
+from pydantic import BaseModel, Field, field_validator
+
+VALID_CATEGORIES = {
+    "order_issue",
+    "refund_request",
+    "product_inquiry",
+    "delivery_issue",
+    "general_support",
+}
+
+class SupportRequest(BaseModel):
+    category: str = Field(..., description="Support category classification")
+    customer_message: str = Field(..., min_length=1, max_length=2000, description="Customer inquiry message")
+    customer_id: Optional[str] = Field(None, description="Customer identifier e.g. CUST-1001")
+    order_id: Optional[str] = Field(None, description="Order identifier e.g. ORD-1042")
+
+    @field_validator("category")
+    @classmethod
+    def case_must_be_valid(cls, v: str) -> str:
+        v_lower = v.strip().lower()
+        if v_lower not in VALID_CATEGORIES:
+            raise ValueError(f"Invalid category '{v}'. Must be one of: {list(VALID_CATEGORIES)}")
+        return v_lower
+
+    @field_validator("customer_message")
+    @classmethod
+    def message_must_not_be_empty(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("Customer message cannot be empty or whitespace.")
+        return v.strip()
+
+
+class SupportResponse(BaseModel):
+    success: bool
+    category: str
+    context_type: str
+    context: Dict[str, Any]
+    assistant_instructions: str
+    requires_human_review: bool
+    actions_performed: bool = False
