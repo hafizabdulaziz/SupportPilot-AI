@@ -51,3 +51,7 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Local-only project notes
+.py
+commands.md
