@@ -1,0 +1,53 @@
+﻿# Git
+.git
+
+# Environment files and private credentials
+.env
+*.env
+.env.local
+.env.production
+!.env.example
+
+# Python Virtual Environments
+venv/
+.venv/
+ENV/
+env/
+
+# Python & Pytest Caches
+__pycache__/
+*.py[cod]
+*.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node modules & Frontend build output
+node_modules/
+dist/
+build/
+.vite/
+
+# Database files
+*.db
+*.sqlite3
+*.sqlite
+
+# n8n data & backups
+n8n_data/
+n8n_data_backup.tar.gz
+*.tar.gz
+*.bak
+
+# Logs and temporary files
+*.log
+tmp/
+.temp/
+
+# Editor and OS generated files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
