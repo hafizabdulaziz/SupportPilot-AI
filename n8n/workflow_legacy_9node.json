@@ -1,0 +1,166 @@
+{
+  "name": "NexusSupport AI Customer Support Automation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "node_manual_trigger_01",
+      "name": "When clicking 'Execute workflow'",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node_webhook_01",
+      "name": "Production Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [240, 500],
+      "webhookId": "support-webhook-v1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.item.json.body || $input.item.json;\nreturn [{\n  json: {\n    category: body.category || 'general_support',\n    customer_message: body.customer_message || body.message || '',\n    customer_id: body.customer_id || 'CUST-1001',\n    order_id: body.order_id || null\n  }\n}];"
+      },
+      "id": "node_normalize_01",
+      "name": "Input Normalization",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 400]
+    },
+    {
+      "parameters": {
+        "model": "llama3.2:3b",
+        "prompt": "Classify the customer message into one of these exact categories: order_issue, refund_request, delivery_issue, product_inquiry, general_support. Message: {{$json.customer_message}}"
+      },
+      "id": "node_classifier_01",
+      "name": "AI Intent Classifier",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.5,
+      "position": [720, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/api/support/context",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"category\": \"{{ $json.category }}\",\n  \"customer_message\": \"{{ $json.customer_message }}\",\n  \"customer_id\": \"{{ $json.customer_id }}\",\n  \"order_id\": \"{{ $json.order_id }}\"\n}",
+        "options": {}
+      },
+      "id": "node_fastapi_01",
+      "name": "FastAPI Context Retrieval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 400],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SupportPilot-Backend-Key",
+          "name": "SupportPilot-Backend-Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "llama3.2:3b",
+        "prompt": "Using the retrieved database context: {{$json.context}}, generate a helpful, professional customer support response addressing the customer message: {{$json.customer_message}}."
+      },
+      "id": "node_ollama_01",
+      "name": "Ollama Response Generation",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.5,
+      "position": [1200, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"category\": \"{{ $json.category }}\",\n  \"context_type\": \"{{ $json.context_type }}\",\n  \"context\": {{ JSON.stringify($json.context) }},\n  \"requires_human_review\": {{ $json.requires_human_review }},\n  \"response\": \"{{ $json.response }}\"\n}",
+        "options": {}
+      },
+      "id": "node_respond_01",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1440, 400]
+    }
+  ],
+  "connections": {
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "Input Normalization",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Production Webhook": {
+      "main": [
+        [
+          {
+            "node": "Input Normalization",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Normalization": {
+      "main": [
+        [
+          {
+            "node": "AI Intent Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Intent Classifier": {
+      "main": [
+        [
+          {
+            "node": "FastAPI Context Retrieval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FastAPI Context Retrieval": {
+      "main": [
+        [
+          {
+            "node": "Ollama Response Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Response Generation": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
