@@ -1,9 +1,14 @@
 import secrets
 import logging
-from fastapi import Depends, FastAPI, HTTPException, status, Security
+from fastapi import Depends, FastAPI, HTTPException, status, Security, Request
 from fastapi.security import APIKeyHeader
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
+
 from app.database import engine, get_db, Base
 from app.config import settings
 from app.models import Customer, Product, Order, OrderItem, SupportFAQ
@@ -16,15 +21,31 @@ from app.services import (
     handle_general_support,
 )
 
+# Configure logging
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # Ensure database tables are created on startup if not already created
 Base.metadata.create_all(bind=engine)
 
+# Initialize Rate Limiter
+limiter = Limiter(key_func=get_remote_address)
 app = FastAPI(
     title="AI Customer Support System Backend",
     description="Backend API providing contextual database retrieval for n8n AI Customer Support workflow.",
     version="1.0.0",
+)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# CORS Configuration
+origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=False,  # Security best practice: don't allow credentials unless needed
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
 )
 
 # API Key Security Scheme using X-API-Key header
@@ -33,9 +54,10 @@ api_key_header = APIKeyHeader(name=API_KEY_HEADER_NAME, auto_error=False)
 
 def verify_api_key(api_key: str = Security(api_key_header)) -> str:
     if not settings.api_key:
+        logger.error("API_KEY is not configured in environment settings.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Server configuration error: API key is not configured."
+            detail="Server configuration error."
         )
     if not api_key or not secrets.compare_digest(api_key, settings.api_key):
         raise HTTPException(
@@ -49,8 +71,9 @@ def health_check(db: Session = Depends(get_db)):
     db_status = "connected"
     try:
         db.execute(text("SELECT 1"))
-    except Exception:
-        db_status = "degraded"  # Exposes no sensitive internal exception details
+    except Exception as e:
+        logger.error("Database health check failed.")
+        db_status = "degraded"
 
     return {
         "status": "healthy" if db_status == "connected" else "degraded",
@@ -59,12 +82,17 @@ def health_check(db: Session = Depends(get_db)):
     }
 
 @app.post("/api/support/context", response_model=SupportResponse, tags=["Support"])
+@limiter.limit(f"{settings.rate_limit_per_minute}/minute")
 def get_support_context(
+    request: Request,
     payload: SupportRequest,
     db: Session = Depends(get_db),
     api_key: str = Depends(verify_api_key)
 ):
     cat = payload.category.lower()
+    
+    # Safe logging: log intent and order metadata but not full customer PII/message
+    logger.info(f"Processing support context for category: {cat}, OrderID: {payload.order_id}")
 
     try:
         if cat == "order_issue":
@@ -78,9 +106,10 @@ def get_support_context(
         elif cat == "general_support":
             res = handle_general_support(db, payload.customer_id, payload.order_id, payload.customer_message)
         else:
+            # Should be caught by Pydantic validation but here for safety
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unsupported category: {cat}"
+                detail="Unsupported category."
             )
 
         return SupportResponse(
@@ -95,8 +124,8 @@ def get_support_context(
     except HTTPException as he:
         raise he
     except Exception as e:
-        logger.exception("Unexpected error processing support context: %s", e)
+        logger.error(f"Unexpected error in support context retrieval for {cat}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Internal server error processing support context."
+            detail="Internal server error."
         )

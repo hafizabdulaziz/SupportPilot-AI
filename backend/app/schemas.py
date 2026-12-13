@@ -12,8 +12,8 @@ VALID_CATEGORIES = {
 class SupportRequest(BaseModel):
     category: str = Field(..., description="Support category classification")
     customer_message: str = Field(..., min_length=1, max_length=2000, description="Customer inquiry message")
-    customer_id: Optional[str] = Field(None, description="Customer identifier e.g. CUST-1001")
-    order_id: Optional[str] = Field(None, description="Order identifier e.g. ORD-1042")
+    customer_id: Optional[str] = Field(None, max_length=50, description="Customer identifier e.g. CUST-1001")
+    order_id: Optional[str] = Field(None, max_length=50, description="Order identifier e.g. ORD-1042")
 
     @field_validator("category")
     @classmethod

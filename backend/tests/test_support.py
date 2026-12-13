@@ -330,3 +330,37 @@ def test_delivery_issue_ownership_mismatch():
     assert data["success"] is False
     assert "mismatch" in data["context"]["error"].lower()
     assert data["requires_human_review"] is True
+
+def test_cors_allowed_origin():
+    response = client.options(
+        "/api/support/context",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST"
+        }
+    )
+    assert response.status_code == 200
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+def test_cors_disallowed_origin():
+    response = client.options(
+        "/api/support/context",
+        headers={
+            "Origin": "http://evil-site.com",
+            "Access-Control-Request-Method": "POST"
+        }
+    )
+    # Disallowed origin does not get access-control-allow-origin header
+    assert response.headers.get("access-control-allow-origin") is None
+
+def test_excessive_customer_message_length():
+    response = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "general_support",
+            "customer_message": "a" * 2001,
+        }
+    )
+    assert response.status_code == 422
+

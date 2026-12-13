@@ -5,6 +5,8 @@ class Settings(BaseSettings):
     app_name: str = "AI Customer Support System Backend"
     debug: bool = False
     api_key: str = ""  # Fail closed if not configured
+    cors_origins: str = "http://localhost:5173,http://localhost:3000"
+    rate_limit_per_minute: int = 60
 
     model_config = SettingsConfigDict(
         env_file=".env",
