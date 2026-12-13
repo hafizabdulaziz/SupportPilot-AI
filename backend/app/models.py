@@ -3,14 +3,32 @@ from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Tex
 from sqlalchemy.orm import relationship
 from app.database import Base
 
+class Company(Base):
+    __tablename__ = "companies"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    name = Column(String, nullable=False)
+    slug = Column(String, unique=True, index=True, nullable=False)
+    status = Column(String, default="active", nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+    customers = relationship("Customer", back_populates="company", cascade="all, delete-orphan")
+    products = relationship("Product", back_populates="company", cascade="all, delete-orphan")
+    orders = relationship("Order", back_populates="company", cascade="all, delete-orphan")
+    support_faqs = relationship("SupportFAQ", back_populates="company", cascade="all, delete-orphan")
+
+
 class Customer(Base):
     __tablename__ = "customers"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
     customer_id = Column(String, unique=True, index=True, nullable=False)
     name = Column(String, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
+    company = relationship("Company", back_populates="customers")
     orders = relationship("Order", back_populates="customer")
 
 
@@ -18,6 +36,7 @@ class Product(Base):
     __tablename__ = "products"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
     product_id = Column(String, unique=True, index=True, nullable=False)
     name = Column(String, nullable=False)
     description = Column(Text, nullable=True)
@@ -27,6 +46,7 @@ class Product(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
+    company = relationship("Company", back_populates="products")
     order_items = relationship("OrderItem", back_populates="product")
 
 
@@ -34,6 +54,7 @@ class Order(Base):
     __tablename__ = "orders"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
     order_id = Column(String, unique=True, index=True, nullable=False)
     customer_id = Column(String, ForeignKey("customers.customer_id"), nullable=False, index=True)
     status = Column(String, nullable=False)  # processing, shipped, delivered, cancelled
@@ -45,6 +66,7 @@ class Order(Base):
     delivered_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
+    company = relationship("Company", back_populates="orders")
     customer = relationship("Customer", back_populates="orders")
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
 
@@ -66,7 +88,10 @@ class SupportFAQ(Base):
     __tablename__ = "support_faqs"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
     category = Column(String, index=True, nullable=False)
     question = Column(String, nullable=False)
     answer = Column(Text, nullable=False)
     keywords = Column(String, nullable=False)  # comma-separated keywords for search
+
+    company = relationship("Company", back_populates="support_faqs")

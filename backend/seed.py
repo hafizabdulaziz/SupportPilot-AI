@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from app.database import engine, SessionLocal, Base
-from app.models import Customer, Product, Order, OrderItem, SupportFAQ
+from app.models import Company, Customer, Product, Order, OrderItem, SupportFAQ
 
 def seed_database():
     print("Initializing database tables...")
@@ -8,9 +8,26 @@ def seed_database():
     
     db = SessionLocal()
     try:
-        print("Seeding fictional development data...")
+        print("Seeding multi-company development data...")
 
-        # 1. Customers
+        # 1. Default Demo Company
+        demo_company = db.query(Company).filter(Company.slug == "demo-company").first()
+        if not demo_company:
+            demo_company = Company(
+                name="Demo Support Company",
+                slug="demo-company",
+                status="active"
+            )
+            db.add(demo_company)
+            db.commit()
+            db.refresh(demo_company)
+            print(f"Created default company: {demo_company.name} (ID: {demo_company.id})")
+        else:
+            print(f"Default company already exists: {demo_company.name} (ID: {demo_company.id})")
+
+        company_id = demo_company.id
+
+        # 2. Customers
         customers_data = [
             {"customer_id": "CUST-1001", "name": "Ali Khan"},
             {"customer_id": "CUST-1002", "name": "Ayesha Ahmed"},
@@ -18,11 +35,19 @@ def seed_database():
         for c_data in customers_data:
             existing = db.query(Customer).filter(Customer.customer_id == c_data["customer_id"]).first()
             if not existing:
-                customer = Customer(customer_id=c_data["customer_id"], name=c_data["name"])
+                customer = Customer(
+                    company_id=company_id,
+                    customer_id=c_data["customer_id"],
+                    name=c_data["name"]
+                )
                 db.add(customer)
-                print(f"Added customer: {c_data['customer_id']}")
+                print(f"Added customer: {c_data['customer_id']} for company {company_id}")
+            else:
+                if existing.company_id is None:
+                    existing.company_id = company_id
+                    db.commit()
 
-        # 2. Products (at least 3)
+        # 3. Products (at least 3)
         products_data = [
             {
                 "product_id": "PROD-501",
@@ -55,11 +80,15 @@ def seed_database():
         for p_data in products_data:
             existing = db.query(Product).filter(Product.product_id == p_data["product_id"]).first()
             if not existing:
-                product = Product(**p_data)
+                product = Product(company_id=company_id, **p_data)
                 db.add(product)
-                print(f"Added product: {p_data['product_id']}")
+                print(f"Added product: {p_data['product_id']} for company {company_id}")
+            else:
+                if existing.company_id is None:
+                    existing.company_id = company_id
+                    db.commit()
 
-        # 3. Orders and Order Items (ORD-1042, ORD-1043, ORD-1044)
+        # 4. Orders and Order Items (ORD-1042, ORD-1043, ORD-1044)
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         orders_data = [
             {
@@ -110,14 +139,16 @@ def seed_database():
             existing = db.query(Order).filter(Order.order_id == o_data["order_id"]).first()
             items_info = o_data.pop("items")
             if not existing:
-                order = Order(**o_data)
+                order = Order(company_id=company_id, **o_data)
                 db.add(order)
                 db.flush()
                 for item_info in items_info:
                     item = OrderItem(order_id=order.order_id, **item_info)
                     db.add(item)
-                print(f"Added order and items: {o_data['order_id']}")
+                print(f"Added order and items: {o_data['order_id']} for company {company_id}")
             else:
+                if existing.company_id is None:
+                    existing.company_id = company_id
                 existing.estimated_delivery = o_data["estimated_delivery"]
                 existing.status = o_data["status"]
                 existing.delivery_status = o_data["delivery_status"]
@@ -125,7 +156,7 @@ def seed_database():
                 db.commit()
                 print(f"Updated seed order delivery details: {o_data['order_id']}")
 
-        # 4. Support FAQs
+        # 5. Support FAQs
         faqs_data = [
             {
                 "category": "refund_request",
@@ -162,12 +193,16 @@ def seed_database():
         for f_data in faqs_data:
             existing = db.query(SupportFAQ).filter(SupportFAQ.question == f_data["question"]).first()
             if not existing:
-                faq = SupportFAQ(**f_data)
+                faq = SupportFAQ(company_id=company_id, **f_data)
                 db.add(faq)
-                print(f"Added FAQ: {f_data['question'][:30]}...")
+                print(f"Added FAQ for company {company_id}: {f_data['question'][:30]}...")
+            else:
+                if existing.company_id is None:
+                    existing.company_id = company_id
+                    db.commit()
 
         db.commit()
-        print("\n[SUCCESS] Database seeded successfully with fictional development data!")
+        print("\n[SUCCESS] Database seeded successfully with multi-company data!")
     except Exception as e:
         db.rollback()
         print(f"[ERROR] Failed to seed database: {e}")

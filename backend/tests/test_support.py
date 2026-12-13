@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from app.database import engine, SessionLocal, Base
 from app.main import app
 from app.config import settings
-from app.models import Customer, Product, Order, OrderItem, SupportFAQ
+from app.models import Customer, Product, Order, OrderItem, SupportFAQ, Company
 
 @pytest.fixture(autouse=True)
 def test_setup():
@@ -23,12 +23,18 @@ def test_setup():
         db.query(Product).delete()
         db.query(Customer).delete()
         db.query(SupportFAQ).delete()
+        db.query(Company).delete()
         db.commit()
 
-        cust = Customer(customer_id="CUST-1001", name="Test Customer")
+        comp = Company(name="Test Company", slug="test-company", status="active")
+        db.add(comp)
+        db.flush()
+
+        cust = Customer(company_id=comp.id, customer_id="CUST-1001", name="Test Customer")
         db.add(cust)
 
         prod = Product(
+            company_id=comp.id,
             product_id="PROD-501",
             name="Test Headphones",
             description="High quality test headphones",
@@ -40,6 +46,7 @@ def test_setup():
         db.add(prod)
 
         order = Order(
+            company_id=comp.id,
             order_id="ORD-1042",
             customer_id="CUST-1001",
             status="processing",
@@ -56,6 +63,7 @@ def test_setup():
         db.add(item)
 
         faq = SupportFAQ(
+            company_id=comp.id,
             category="general_support",
             question="What is your return policy?",
             answer="You can return items within 30 days.",
@@ -363,4 +371,50 @@ def test_excessive_customer_message_length():
         }
     )
     assert response.status_code == 422
+
+def test_company_creation_and_unique_slug():
+    db = SessionLocal()
+    try:
+        comp = db.query(Company).filter(Company.slug == "test-company").first()
+        assert comp is not None
+        assert comp.name == "Test Company"
+
+        duplicate_comp = Company(name="Another Company", slug="test-company", status="active")
+        db.add(duplicate_comp)
+        with pytest.raises(Exception):
+            db.commit()
+        db.rollback()
+    finally:
+        db.close()
+
+def test_tenant_relationships():
+    db = SessionLocal()
+    try:
+        comp = db.query(Company).filter(Company.slug == "test-company").first()
+        assert len(comp.customers) == 1
+        assert len(comp.products) == 1
+        assert len(comp.orders) == 1
+        assert len(comp.support_faqs) == 1
+        assert comp.customers[0].customer_id == "CUST-1001"
+        assert comp.products[0].product_id == "PROD-501"
+        assert comp.orders[0].order_id == "ORD-1042"
+    finally:
+        db.close()
+
+def test_migration_repeatability_and_preservation():
+    from seed import seed_database
+    seed_database()
+    # Run seed_database second time to verify repeatability (idempotency)
+    seed_database()
+    db = SessionLocal()
+    try:
+        companies = db.query(Company).filter(Company.slug == "demo-company").all()
+        assert len(companies) == 1
+        # Verify total products across database include seeded products
+        all_products = db.query(Product).all()
+        assert len(all_products) >= 3
+        faqs = db.query(SupportFAQ).filter(SupportFAQ.company_id == companies[0].id).all()
+        assert len(faqs) >= 5
+    finally:
+        db.close()
 
