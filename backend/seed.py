@@ -143,7 +143,7 @@ def seed_database():
                 db.add(order)
                 db.flush()
                 for item_info in items_info:
-                    item = OrderItem(order_id=order.order_id, **item_info)
+                    item = OrderItem(company_id=company_id, order_id=order.order_id, **item_info)
                     db.add(item)
                 print(f"Added order and items: {o_data['order_id']} for company {company_id}")
             else:

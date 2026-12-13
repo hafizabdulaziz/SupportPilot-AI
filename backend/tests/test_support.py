@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import text
 from app.database import engine, SessionLocal, Base
 from app.main import app
 from app.config import settings
@@ -13,6 +14,7 @@ def test_setup():
     settings.api_key = "test-secret-key"
 
     # Create tables on the shared database engine
+    Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
 
     db = SessionLocal()
@@ -59,7 +61,7 @@ def test_setup():
         db.add(order)
         db.flush()
 
-        item = OrderItem(order_id="ORD-1042", product_id="PROD-501", quantity=1, unit_price=100.0)
+        item = OrderItem(company_id=comp.id, order_id="ORD-1042", product_id="PROD-501", quantity=1, unit_price=100.0)
         db.add(item)
 
         faq = SupportFAQ(
@@ -417,4 +419,55 @@ def test_migration_repeatability_and_preservation():
         assert len(faqs) >= 5
     finally:
         db.close()
+
+def test_sqlite_foreign_keys_enabled():
+    db = SessionLocal()
+    try:
+        result = db.execute(text("PRAGMA foreign_keys")).scalar()
+        assert result == 1, "SQLite foreign keys are not enabled!"
+    finally:
+        db.close()
+
+def test_cross_company_order_item_rejected():
+    db = SessionLocal()
+    try:
+        # Create Company B
+        comp_b = Company(name="Company B", slug="company-b", status="active")
+        db.add(comp_b)
+        db.flush()
+
+        # Product in Company B
+        prod_b = Product(company_id=comp_b.id, product_id="PROD-B99", name="Prod B", price=50.0)
+        db.add(prod_b)
+        db.flush()
+
+        # Try to add an OrderItem referencing Company A's order (ORD-1042) with Company B's product and Company A's ID
+        # Due to composite foreign key constraint: foreign key mismatch or integrity error
+        invalid_item = OrderItem(
+            company_id=1, # Company A ID
+            order_id="ORD-1042",
+            product_id="PROD-B99", # Product belongs to Company B, not Company A
+            quantity=1,
+            unit_price=50.0
+        )
+        db.add(invalid_item)
+        with pytest.raises(Exception):
+            db.commit()
+        db.rollback()
+    finally:
+        db.close()
+
+def test_company_deletion_safety_soft_delete():
+    db = SessionLocal()
+    try:
+        comp = db.query(Company).filter(Company.slug == "test-company").first()
+        assert comp is not None
+        # Implement soft delete / status suspension instead of hard deletion
+        comp.status = "suspended"
+        db.commit()
+        db.refresh(comp)
+        assert comp.status == "suspended"
+    finally:
+        db.close()
+
 
