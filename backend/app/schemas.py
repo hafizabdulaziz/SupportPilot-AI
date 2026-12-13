@@ -39,3 +39,19 @@ class SupportResponse(BaseModel):
     assistant_instructions: str
     requires_human_review: bool
     actions_performed: bool = False
+
+
+class ClientSupportRequest(BaseModel):
+    customer_message: str = Field(..., min_length=1, max_length=2000)
+    customer_id: Optional[str] = Field(None, max_length=50)
+    order_id: Optional[str] = Field(None, max_length=50)
+    category: str = Field("general_support", max_length=50)
+
+
+class ClientSupportResponse(BaseModel):
+    success: bool
+    category: str
+    response: str
+    context_type: Optional[str] = None
+    requires_human_review: bool = False
+

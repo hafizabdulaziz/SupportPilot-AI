@@ -8,17 +8,11 @@ export class N8NServiceError extends Error {
 }
 
 export const sendSupportMessage = async (payload: WebhookRequestPayload): Promise<WebhookResponsePayload> => {
-  const webhookUrl = import.meta.env.VITE_N8N_WEBHOOK_URL;
-
-  if (!webhookUrl || webhookUrl.trim() === '' || webhookUrl.includes('your-n8n-webhook-url')) {
-    throw new N8NServiceError(
-      'Development Configuration Notice: VITE_N8N_WEBHOOK_URL is not configured. Please set a valid n8n webhook URL in your frontend/.env file to connect to your workflow.',
-      true
-    );
-  }
+  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+  const endpoint = `${apiBaseUrl.replace(/\/$/, '')}/api/support/message`;
 
   try {
-    const response = await fetch(webhookUrl, {
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -33,15 +27,14 @@ export const sendSupportMessage = async (payload: WebhookRequestPayload): Promis
 
     const data = await response.json();
     
-    // Adaptable response parsing to handle various n8n webhook output structures
     let parsedResponse: WebhookResponsePayload = {
-      success: true,
+      success: data.success ?? true,
       category: data.category || payload.category,
       context_type: data.context_type || data.contextType,
       context: data.context || {},
       assistant_instructions: data.assistant_instructions || data.assistantInstructions,
       requires_human_review: data.requires_human_review || data.requiresHumanReview || false,
-      response: data.response || data.output || data.message || (typeof data === 'string' ? data : JSON.stringify(data)),
+      response: data.response || data.output || data.message || 'No response received.',
     };
 
     return parsedResponse;
@@ -50,7 +43,7 @@ export const sendSupportMessage = async (payload: WebhookRequestPayload): Promis
       throw error;
     }
     throw new N8NServiceError(
-      error.message || 'Failed to communicate with n8n webhook. Please check your network connection and webhook URL.'
+      error.message || 'Failed to communicate with support gateway. Please check your connection.'
     );
   }
 };

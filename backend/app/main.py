@@ -1,5 +1,6 @@
 import secrets
 import logging
+import requests
 from fastapi import Depends, FastAPI, HTTPException, status, Security, Request
 from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,7 +13,7 @@ from slowapi.errors import RateLimitExceeded
 from app.database import engine, get_db, Base
 from app.config import settings
 from app.models import Customer, Product, Order, OrderItem, SupportFAQ
-from app.schemas import SupportRequest, SupportResponse
+from app.schemas import SupportRequest, SupportResponse, ClientSupportRequest, ClientSupportResponse
 from app.services import (
     handle_order_issue,
     handle_refund_request,
@@ -80,6 +81,62 @@ def health_check(db: Session = Depends(get_db)):
         "app_name": "AI Customer Support Backend",
         "database_status": db_status,
     }
+
+@app.post("/api/support/message", response_model=ClientSupportResponse, tags=["Support"])
+@limiter.limit(f"{settings.rate_limit_per_minute}/minute")
+async def process_customer_message(
+    request: Request,
+    payload: ClientSupportRequest
+):
+    """
+    Frontend gateway endpoint. Proxies requests to n8n workflow server-side.
+    Ensures n8n credentials/URL are never exposed to the browser.
+    """
+    logger.info(f"Gateway received message. Category hint: {payload.category}")
+
+    if not settings.n8n_webhook_url:
+        logger.error("N8N_WEBHOOK_URL is not configured.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Support service temporarily unavailable."
+        )
+
+    try:
+        response = requests.post(
+            settings.n8n_webhook_url,
+            json=payload.model_dump(),
+            timeout=45
+        )
+
+        if not response.ok:
+            logger.error(f"n8n responded with error: {response.status_code}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to communicate with support automation service."
+            )
+
+        data = response.json()
+
+        return ClientSupportResponse(
+            success=True,
+            category=data.get("category", payload.category),
+            response=data.get("response") or data.get("output") or data.get("message") or "No response from assistant.",
+            context_type=data.get("context_type") or data.get("contextType"),
+            requires_human_review=data.get("requires_human_review") or data.get("requiresHumanReview") or False
+        )
+
+    except requests.exceptions.Timeout:
+        logger.error("Timeout connecting to n8n webhook.")
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Support service timed out. Please try again later."
+        )
+    except Exception as e:
+        logger.error(f"Error proxying request to n8n: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Internal error processing support message."
+        )
 
 @app.post("/api/support/context", response_model=SupportResponse, tags=["Support"])
 @limiter.limit(f"{settings.rate_limit_per_minute}/minute")
