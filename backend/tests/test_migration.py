@@ -2,7 +2,12 @@ import pytest
 import sqlite3
 import os
 from pathlib import Path
-from app.migration import migrate_legacy_sqlite_database
+from app.migration import (
+    migrate_legacy_sqlite_database,
+    backup_database,
+    check_migration_status,
+    rollback_database
+)
 
 def create_legacy_database(db_path: str):
     """Creates a raw legacy SQLite database mimicking pre-5.3.1 schema (no company_id on order_items)."""
@@ -12,7 +17,6 @@ def create_legacy_database(db_path: str):
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
 
-    # Create legacy schema tables
     cursor.execute("""
         CREATE TABLE companies (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,7 +76,6 @@ def create_legacy_database(db_path: str):
         );
     """)
 
-    # Legacy order_items table WITHOUT company_id column
     cursor.execute("""
         CREATE TABLE order_items (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,76 +111,160 @@ def create_legacy_database(db_path: str):
     conn.commit()
     conn.close()
 
-def test_legacy_database_migration_success(tmp_path):
-    db_file = tmp_path / "legacy_test.db"
+def test_wal_mode_backup(tmp_path):
+    """1. Test backup correctness in SQLite WAL mode."""
+    db_file = tmp_path / "wal_test.db"
     create_legacy_database(str(db_file))
 
-    # Run migration
-    success = migrate_legacy_sqlite_database(str(db_file))
-    assert success is True
-
-    # Inspect migrated database
+    # Enable WAL mode and write data
     conn = sqlite3.connect(str(db_file))
-    cursor = conn.cursor()
-
-    # 1. Verify company_id column exists in order_items
-    cursor.execute("PRAGMA table_info(order_items);")
-    columns = [col[1] for col in cursor.fetchall()]
-    assert "company_id" in columns
-
-    # 2. Verify company_id is populated correctly
-    cursor.execute("SELECT company_id, order_id, product_id FROM order_items;")
-    row = cursor.fetchone()
-    assert row is not None
-    assert row[0] == 1  # company_id populated from order
-    assert row[1] == 'ORD-999'
-    assert row[2] == 'PROD-999'
-
-    # 3. Verify foreign keys can be enabled and enforced
-    cursor.execute("PRAGMA foreign_keys = ON;")
-    cursor.execute("PRAGMA foreign_keys;")
-    assert cursor.fetchone()[0] == 1
-
-    # 4. Verify cross-company order item insertion is rejected
-    # Create Company B and Product B
-    cursor.execute("INSERT INTO companies (id, name, slug, status) VALUES (2, 'Other Corp', 'other-corp', 'active');")
-    cursor.execute("INSERT INTO products (id, company_id, product_id, name, price) VALUES (2, 2, 'PROD-OTHER', 'Other Widget', 10.00);")
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("INSERT INTO support_faqs (company_id, category, question, answer, keywords) VALUES (1, 'Billing', 'Q1', 'A1', 'kw');")
     conn.commit()
-
-    # Try inserting order item with company_id=1 (Legacy Corp) referencing product from company_id=2 (Other Corp)
-    with pytest.raises(sqlite3.IntegrityError):
-        cursor.execute("""
-            INSERT INTO order_items (company_id, order_id, product_id, quantity, unit_price)
-            VALUES (1, 'ORD-999', 'PROD-OTHER', 1, 10.00);
-        """)
-        conn.commit()
-
     conn.close()
 
-def test_migration_idempotency(tmp_path):
+    backup_path = backup_database(str(db_file))
+    assert Path(backup_path).exists()
+
+    # Verify backup contains WAL-committed data
+    b_conn = sqlite3.connect(backup_path)
+    b_cur = b_conn.cursor()
+    b_cur.execute("SELECT COUNT(*) FROM support_faqs;")
+    assert b_cur.fetchone()[0] == 1
+    b_conn.close()
+
+def test_backup_creation_failure(tmp_path):
+    """2. Test backup creation failure when path is invalid."""
+    with pytest.raises((FileNotFoundError, RuntimeError)):
+        backup_database(str(tmp_path / "non_existent.db"))
+
+def test_backup_integrity_verification(tmp_path):
+    """3. Test backup integrity check mechanism."""
+    db_file = tmp_path / "integrity_test.db"
+    create_legacy_database(str(db_file))
+
+    backup_path = backup_database(str(db_file))
+    assert Path(backup_path).exists()
+
+    # Corrupt backup file deliberately
+    with open(backup_path, "wb") as f:
+        f.write(b"corrupted sqlite file header")
+
+    with pytest.raises(Exception):
+        backup_database(str(db_file))
+
+def test_complete_schema_detection(tmp_path):
+    """4. Test complete schema detection ('completed')."""
+    db_file = tmp_path / "complete_test.db"
+    create_legacy_database(str(db_file))
+    migrate_legacy_sqlite_database(str(db_file))
+
+    conn = sqlite3.connect(str(db_file))
+    cursor = conn.cursor()
+    status = check_migration_status(cursor)
+    conn.close()
+    assert status == 'completed'
+
+def test_partial_or_interrupted_schema_detection(tmp_path):
+    """5. Test partially migrated or interrupted schema detection ('partial_or_interrupted')."""
+    db_file = tmp_path / "partial_test.db"
+    create_legacy_database(str(db_file))
+
+    conn = sqlite3.connect(str(db_file))
+    cursor = conn.cursor()
+    # Simulate interrupted state by creating a leftover *_old table
+    cursor.execute("CREATE TABLE products_old (id INT);")
+    conn.commit()
+    status = check_migration_status(cursor)
+    conn.close()
+    assert status == 'partial_or_interrupted'
+
+def test_migration_interruption_recovery(tmp_path):
+    """6. Test migration interruption recovery (automatic restore and successful resume)."""
+    db_file = tmp_path / "recovery_test.db"
+    create_legacy_database(str(db_file))
+
+    # Perform initial successful migration
+    assert migrate_legacy_sqlite_database(str(db_file)) is True
+
+    # Artificially corrupt state by renaming order_items to order_items_old (simulating interruption)
+    conn = sqlite3.connect(str(db_file))
+    cursor = conn.cursor()
+    cursor.execute("ALTER TABLE order_items RENAME TO order_items_old;")
+    conn.commit()
+    conn.close()
+
+    # Running migration should detect 'partial_or_interrupted', rollback/recover from backup, and complete successfully
+    assert migrate_legacy_sqlite_database(str(db_file)) is True
+
+    conn = sqlite3.connect(str(db_file))
+    cursor = conn.cursor()
+    assert check_migration_status(cursor) == 'completed'
+    conn.close()
+
+def test_repeated_migration_idempotency(tmp_path):
+    """7. Test repeated migration (idempotency)."""
     db_file = tmp_path / "idempotent_test.db"
     create_legacy_database(str(db_file))
 
-    # Run migration first time
     assert migrate_legacy_sqlite_database(str(db_file)) is True
+    assert migrate_legacy_sqlite_database(str(db_file)) is True # Second run should be no-op/completed
 
-    # Run migration second time (should be idempotent and return True without error)
-    assert migrate_legacy_sqlite_database(str(db_file)) is True
+def test_cross_company_fk_enforcement(tmp_path):
+    """8. Test existing cross-company FK enforcement at SQLite level after migration."""
+    db_file = tmp_path / "fk_test.db"
+    create_legacy_database(str(db_file))
+    migrate_legacy_sqlite_database(str(db_file))
 
-def test_migration_failure_rollback(tmp_path):
+    conn = sqlite3.connect(str(db_file))
+    cursor = conn.cursor()
+    cursor.execute("PRAGMA foreign_keys = ON;")
+
+    # Insert Company 2 and Product for Company 2
+    cursor.execute("INSERT INTO companies (id, name, slug, status) VALUES (2, 'Corp Two', 'corp-two', 'active');")
+    cursor.execute("INSERT INTO products (company_id, product_id, name, price) VALUES (2, 'PROD-2', 'Product 2', 10.0);")
+    conn.commit()
+
+    # Try inserting order item with company_id=1 referencing product from company_id=2 -> should fail
+    with pytest.raises(sqlite3.IntegrityError):
+        cursor.execute("""
+            INSERT INTO order_items (company_id, order_id, product_id, quantity, unit_price)
+            VALUES (1, 'ORD-999', 'PROD-2', 1, 10.0);
+        """)
+        conn.commit()
+    conn.close()
+
+def test_record_and_id_preservation(tmp_path):
+    """9. Test existing record, ID, and business identifier preservation."""
+    db_file = tmp_path / "preservation_test.db"
+    create_legacy_database(str(db_file))
+    migrate_legacy_sqlite_database(str(db_file))
+
+    conn = sqlite3.connect(str(db_file))
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, company_id, order_id, customer_id, total_amount FROM orders;")
+    order = cursor.fetchone()
+    assert order == (1, 1, 'ORD-999', 'CUST-999', 49.99)
+
+    cursor.execute("SELECT id, company_id, order_id, product_id, quantity FROM order_items;")
+    item = cursor.fetchone()
+    assert item == (1, 1, 'ORD-999', 'PROD-999', 1)
+    conn.close()
+
+def test_rollback_behavior(tmp_path):
+    """10. Test rollback behavior on unrecoverable migration failure (e.g. orphaned records)."""
     db_file = tmp_path / "rollback_test.db"
     create_legacy_database(str(db_file))
 
-    # Introduce an orphaned order_item (order_id that does not exist in orders table)
+    # Introduce orphaned order item
     conn = sqlite3.connect(str(db_file))
     cursor = conn.cursor()
     cursor.execute("INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES ('ORD-ORPHAN', 'PROD-999', 1, 10.0);")
     conn.commit()
     conn.close()
 
-    # Migration should fail due to orphaned order_item and rollback/restore backup
     with pytest.raises(ValueError, match="Found 1 order_items with ambiguous or missing company ownership"):
         migrate_legacy_sqlite_database(str(db_file))
 
-    # Verify database was restored from backup or handled safely
+    # Verify original file exists
     assert Path(str(db_file)).exists()
