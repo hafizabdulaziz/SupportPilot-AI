@@ -76,7 +76,7 @@ class Order(Base):
 
     company = relationship("Company", back_populates="orders")
     customer = relationship("Customer", back_populates="orders")
-    items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
+    items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan", overlaps="order_items,product")
 
 
 class OrderItem(Base):
@@ -102,8 +102,8 @@ class OrderItem(Base):
         ),
     )
 
-    order = relationship("Order", back_populates="items")
-    product = relationship("Product", back_populates="order_items")
+    order = relationship("Order", back_populates="items", overlaps="order_items,product")
+    product = relationship("Product", back_populates="order_items", overlaps="items,order")
 
 
 class SupportFAQ(Base):
