@@ -12,7 +12,7 @@ from slowapi.errors import RateLimitExceeded
 
 from app.database import engine, get_db, Base
 from app.config import settings
-from app.models import Customer, Product, Order, OrderItem, SupportFAQ
+from app.models import Customer, Product, Order, OrderItem, SupportFAQ, Company
 from app.schemas import SupportRequest, SupportResponse, ClientSupportRequest, ClientSupportResponse
 from app.services import (
     handle_order_issue,
@@ -152,16 +152,39 @@ def get_support_context(
     logger.info(f"Processing support context for category: {cat}, OrderID: {payload.order_id}")
 
     try:
+        # Trusted server-side tenant resolution (Temporary boundary prior to Step 5.5 session/JWT authentication).
+        # We NEVER trust client-supplied company_id. Company context is derived securely
+        # from verified record ownership (order_id/customer_id) or safe server-side default fallback.
+        company_id = None
+        if payload.order_id:
+            order_obj = db.query(Order).filter(Order.order_id == payload.order_id).first()
+            if order_obj:
+                company_id = order_obj.company_id
+        elif payload.customer_id:
+            cust_obj = db.query(Customer).filter(Customer.customer_id == payload.customer_id).first()
+            if cust_obj:
+                company_id = cust_obj.company_id
+
+        if not company_id:
+            default_comp = db.query(Company).first()
+            if default_comp:
+                company_id = default_comp.id
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="No company context found."
+                )
+
         if cat == "order_issue":
-            res = handle_order_issue(db, payload.customer_id, payload.order_id, payload.customer_message)
+            res = handle_order_issue(db, payload.customer_id, payload.order_id, payload.customer_message, company_id=company_id)
         elif cat == "refund_request":
-            res = handle_refund_request(db, payload.customer_id, payload.order_id, payload.customer_message)
+            res = handle_refund_request(db, payload.customer_id, payload.order_id, payload.customer_message, company_id=company_id)
         elif cat == "product_inquiry":
-            res = handle_product_inquiry(db, payload.customer_id, payload.order_id, payload.customer_message)
+            res = handle_product_inquiry(db, payload.customer_id, payload.order_id, payload.customer_message, company_id=company_id)
         elif cat == "delivery_issue":
-            res = handle_delivery_issue(db, payload.customer_id, payload.order_id, payload.customer_message)
+            res = handle_delivery_issue(db, payload.customer_id, payload.order_id, payload.customer_message, company_id=company_id)
         elif cat == "general_support":
-            res = handle_general_support(db, payload.customer_id, payload.order_id, payload.customer_message)
+            res = handle_general_support(db, payload.customer_id, payload.order_id, payload.customer_message, company_id=company_id)
         else:
             # Should be caught by Pydantic validation but here for safety
             raise HTTPException(

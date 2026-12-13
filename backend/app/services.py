@@ -7,7 +7,8 @@ from app.models import Customer, Order, Product, SupportFAQ
 def get_order_with_verification(
     db: Session,
     order_id: Optional[str],
-    customer_id: Optional[str]
+    customer_id: Optional[str],
+    company_id: int
 ) -> Dict[str, Any]:
 
     if not order_id:
@@ -16,9 +17,14 @@ def get_order_with_verification(
             "order": None
         }
 
-    order = db.query(Order).filter(Order.order_id == order_id).first()
+    # Strict tenant scoping: filter by both company_id and order_id
+    order = db.query(Order).filter(
+        Order.company_id == company_id,
+        Order.order_id == order_id
+    ).first()
 
     if not order:
+        # Avoid leaking whether another company's order exists
         return {
             "error": f"Order with ID '{order_id}' was not found.",
             "order": None
@@ -46,10 +52,11 @@ def handle_order_issue(
     db: Session,
     customer_id: Optional[str],
     order_id: Optional[str],
-    message: str
+    message: str,
+    company_id: int
 ) -> Dict[str, Any]:
 
-    verification = get_order_with_verification(db, order_id, customer_id)
+    verification = get_order_with_verification(db, order_id, customer_id, company_id=company_id)
 
     if verification["error"]:
         return {
@@ -70,6 +77,7 @@ def handle_order_issue(
 
     for item in order.items:
         product = db.query(Product).filter(
+            Product.company_id == company_id,
             Product.product_id == item.product_id
         ).first()
 
@@ -121,10 +129,11 @@ def handle_refund_request(
     db: Session,
     customer_id: Optional[str],
     order_id: Optional[str],
-    message: str
+    message: str,
+    company_id: int
 ) -> Dict[str, Any]:
 
-    verification = get_order_with_verification(db, order_id, customer_id)
+    verification = get_order_with_verification(db, order_id, customer_id, company_id=company_id)
 
     if verification["error"]:
         return {
@@ -229,12 +238,15 @@ def handle_product_inquiry(
     db: Session,
     customer_id: Optional[str],
     order_id: Optional[str],
-    message: str
+    message: str,
+    company_id: int
 ) -> Dict[str, Any]:
 
     query_text = message.lower()
 
+    # Strict tenant scoping: filter products by company_id
     products = db.query(Product).filter(
+        Product.company_id == company_id,
         Product.is_active == True
     ).all()
 
@@ -306,10 +318,11 @@ def handle_delivery_issue(
     db: Session,
     customer_id: Optional[str],
     order_id: Optional[str],
-    message: str
+    message: str,
+    company_id: int
 ) -> Dict[str, Any]:
 
-    verification = get_order_with_verification(db, order_id, customer_id)
+    verification = get_order_with_verification(db, order_id, customer_id, company_id=company_id)
 
     if verification["error"]:
         return {
@@ -390,12 +403,14 @@ def handle_general_support(
     db: Session,
     customer_id: Optional[str],
     order_id: Optional[str],
-    message: str
+    message: str,
+    company_id: int
 ) -> Dict[str, Any]:
 
     query_text = message.lower()
 
-    faqs = db.query(SupportFAQ).all()
+    # Strict tenant scoping: filter FAQs by company_id
+    faqs = db.query(SupportFAQ).filter(SupportFAQ.company_id == company_id).all()
 
     matched_faqs = []
 

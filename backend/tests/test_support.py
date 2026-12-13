@@ -470,4 +470,94 @@ def test_company_deletion_safety_soft_delete():
     finally:
         db.close()
 
+def test_multi_tenant_isolation_company_a_and_b():
+    db = SessionLocal()
+    try:
+        # Create Company A and Company B
+        comp_a = Company(name="Tenant Alpha", slug="alpha", status="active")
+        comp_b = Company(name="Tenant Beta", slug="beta", status="active")
+        db.add_all([comp_a, comp_b])
+        db.flush()
+
+        # Company A data
+        cust_a = Customer(company_id=comp_a.id, customer_id="CUST-ALPHA", name="Alpha Customer")
+        prod_a = Product(company_id=comp_a.id, product_id="PROD-ALPHA", name="Alpha Widget", price=10.0, currency="USD", stock_quantity=5, is_active=True)
+        order_a = Order(company_id=comp_a.id, order_id="ORD-ALPHA", customer_id="CUST-ALPHA", status="processing", delivery_status="pending", total_amount=10.0, currency="USD")
+        faq_a = SupportFAQ(company_id=comp_a.id, category="general_support", question="Alpha policy?", answer="Alpha answer", keywords="alpha")
+
+        # Company B data
+        cust_b = Customer(company_id=comp_b.id, customer_id="CUST-BETA", name="Beta Customer")
+        prod_b = Product(company_id=comp_b.id, product_id="PROD-BETA", name="Beta Gadget", price=20.0, currency="USD", stock_quantity=5, is_active=True)
+        order_b = Order(company_id=comp_b.id, order_id="ORD-BETA", customer_id="CUST-BETA", status="processing", delivery_status="pending", total_amount=20.0, currency="USD")
+        faq_b = SupportFAQ(company_id=comp_b.id, category="general_support", question="Beta policy?", answer="Beta answer", keywords="beta")
+
+        db.add_all([cust_a, prod_a, order_a, faq_a, cust_b, prod_b, order_b, faq_b])
+        db.commit()
+    finally:
+        db.close()
+
+    # 1. Company A accesses its own order
+    resp_a = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "order_issue",
+            "customer_message": "Check my order",
+            "customer_id": "CUST-ALPHA",
+            "order_id": "ORD-ALPHA"
+        }
+    )
+    assert resp_a.status_code == 200
+    data_a = resp_a.json()
+    assert data_a["success"] is True
+    assert data_a["context"]["order_id"] == "ORD-ALPHA"
+
+    # 2. Company B accesses its own order
+    resp_b = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "order_issue",
+            "customer_message": "Check my order",
+            "customer_id": "CUST-BETA",
+            "order_id": "ORD-BETA"
+        }
+    )
+    assert resp_b.status_code == 200
+    data_b = resp_b.json()
+    assert data_b["success"] is True
+    assert data_b["context"]["order_id"] == "ORD-BETA"
+
+    # 3. Cross-tenant attempt: Company A tries to access Company B's order (ORD-BETA) with CUST-ALPHA
+    resp_cross = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "order_issue",
+            "customer_message": "Check order",
+            "customer_id": "CUST-ALPHA",
+            "order_id": "ORD-BETA"
+        }
+    )
+    assert resp_cross.status_code == 200
+    data_cross = resp_cross.json()
+    assert data_cross["success"] is False
+    assert "mismatch" in data_cross["context"]["error"].lower() or "not found" in data_cross["context"]["error"].lower()
+
+    # 4. Product inquiry isolation: Alpha product search should not return Beta products
+    resp_prod_a = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "product_inquiry",
+            "customer_message": "Beta Gadget",
+            "customer_id": "CUST-ALPHA",
+        }
+    )
+    assert resp_prod_a.status_code == 200
+    products_a = resp_prod_a.json()["context"]["products"]
+    # Should not find Beta Gadget when scoped to Alpha customer/order context
+    assert not any(p["product_id"] == "PROD-BETA" for p in products_a)
+
+
 
