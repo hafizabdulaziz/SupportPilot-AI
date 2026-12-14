@@ -6,13 +6,17 @@ import os
 from pathlib import Path
 
 import pytest
+from sqlalchemy import create_engine
 
-from app.database import engine
+from app.database import Base, engine
 from db_utils import (
     FORBIDDEN_DATABASE_NAMES,
     UnsafeTestDatabaseError,
     assert_safe_test_engine,
     assert_safe_test_path,
+    create_test_database,
+    drop_test_database,
+    reset_test_database,
 )
 
 
@@ -65,3 +69,39 @@ def test_guard_rejects_database_without_test_prefix(monkeypatch):
     monkeypatch.setenv("APP_ENV", "test")
     with pytest.raises(UnsafeTestDatabaseError):
         assert_safe_test_path(root / "random.db")
+
+
+def test_guard_rejects_application_database_engine(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    backend_support_db = Path(__file__).resolve().parents[1] / "support.db"
+    unsafe_engine = create_engine(f"sqlite:///{backend_support_db.as_posix()}")
+    with pytest.raises(UnsafeTestDatabaseError):
+        assert_safe_test_engine(unsafe_engine)
+    # Destructive helpers must refuse before touching the file.
+    for helper in (reset_test_database, drop_test_database, create_test_database):
+        with pytest.raises(UnsafeTestDatabaseError):
+            helper(unsafe_engine, Base)
+
+
+def test_guard_rejects_forbidden_name_inside_test_root(monkeypatch):
+    root = Path(os.environ["SUPPORTPILOT_TEST_DB_DIR"]).resolve()
+    monkeypatch.setenv("APP_ENV", "test")
+    forbidden_engine = create_engine(f"sqlite:///{(root / 'support.db').as_posix()}")
+    with pytest.raises(UnsafeTestDatabaseError):
+        reset_test_database(forbidden_engine, Base)
+
+
+def test_guard_rejects_in_memory_database():
+    memory_engine = create_engine("sqlite:///:memory:")
+    with pytest.raises(UnsafeTestDatabaseError):
+        assert_safe_test_engine(memory_engine)
+
+
+def test_destructive_helpers_refuse_non_test_app_env(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(UnsafeTestDatabaseError):
+        drop_test_database(engine, Base)
+    with pytest.raises(UnsafeTestDatabaseError):
+        reset_test_database(engine, Base)
+    with pytest.raises(UnsafeTestDatabaseError):
+        create_test_database(engine, Base)

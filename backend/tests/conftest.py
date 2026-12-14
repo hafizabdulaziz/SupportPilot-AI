@@ -22,9 +22,23 @@ TEST_DB_PREFIX = "supportpilot_test_"
 _TEST_ROOT = Path(tempfile.mkdtemp(prefix=TEST_DIR_PREFIX))
 _TEST_DB = _TEST_ROOT / f"{TEST_DB_PREFIX}session.db"
 
+# Defense in depth: validate the disposable location before any application
+# module can read DATABASE_URL. The test root must never be inside the repo.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_RESOLVED_ROOT = _TEST_ROOT.resolve()
+if (
+    not _RESOLVED_ROOT.name.startswith(TEST_DIR_PREFIX)
+    or not _TEST_DB.name.startswith(TEST_DB_PREFIX)
+    or _RESOLVED_ROOT == _REPO_ROOT
+    or _REPO_ROOT in _RESOLVED_ROOT.parents
+):
+    raise RuntimeError(f"Refusing unsafe test database location: {_RESOLVED_ROOT}")
+
 os.environ["APP_ENV"] = "test"
 os.environ["SUPPORTPILOT_TEST_DB_DIR"] = str(_TEST_ROOT)
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB.as_posix()}"
+# Never inherit a shared/network rate-limit store from a developer .env file.
+os.environ["RATE_LIMIT_STORAGE_URI"] = ""
 # Test-only signing secret (>= 32 chars). Never used outside the test session.
 os.environ["JWT_SECRET"] = "test-only-jwt-secret-" + ("x" * 40)
 os.environ["JWT_ISSUER"] = "supportpilot-api"
@@ -37,6 +51,7 @@ os.environ["CORS_ORIGINS"] = (
 )
 os.environ["AUTH_RATE_LIMIT_PER_MINUTE"] = "5"
 os.environ["LOGIN_ACCOUNT_RATE_LIMIT_PER_MINUTE"] = "20"
+os.environ["AUTHENTICATED_RATE_LIMIT_PER_MINUTE"] = "15"
 os.environ["TRUST_PROXY_HEADERS"] = "false"
 
 

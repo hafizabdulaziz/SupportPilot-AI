@@ -120,8 +120,21 @@ def assert_safe_test_engine(engine: Engine) -> Path:
     return assert_safe_test_path(db_path)
 
 
+def create_test_database(engine: Engine, base) -> None:
+    """Create all tables, but only after the safety guard passes."""
+    assert_safe_test_engine(engine)
+    base.metadata.create_all(bind=engine)
+
+
+def drop_test_database(engine: Engine, base) -> None:
+    """Drop all tables, but only after the safety guard passes."""
+    assert_safe_test_engine(engine)
+    base.metadata.drop_all(bind=engine)
+
+
 def reset_test_database(engine: Engine, base) -> None:
     """Drop and recreate all tables, but only after the safety guard passes."""
     assert_safe_test_engine(engine)
     base.metadata.drop_all(bind=engine)
     base.metadata.create_all(bind=engine)
+
