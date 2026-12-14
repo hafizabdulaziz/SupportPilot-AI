@@ -14,6 +14,12 @@ class SupportRequest(BaseModel):
     customer_message: str = Field(..., min_length=1, max_length=2000, description="Customer inquiry message")
     customer_id: Optional[str] = Field(None, max_length=50, description="Customer identifier e.g. CUST-1001")
     order_id: Optional[str] = Field(None, max_length=50, description="Order identifier e.g. ORD-1042")
+    # Trusted company context supplied by the backend-to-n8n boundary. When
+    # present it is only ever used to *constrain* the tenant resolved from
+    # verified record ownership (or as an explicit context when no customer or
+    # order identifier is supplied by the internal caller).
+    company_id: Optional[int] = Field(None, gt=0)
+    request_id: Optional[str] = Field(None, max_length=64)
 
     @field_validator("category")
     @classmethod
@@ -46,6 +52,10 @@ class ClientSupportRequest(BaseModel):
     customer_id: Optional[str] = Field(None, max_length=50)
     order_id: Optional[str] = Field(None, max_length=50)
     category: str = Field("general_support", max_length=50)
+    # Optional echo of the caller's belief about the active company. It is
+    # never forwarded to n8n: the authenticated session is authoritative and a
+    # mismatch is rejected.
+    company_id: Optional[int] = Field(None, gt=0)
 
 
 class ClientSupportResponse(BaseModel):

@@ -9,7 +9,13 @@ class Settings(BaseSettings):
     api_key: str = ""  # Fail closed if not configured
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
     rate_limit_per_minute: int = 60
+    # Backend-only n8n integration. The browser never receives these values.
     n8n_webhook_url: str = "http://localhost:5678/webhook/support"
+    # Shared secret sent to n8n in the webhook auth header. Must match the
+    # n8n header-auth credential; empty means the gateway fails closed (503).
+    n8n_webhook_secret: str = ""
+    n8n_webhook_header_name: str = "X-SupportPilot-Webhook-Secret"
+    n8n_timeout_seconds: int = 45
     # JWT signing (fail closed: must be provided via env, never hardcoded)
     jwt_secret: str = ""
     jwt_secret_min_length: int = 32
@@ -72,6 +78,12 @@ class Settings(BaseSettings):
             problems.append("COOKIE_SECURE must be true when APP_ENV=production")
         if self.is_production() and "*" in self.allowed_origins():
             problems.append("CORS_ORIGINS must not contain '*' when APP_ENV=production")
+        if (
+            self.is_production()
+            and self.n8n_webhook_url.strip()
+            and not self.n8n_webhook_secret
+        ):
+            problems.append("N8N_WEBHOOK_SECRET is not set")
         return problems
 
 

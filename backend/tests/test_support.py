@@ -634,4 +634,94 @@ def test_ambiguous_company_context_without_identifier_rejected():
     assert "company context required" in response.json()["detail"].lower()
 
 
+def test_explicit_company_context_must_match_owned_records():
+    db = SessionLocal()
+    try:
+        company_a = db.query(Company).filter(Company.slug == "test-company").one()
+        company_b = Company(name="Context Company B", slug="context-company-b", status="active")
+        db.add(company_b)
+        db.commit()
+        db.refresh(company_b)
+        a_id, b_id = company_a.id, company_b.id
+    finally:
+        db.close()
+
+    mismatch = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "order_issue",
+            "customer_message": "Check my order",
+            "customer_id": "CUST-1001",
+            "order_id": "ORD-1042",
+            "company_id": b_id,
+        },
+    )
+    assert mismatch.status_code == 400
+    assert "company context mismatch" in mismatch.json()["detail"].lower()
+
+    matching = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "order_issue",
+            "customer_message": "Check my order",
+            "customer_id": "CUST-1001",
+            "order_id": "ORD-1042",
+            "company_id": a_id,
+        },
+    )
+    assert matching.status_code == 200
+    assert matching.json()["context"]["order_id"] == "ORD-1042"
+
+
+def test_explicit_company_context_scopes_lookup_without_identifier():
+    db = SessionLocal()
+    try:
+        company_b = Company(name="Scoped Company B", slug="scoped-company-b", status="active")
+        db.add(company_b)
+        db.flush()
+        db.add(
+            SupportFAQ(
+                company_id=company_b.id,
+                category="general_support",
+                question="Beta return policy?",
+                answer="Beta-only-answer",
+                keywords="return, policy",
+            )
+        )
+        db.commit()
+        b_id = company_b.id
+    finally:
+        db.close()
+
+    response = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "general_support",
+            "customer_message": "What is the return policy?",
+            "company_id": b_id,
+        },
+    )
+    assert response.status_code == 200
+    answers = [faq["answer"] for faq in response.json()["context"]["faqs"]]
+    assert "Beta-only-answer" in answers
+    assert all("30 days" not in answer for answer in answers)
+
+
+def test_unknown_explicit_company_context_rejected():
+    response = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "general_support",
+            "customer_message": "Hello",
+            "company_id": 999999,
+        },
+    )
+    assert response.status_code == 400
+    assert "unknown or inactive company" in response.json()["detail"].lower()
+
+
 

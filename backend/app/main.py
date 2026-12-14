@@ -1,6 +1,6 @@
 import secrets
 import logging
-import requests
+import uuid
 from fastapi import Depends, FastAPI, HTTPException, status, Security, Request
 from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,7 +13,14 @@ from app.database import engine, get_db, Base
 from app.config import settings, validate_startup_configuration
 from app.models import Customer, Product, Order, OrderItem, SupportFAQ, Company
 from app.schemas import SupportRequest, SupportResponse, ClientSupportRequest, ClientSupportResponse
-from app.auth_routes import router as auth_router
+from app.auth_routes import router as auth_router, get_auth_context
+from app.n8n_client import (
+    N8NConfigurationError,
+    N8NInvalidResponseError,
+    N8NTimeoutError,
+    N8NUnavailableError,
+    invoke_support_workflow,
+)
 from app.services import (
     handle_order_issue,
     handle_refund_request,
@@ -94,59 +101,87 @@ def health_check(db: Session = Depends(get_db)):
 
 @app.post("/api/support/message", response_model=ClientSupportResponse, tags=["Support"])
 @limiter.limit(f"{settings.rate_limit_per_minute}/minute")
-async def process_customer_message(
+def process_customer_message(
     request: Request,
-    payload: ClientSupportRequest
+    payload: ClientSupportRequest,
+    context: dict = Depends(get_auth_context),
 ):
     """
-    Frontend gateway endpoint. Proxies requests to n8n workflow server-side.
-    Ensures n8n credentials/URL are never exposed to the browser.
+    Authenticated workspace gateway. Forwards requests to the internal n8n
+    workflow server-side with trusted company context. The browser never sees
+    the n8n URL or credentials.
     """
-    logger.info(f"Gateway received message. Category hint: {payload.category}")
+    company = context["company"]
+    user = context["user"]
 
-    if not settings.n8n_webhook_url:
-        logger.error("N8N_WEBHOOK_URL is not configured.")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Support service temporarily unavailable."
+    # The session is authoritative. A client-supplied company_id is never
+    # forwarded; a mismatch fails closed instead of being silently ignored.
+    if payload.company_id is not None and payload.company_id != company.id:
+        logger.warning(
+            "support.gateway.company_mismatch user_id=%s session_company=%s requested_company=%s",
+            user.id,
+            company.id,
+            payload.company_id,
         )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Company context mismatch.",
+        )
+
+    request_id = uuid.uuid4().hex
+    logger.info(
+        "support.gateway.request user_id=%s company_id=%s request_id=%s",
+        user.id,
+        company.id,
+        request_id,
+    )
 
     try:
-        response = requests.post(
-            settings.n8n_webhook_url,
-            json=payload.model_dump(),
-            timeout=45
+        data = invoke_support_workflow(
+            {
+                "category": payload.category,
+                "customer_message": payload.customer_message,
+                "customer_id": payload.customer_id,
+                "order_id": payload.order_id,
+            },
+            company_id=company.id,
+            user_id=user.id,
+            request_id=request_id,
         )
-
-        if not response.ok:
-            logger.error(f"n8n responded with error: {response.status_code}")
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Failed to communicate with support automation service."
-            )
-
-        data = response.json()
-
-        return ClientSupportResponse(
-            success=True,
-            category=data.get("category", payload.category),
-            response=data.get("response") or data.get("output") or data.get("message") or "No response from assistant.",
-            context_type=data.get("context_type") or data.get("contextType"),
-            requires_human_review=data.get("requires_human_review") or data.get("requiresHumanReview") or False
+    except N8NConfigurationError:
+        logger.error("support.gateway.configuration_error request_id=%s", request_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Support service temporarily unavailable.",
         )
-
-    except requests.exceptions.Timeout:
-        logger.error("Timeout connecting to n8n webhook.")
+    except N8NTimeoutError:
         raise HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            detail="Support service timed out. Please try again later."
+            detail="Support service timed out. Please try again later.",
         )
-    except Exception as e:
-        logger.error(f"Error proxying request to n8n: {str(e)}")
+    except N8NUnavailableError:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Internal error processing support message."
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to communicate with support automation service.",
         )
+    except N8NInvalidResponseError:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Support automation returned an invalid response.",
+        )
+
+    return ClientSupportResponse(
+        success=True,
+        category=data.get("category", payload.category),
+        response=data.get("response")
+        or data.get("output")
+        or data.get("message")
+        or "No response from assistant.",
+        context_type=data.get("context_type") or data.get("contextType"),
+        requires_human_review=data.get("requires_human_review")
+        or data.get("requiresHumanReview")
+        or False,
+    )
 
 @app.post("/api/support/context", response_model=SupportResponse, tags=["Support"])
 @limiter.limit(f"{settings.rate_limit_per_minute}/minute")
@@ -159,35 +194,69 @@ def get_support_context(
     cat = payload.category.lower()
     
     # Safe logging: log intent and order metadata but not full customer PII/message
-    logger.info(f"Processing support context for category: {cat}, OrderID: {payload.order_id}")
+    logger.info(
+        "Processing support context category=%s order_id=%s request_id=%s",
+        cat,
+        payload.order_id,
+        payload.request_id,
+    )
 
     try:
         # Trusted server-side tenant resolution (Temporary boundary prior to full
         # tenant-scoped authentication tokens on this endpoint).
-        # We NEVER trust client-supplied company_id. Company context is derived
-        # from verified record ownership (order_id/customer_id). Unknown
+        # We NEVER trust client-supplied company_id as authorization. Company
+        # context is derived from verified record ownership; an internal caller
+        # may additionally constrain it, and a mismatch fails closed. Unknown
         # client-supplied identifiers must never silently fall back to an
         # arbitrary tenant.
-        company_id = None
+        resolved_company_id = None
         if payload.order_id:
             order_obj = db.query(Order).filter(Order.order_id == payload.order_id).first()
             if order_obj:
-                company_id = order_obj.company_id
-        if company_id is None and payload.customer_id:
+                resolved_company_id = order_obj.company_id
+        if resolved_company_id is None and payload.customer_id:
             cust_obj = db.query(Customer).filter(Customer.customer_id == payload.customer_id).first()
             if cust_obj:
-                company_id = cust_obj.company_id
+                resolved_company_id = cust_obj.company_id
 
-        if company_id is None:
-            if payload.order_id or payload.customer_id:
+        if (payload.order_id or payload.customer_id) and resolved_company_id is None:
+            logger.warning(
+                "Support context rejected: unknown client-supplied identifier for category %s",
+                cat,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unknown customer or order identifier.",
+            )
+
+        if payload.company_id is not None:
+            requested_company = db.query(Company).filter(
+                Company.id == payload.company_id,
+                Company.status == "active",
+            ).first()
+            if requested_company is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Unknown or inactive company context.",
+                )
+            if resolved_company_id is not None and resolved_company_id != payload.company_id:
                 logger.warning(
-                    "Support context rejected: unknown client-supplied identifier for category %s",
-                    cat,
+                    "Support context rejected: company mismatch resolved=%s requested=%s",
+                    resolved_company_id,
+                    payload.company_id,
                 )
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Unknown customer or order identifier.",
+                    detail="Company context mismatch.",
                 )
+            company_id = payload.company_id
+        else:
+            company_id = resolved_company_id
+
+        if company_id is None:
+            # Legacy fallback for callers that provide neither identifiers nor
+            # company context: only unambiguous single-company deployments are
+            # accepted.
             active_companies = db.query(Company).filter(Company.status == "active").all()
             if len(active_companies) == 1:
                 company_id = active_companies[0].id
