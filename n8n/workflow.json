@@ -215,7 +215,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{\n  {\n    category: $json.category,\n    customer_message: $json.customer_message,\n    customer_id: $json.customer_id,\n    order_id: $json.order_id\n  }\n}}",
+        "jsonBody": "={{\n  {\n    category: $json.category,\n    customer_message: $json.customer_message,\n    customer_id: $json.customer_id,\n    order_id: $json.order_id,\n    ...( $('Normalize Webhook Input').isExecuted ? {\n      company_id: $('Normalize Webhook Input').first().json.company_id,\n      request_id: $('Normalize Webhook Input').first().json.request_id\n    } : {} )\n  }\n}}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -696,6 +696,7 @@
         "httpMethod": "POST",
         "path": "support",
         "responseMode": "responseNode",
+        "authentication": "headerAuth",
         "options": {}
       },
       "type": "n8n-nodes-base.webhook",
@@ -721,13 +722,25 @@
             {
               "id": "80c9b58b-8a32-4dd6-a4d4-6f629269acdd",
               "name": "customer_id",
-              "value": "={{ $json.body.customer_id || 'CUST-1001' }}",
+              "value": "={{ $json.body.customer_id || '' }}",
               "type": "string"
             },
             {
               "id": "15663929-ade1-4fbc-9e26-15f41f088930",
               "name": "order_id",
               "value": "={{ $json.body.order_id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "b7d4c2e1-5a6f-4c8e-9d21-3f0a7e6b1c52",
+              "name": "company_id",
+              "value": "={{ Number($json.body.company_id) }}",
+              "type": "number"
+            },
+            {
+              "id": "c3e8a1f4-2b7d-4e9a-8f16-5d0c9b2a7e43",
+              "name": "request_id",
+              "value": "={{ $json.body.request_id || '' }}",
               "type": "string"
             }
           ]
