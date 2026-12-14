@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, field_validator
 
 VALID_CATEGORIES = {
@@ -55,3 +55,43 @@ class ClientSupportResponse(BaseModel):
     context_type: Optional[str] = None
     requires_human_review: bool = False
 
+
+# ---------------------------------------------------------------------------
+# Authentication request/response schemas (Step 5.5 Milestone 3)
+# ---------------------------------------------------------------------------
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(..., min_length=1, max_length=254)
+    password: str = Field(..., min_length=1)
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    company_id: int
+
+
+class SwitchCompanyRequest(BaseModel):
+    company_id: int
+
+
+class CompanyMembershipOut(BaseModel):
+    id: int
+    user_id: int
+    company_id: int
+    role: str
+    status: str
+
+
+class AuthMeResponse(BaseModel):
+    user_id: int
+    email: str
+    company_id: int
+    company_name: str
+    role: str
+    memberships: List[CompanyMembershipOut]
+
+
+class RefreshResponse(BaseModel):
+    access_token: str
+    company_id: int

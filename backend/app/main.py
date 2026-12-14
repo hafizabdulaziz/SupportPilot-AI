@@ -6,14 +6,14 @@ from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.database import engine, get_db, Base
 from app.config import settings
 from app.models import Customer, Product, Order, OrderItem, SupportFAQ, Company
 from app.schemas import SupportRequest, SupportResponse, ClientSupportRequest, ClientSupportResponse
+from app.auth_routes import router as auth_router
 from app.services import (
     handle_order_issue,
     handle_refund_request,
@@ -29,14 +29,15 @@ logger = logging.getLogger(__name__)
 # Ensure database tables are created on startup if not already created
 Base.metadata.create_all(bind=engine)
 
-# Initialize Rate Limiter
-limiter = Limiter(key_func=get_remote_address)
+# Shared rate limiter (defined in app.limiter so auth routes can reuse it)
+from app.limiter import limiter
 app = FastAPI(
     title="AI Customer Support System Backend",
     description="Backend API providing contextual database retrieval for n8n AI Customer Support workflow.",
     version="1.0.0",
 )
 app.state.limiter = limiter
+app.include_router(auth_router)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # CORS Configuration
@@ -44,7 +45,7 @@ origins = [origin.strip() for origin in settings.cors_origins.split(",") if orig
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_credentials=False,  # Security best practice: don't allow credentials unless needed
+    allow_credentials=True,  # Required for the HttpOnly refresh-token cookie
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )

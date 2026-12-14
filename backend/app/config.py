@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     jwt_access_token_expiry: int = 900
     # Refresh token lifetime in seconds (used for refresh token expiry)
     jwt_refresh_token_expiry: int = 604800
+    # Stricter rate limit for sensitive auth endpoints (login/refresh/logout)
+    auth_rate_limit_per_minute: int = 5
+    # Refresh token cookie settings
+    refresh_token_cookie_name: str = "refresh_token"
+    cookie_secure: bool = False
+    cookie_same_site: str = "Lax"
 
     model_config = SettingsConfigDict(
         env_file=".env",
