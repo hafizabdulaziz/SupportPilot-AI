@@ -129,7 +129,8 @@ session remains usable.
 * `JWT_SECRET` is required and must be at least 32 characters in production.
 * `iss`/`aud` are issued and validated (`JWT_ISSUER` / `JWT_AUDIENCE`).
 * Only HS256 is accepted; `none` and asymmetric algorithms are rejected.
-* `python-jose` must be `>=3.4.0` (CVE-2024-33663 / CVE-2024-33664).
+* `python-jose` must be `>=3.5.0` (CVE-2024-33663 / CVE-2024-33664 fixed in
+  3.4.0; 3.4.0 still pins a vulnerable `pyasn1`).
 * Missing/weak configuration in development returns **503** from auth endpoints
   instead of an internal **500**; production refuses to start.
 
@@ -192,14 +193,15 @@ logs.
 
 ## Dependency audit and residual risk
 
-`python-jose` is constrained to `>=3.4.0,<4.0.0`; the verified environment uses
-3.5.0. `pip-audit` (run against `requirements.txt`) additionally reports:
+`python-jose` is constrained to `>=3.5.0,<4.0.0`; the verified environment uses
+3.5.0. 3.4.0 resolves an old `pyasn1` (0.4.8) with multiple advisories, so it is
+excluded. `pip-audit` (run against `requirements.txt`) additionally reports:
 
 | Advisory | Package | Status |
 |---|---|---|
 | PYSEC-2026-4298 (CVE-2024-33663 incomplete fix) | python-jose ≤3.5.0 | **Not exploitable here / no fixed release.** Requires accepting a caller/asymmetric key as an HMAC secret. This service uses only a server-side symmetric `JWT_SECRET`, pins `alg` to HS256 before decoding, and passes `algorithms=["HS256"]` to the library. Track upstream for a fixed release. |
 | PYSEC-2026-1325 (Minerva) | ecdsa (transitive) | **Not applicable.** Affects ECDSA signing/key generation; this service only verifies HS256 and never uses ECDSA. Upstream considers side channels out of scope. |
-| PYSEC-2026-1845 | pytest ≤9.0.2 | **Deferred dev-only finding.** Local Unix tmpdir issue; test tooling only, not shipped. Upgrading to pytest 9 requires a coordinated pytest-asyncio upgrade and is scheduled separately. |
+| PYSEC-2026-1845 | pytest <9.0.3 | **Remediated.** `requirements.txt` now pins `pytest>=9.0.3`; dev tooling only, never shipped. |
 
 No paid services or hosted dependencies are required by any control in this
 document.
