@@ -76,6 +76,10 @@ def resolve_company_membership(
             CompanyMembership.user_id == user_id,
             CompanyMembership.status == "active",
         )
+        # Deterministic default selection: oldest active membership. Auth flows
+        # persist the chosen company on the session so refresh never re-derives
+        # it implicitly.
+        .order_by(CompanyMembership.id.asc())
         .first()
     )
     if membership is None:

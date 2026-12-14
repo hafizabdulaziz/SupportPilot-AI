@@ -1,14 +1,15 @@
 import hashlib
 import logging
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.jwt_utils import verify_access_token
+from app.jwt_utils import REFRESH_TOKEN_TYPE, verify_token_signature
 from app.models import AccessTokenRecord, RefreshToken, RefreshTokenFamily
 
 logger = logging.getLogger(__name__)
@@ -47,30 +48,49 @@ def refresh_token_ttl() -> timedelta:
     return timedelta(seconds=settings.jwt_refresh_token_expiry)
 
 
-def create_token_family(db: Session, user_id: int) -> RefreshTokenFamily:
-    family = RefreshTokenFamily(user_id=user_id)
+def create_token_family(
+    db: Session,
+    user_id: int,
+    company_id: Optional[int] = None,
+    sid: Optional[str] = None,
+) -> RefreshTokenFamily:
+    """Creates an authentication session (token family) bound to a company."""
+    family = RefreshTokenFamily(
+        user_id=user_id,
+        company_id=company_id,
+        sid=sid or uuid.uuid4().hex,
+    )
     db.add(family)
     db.flush()
     return family
 
 
-def issue_refresh_token(db: Session, user_id: int) -> str:
+def issue_refresh_token(
+    db: Session,
+    user_id: int,
+    company_id: Optional[int] = None,
+    sid: Optional[str] = None,
+    commit: bool = True,
+) -> str:
     """
-    Issues a new refresh token (with its own token family) for the given user.
+    Issues a new refresh token (with its own session/family) for the given user.
     Returns the raw token (only shown once).
     """
-    family = create_token_family(db, user_id)
+    family = create_token_family(db, user_id, company_id=company_id, sid=sid)
     raw = generate_refresh_token()
     token = RefreshToken(
         token_hash=hash_token(raw),
         family_id=family.id,
         user_id=user_id,
-        token_type="refresh",
+        token_type=REFRESH_TOKEN_TYPE,
         revoked=False,
         expires_at=utcnow() + refresh_token_ttl(),
     )
     db.add(token)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return raw
 
 
@@ -79,16 +99,22 @@ def get_refresh_token_by_raw(db: Session, raw_token: str) -> Optional[RefreshTok
     return db.query(RefreshToken).filter(RefreshToken.token_hash == digest).first()
 
 
+def get_family(db: Session, family_id: int) -> Optional[RefreshTokenFamily]:
+    return db.query(RefreshTokenFamily).filter(RefreshTokenFamily.id == family_id).first()
+
+
 def is_token_usable(row: Optional[RefreshToken]) -> bool:
-    """A token is usable if it exists, not revoked and has not expired."""
+    """A token is usable if it exists, is a refresh token, not revoked and not expired."""
     if row is None or row.revoked:
+        return False
+    if row.token_type != REFRESH_TOKEN_TYPE:
         return False
     if row.expires_at is not None and as_utc(row.expires_at) <= utcnow():
         return False
     return True
 
 
-def revoke_family(db: Session, family_id: int) -> None:
+def revoke_family(db: Session, family_id: int, commit: bool = True) -> None:
     """Revokes the entire token family (all its tokens) and stamps the family."""
     family = db.query(RefreshTokenFamily).filter(RefreshTokenFamily.id == family_id).first()
     if family is not None and family.revoked_at is None:
@@ -96,19 +122,55 @@ def revoke_family(db: Session, family_id: int) -> None:
     db.query(RefreshToken).filter(RefreshToken.family_id == family_id).update(
         {"revoked": True}
     )
-    db.commit()
+    if commit:
+        db.commit()
 
 
-def revoke_user_tokens(db: Session, user_id: int) -> None:
+def revoke_user_tokens(db: Session, user_id: int, commit: bool = True) -> None:
     """Revokes every token family belonging to the user (logout)."""
     families = db.query(RefreshTokenFamily).filter(
         RefreshTokenFamily.user_id == user_id
     ).all()
     for family in families:
-        revoke_family(db, family.id)
+        revoke_family(db, family.id, commit=False)
+    if commit:
+        db.commit()
 
 
-def rotate_refresh_token(db: Session, raw_token: str) -> str:
+def begin_rotation(db: Session, row: RefreshToken) -> str:
+    """
+    Atomically revoke the presented token and create its replacement, without
+    committing. The caller owns the transaction and must commit or roll back.
+
+    This ordering lets the endpoint validate the session/company context
+    *before* a replacement token is persisted, so a rejected refresh cannot
+    leave an orphaned, unreachable token behind.
+    """
+    result = db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.token_hash == row.token_hash, RefreshToken.revoked.is_(False))
+        .values(revoked=True)
+    )
+    if result.rowcount != 1:
+        raise RefreshTokenReplayError(
+            "Refresh token has already been rotated; possible replay detected."
+        )
+
+    new_raw = generate_refresh_token()
+    new_token = RefreshToken(
+        token_hash=hash_token(new_raw),
+        family_id=row.family_id,
+        user_id=row.user_id,
+        token_type=REFRESH_TOKEN_TYPE,
+        revoked=False,
+        expires_at=utcnow() + refresh_token_ttl(),
+    )
+    db.add(new_token)
+    db.flush()
+    return new_raw
+
+
+def rotate_refresh_token(db: Session, raw_token: str, commit: bool = True) -> str:
     """
     Rotates a refresh token:
       - the presented token is invalidated (revoked) atomically
@@ -120,6 +182,10 @@ def rotate_refresh_token(db: Session, raw_token: str) -> str:
     if row is None:
         raise InvalidRefreshTokenError("Unknown refresh token.")
 
+    if row.token_type != REFRESH_TOKEN_TYPE:
+        revoke_family(db, row.family_id)
+        raise InvalidRefreshTokenError("Not a refresh token.")
+
     if row.revoked:
         # Already rotated/revoked -> reuse of a rotated token.
         revoke_family(db, row.family_id)
@@ -128,41 +194,36 @@ def rotate_refresh_token(db: Session, raw_token: str) -> str:
         )
 
     if not is_token_usable(row):
+        revoke_family(db, row.family_id)
         if row.expires_at is not None and as_utc(row.expires_at) <= utcnow():
             raise InvalidRefreshTokenError("Refresh token has expired.")
         raise InvalidRefreshTokenError("Refresh token is not usable.")
 
-    # Atomically revoke the presented token. rowcount != 1 means another
-    # concurrent request already rotated (or revoked) this token -> replay.
-    result = db.execute(
-        update(RefreshToken)
-        .where(RefreshToken.token_hash == row.token_hash, RefreshToken.revoked.is_(False))
-        .values(revoked=True)
-    )
-    if result.rowcount != 1:
+    try:
+        new_raw = begin_rotation(db, row)
+    except RefreshTokenReplayError:
+        db.rollback()
         revoke_family(db, row.family_id)
-        raise RefreshTokenReplayError(
-            "Refresh token has already been rotated; possible replay detected."
-        )
+        raise
+    except Exception:
+        # Never leave a partially rotated token in the caller's transaction.
+        db.rollback()
+        raise
 
-    # Issue the replacement refresh token in the same family.
-    new_raw = generate_refresh_token()
-    new_token = RefreshToken(
-        token_hash=hash_token(new_raw),
-        family_id=row.family_id,
-        user_id=row.user_id,
-        token_type="refresh",
-        revoked=False,
-        expires_at=utcnow() + refresh_token_ttl(),
-    )
-    db.add(new_token)
-    db.commit()
+    if commit:
+        db.commit()
     return new_raw
 
 
-def register_access_token(db: Session, access_token: str, user_id: Optional[int] = None) -> AccessTokenRecord:
+def register_access_token(
+    db: Session,
+    access_token: str,
+    user_id: Optional[int] = None,
+    session_id: Optional[str] = None,
+    commit: bool = True,
+) -> AccessTokenRecord:
     """Stores an access token's jti (and expiry) in the revocation registry."""
-    claims = verify_access_token(access_token)
+    claims = verify_token_signature(access_token)
     if user_id is None:
         user_id = int(claims["sub"])
     exp = claims["exp"]
@@ -173,17 +234,21 @@ def register_access_token(db: Session, access_token: str, user_id: Optional[int]
     record = AccessTokenRecord(
         token_id=claims["jti"],
         user_id=user_id,
+        session_id=session_id,
         revoked=False,
         expires_at=exp_dt,
     )
     db.add(record)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return record
 
 
 def revoke_access_token(db: Session, access_token: str) -> bool:
     """Revokes a single access token by its JWT (verifies signature first)."""
-    claims = verify_access_token(access_token)
+    claims = verify_token_signature(access_token)
     record = db.query(AccessTokenRecord).filter(
         AccessTokenRecord.token_id == claims["jti"]
     ).first()
@@ -194,7 +259,7 @@ def revoke_access_token(db: Session, access_token: str) -> bool:
     return True
 
 
-def revoke_access_tokens_for_user(db: Session, user_id: int) -> int:
+def revoke_access_tokens_for_user(db: Session, user_id: int, commit: bool = True) -> int:
     """Revokes all access token records for a user. Returns number revoked."""
     records = db.query(AccessTokenRecord).filter(
         AccessTokenRecord.user_id == user_id,
@@ -202,8 +267,34 @@ def revoke_access_tokens_for_user(db: Session, user_id: int) -> int:
     ).all()
     for record in records:
         record.revoked = True
-    db.commit()
+    if commit:
+        db.commit()
     return len(records)
+
+
+def revoke_access_tokens_for_session(
+    db: Session, session_id: str, commit: bool = True
+) -> int:
+    """Revokes all access-token records bound to one authentication session."""
+    records = db.query(AccessTokenRecord).filter(
+        AccessTokenRecord.session_id == session_id,
+        AccessTokenRecord.revoked.is_(False),
+    ).all()
+    for record in records:
+        record.revoked = True
+    if commit:
+        db.commit()
+    return len(records)
+
+
+def delete_expired_access_tokens(db: Session, commit: bool = True) -> int:
+    """Removes expired access-token registry rows (bounded, value-level cleanup)."""
+    result = db.execute(
+        delete(AccessTokenRecord).where(AccessTokenRecord.expires_at < utcnow())
+    )
+    if commit:
+        db.commit()
+    return result.rowcount or 0
 
 
 def get_access_token_record(db: Session, token_id: str) -> Optional[AccessTokenRecord]:

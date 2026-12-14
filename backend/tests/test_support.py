@@ -7,7 +7,7 @@ from app.database import engine, SessionLocal, Base
 from app.main import app
 from app.config import settings
 from app.models import Customer, Product, Order, OrderItem, SupportFAQ, Company
-from db_utils import reset_test_database
+from db_utils import drop_test_database, reset_test_database
 
 @pytest.fixture(autouse=True)
 def test_setup():
@@ -78,8 +78,8 @@ def test_setup():
 
     yield
 
-    # Clean up tables after test
-    Base.metadata.drop_all(bind=engine)
+    # Clean up tables after test (guarded: refuses app DBs)
+    drop_test_database(engine, Base)
 
 client = TestClient(app)
 
@@ -558,6 +558,80 @@ def test_multi_tenant_isolation_company_a_and_b():
     products_a = resp_prod_a.json()["context"]["products"]
     # Should not find Beta Gadget when scoped to Alpha customer/order context
     assert not any(p["product_id"] == "PROD-BETA" for p in products_a)
+
+
+def _add_second_tenant_with_secret_product():
+    db = SessionLocal()
+    try:
+        company = Company(name="Other Tenant", slug="other-tenant", status="active")
+        db.add(company)
+        db.flush()
+        db.add(
+            Product(
+                company_id=company.id,
+                product_id="PROD-OTHER-SECRET",
+                name="Other Tenant Secret Widget",
+                price=1.0,
+                currency="USD",
+                stock_quantity=1,
+                is_active=True,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_unknown_order_identifier_does_not_fall_back_to_first_company():
+    _add_second_tenant_with_secret_product()
+
+    response = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "order_issue",
+            "customer_message": "Where is my order?",
+            "order_id": "ORD-DOES-NOT-EXIST",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "unknown customer or order identifier" in response.json()["detail"].lower()
+    assert "PROD-OTHER-SECRET" not in response.text
+
+
+def test_unknown_customer_identifier_does_not_expose_tenant_data():
+    _add_second_tenant_with_secret_product()
+
+    response = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "product_inquiry",
+            "customer_message": "Do you have the secret widget?",
+            "customer_id": "CUST-DOES-NOT-EXIST",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "PROD-OTHER-SECRET" not in response.text
+    assert "Other Tenant Secret Widget" not in response.text
+
+
+def test_ambiguous_company_context_without_identifier_rejected():
+    _add_second_tenant_with_secret_product()
+
+    response = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "general_support",
+            "customer_message": "What is your return policy?",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "company context required" in response.json()["detail"].lower()
 
 
 

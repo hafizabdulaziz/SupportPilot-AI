@@ -1,8 +1,10 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     database_url: str = "sqlite:///./support.db"
     app_name: str = "AI Customer Support System Backend"
+    app_env: str = "development"
     debug: bool = False
     api_key: str = ""  # Fail closed if not configured
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
@@ -10,12 +12,26 @@ class Settings(BaseSettings):
     n8n_webhook_url: str = "http://localhost:5678/webhook/support"
     # JWT signing (fail closed: must be provided via env, never hardcoded)
     jwt_secret: str = ""
+    jwt_secret_min_length: int = 32
     # Access token lifetime in seconds
     jwt_access_token_expiry: int = 900
     # Refresh token lifetime in seconds (used for refresh token expiry)
     jwt_refresh_token_expiry: int = 604800
-    # Stricter rate limit for sensitive auth endpoints (login/refresh/logout)
+    # Token trust boundary claims (validated on every decode)
+    jwt_issuer: str = "supportpilot-api"
+    jwt_audience: str = "supportpilot-web"
+    # Stricter rate limit for sensitive auth endpoints (login/refresh/logout/switch)
     auth_rate_limit_per_minute: int = 5
+    # Optional per-account login throttle (in-memory, single process)
+    login_account_rate_limit_per_minute: int = 10
+    # Limit for authenticated token-processing endpoints such as /api/auth/me
+    authenticated_rate_limit_per_minute: int = 120
+    # Optional shared storage for multi-worker deployments (e.g. redis://...).
+    # Empty means the in-memory per-process store (development/single worker).
+    rate_limit_storage_uri: str = ""
+    # Only enable when the API runs behind a trusted reverse proxy that
+    # overwrites X-Forwarded-For. Never trust arbitrary client headers.
+    trust_proxy_headers: bool = False
     # Refresh token cookie settings
     refresh_token_cookie_name: str = "refresh_token"
     cookie_secure: bool = False
@@ -26,5 +42,52 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore"
     )
+
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() == "production"
+
+    def allowed_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def security_configuration_problems(self) -> list[str]:
+        """Returns a list of unsafe configuration problems (no secret values)."""
+        problems: list[str] = []
+        if not self.jwt_secret:
+            problems.append("JWT_SECRET is not set")
+        elif len(self.jwt_secret) < self.jwt_secret_min_length:
+            problems.append(
+                f"JWT_SECRET is shorter than {self.jwt_secret_min_length} characters"
+            )
+        if not self.jwt_issuer.strip():
+            problems.append("JWT_ISSUER is not set")
+        if not self.jwt_audience.strip():
+            problems.append("JWT_AUDIENCE is not set")
+        if not self.refresh_token_cookie_name.strip():
+            problems.append("REFRESH_TOKEN_COOKIE_NAME is not set")
+        if self.cookie_same_site.strip().lower() not in ("lax", "strict", "none"):
+            problems.append("COOKIE_SAME_SITE must be one of Lax, Strict or None")
+        if self.cookie_same_site.strip().lower() == "none" and not self.cookie_secure:
+            problems.append("COOKIE_SAME_SITE=None requires COOKIE_SECURE=true")
+        if self.is_production() and not self.cookie_secure:
+            problems.append("COOKIE_SECURE must be true when APP_ENV=production")
+        if self.is_production() and "*" in self.allowed_origins():
+            problems.append("CORS_ORIGINS must not contain '*' when APP_ENV=production")
+        return problems
+
+
+def validate_startup_configuration() -> list[str]:
+    """Fail closed in production; warn in development.
+
+    Production refuses to start with an unsafe authentication configuration.
+    Development may start (so non-auth work is still possible) but the auth
+    endpoints return 503 instead of leaking an internal 500.
+    """
+    problems = settings.security_configuration_problems()
+    if problems and settings.is_production():
+        raise RuntimeError(
+            "Unsafe security configuration: " + "; ".join(problems)
+        )
+    return problems
+
 
 settings = Settings()

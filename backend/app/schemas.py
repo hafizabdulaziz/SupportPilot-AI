@@ -62,8 +62,8 @@ class ClientSupportResponse(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(..., min_length=1, max_length=254)
-    password: str = Field(..., min_length=1)
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=1, max_length=1024)
 
 
 class LoginResponse(BaseModel):
@@ -72,7 +72,7 @@ class LoginResponse(BaseModel):
 
 
 class SwitchCompanyRequest(BaseModel):
-    company_id: int
+    company_id: int = Field(..., gt=0)
 
 
 class CompanyMembershipOut(BaseModel):

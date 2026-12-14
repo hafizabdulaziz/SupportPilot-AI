@@ -10,7 +10,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.database import engine, get_db, Base
-from app.config import settings
+from app.config import settings, validate_startup_configuration
 from app.models import Customer, Product, Order, OrderItem, SupportFAQ, Company
 from app.schemas import SupportRequest, SupportResponse, ClientSupportRequest, ClientSupportResponse
 from app.auth_routes import router as auth_router
@@ -25,6 +25,15 @@ from app.services import (
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Fail closed in production if authentication configuration is unsafe; warn in
+# development (auth endpoints return 503 rather than leaking an internal 500).
+_startup_config_problems = validate_startup_configuration()
+if _startup_config_problems:
+    logger.warning(
+        "Unsafe authentication configuration (auth endpoints will fail closed): %s",
+        "; ".join(_startup_config_problems),
+    )
 
 # Ensure database tables are created on startup if not already created
 Base.metadata.create_all(bind=engine)
@@ -153,27 +162,44 @@ def get_support_context(
     logger.info(f"Processing support context for category: {cat}, OrderID: {payload.order_id}")
 
     try:
-        # Trusted server-side tenant resolution (Temporary boundary prior to Step 5.5 session/JWT authentication).
-        # We NEVER trust client-supplied company_id. Company context is derived securely
-        # from verified record ownership (order_id/customer_id) or safe server-side default fallback.
+        # Trusted server-side tenant resolution (Temporary boundary prior to full
+        # tenant-scoped authentication tokens on this endpoint).
+        # We NEVER trust client-supplied company_id. Company context is derived
+        # from verified record ownership (order_id/customer_id). Unknown
+        # client-supplied identifiers must never silently fall back to an
+        # arbitrary tenant.
         company_id = None
         if payload.order_id:
             order_obj = db.query(Order).filter(Order.order_id == payload.order_id).first()
             if order_obj:
                 company_id = order_obj.company_id
-        elif payload.customer_id:
+        if company_id is None and payload.customer_id:
             cust_obj = db.query(Customer).filter(Customer.customer_id == payload.customer_id).first()
             if cust_obj:
                 company_id = cust_obj.company_id
 
-        if not company_id:
-            default_comp = db.query(Company).first()
-            if default_comp:
-                company_id = default_comp.id
-            else:
+        if company_id is None:
+            if payload.order_id or payload.customer_id:
+                logger.warning(
+                    "Support context rejected: unknown client-supplied identifier for category %s",
+                    cat,
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Unknown customer or order identifier.",
+                )
+            active_companies = db.query(Company).filter(Company.status == "active").all()
+            if len(active_companies) == 1:
+                company_id = active_companies[0].id
+            elif not active_companies:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="No company context found."
+                )
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Company context required: provide order_id or customer_id.",
                 )
 
         if cat == "order_issue":

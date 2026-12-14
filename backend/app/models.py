@@ -163,12 +163,16 @@ class SupportFAQ(Base):
 
 
 class RefreshTokenFamily(Base):
-    """A token family groups all refresh tokens issued for one user/session chain."""
+    """An authentication session: a refresh-token chain bound to one user and one company."""
     __tablename__ = "refresh_token_families"
     __table_args__ = {'extend_existing': True}
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    # Session identifier embedded in access tokens (`sid`). One session has
+    # exactly one active company context at a time.
+    sid = Column(String, unique=True, index=True, nullable=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=True, index=True)
     revoked_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
@@ -195,5 +199,6 @@ class AccessTokenRecord(Base):
 
     token_id = Column(String, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    session_id = Column(String, nullable=True, index=True)
     revoked = Column(Boolean, default=False, nullable=False)
     expires_at = Column(DateTime, nullable=True)

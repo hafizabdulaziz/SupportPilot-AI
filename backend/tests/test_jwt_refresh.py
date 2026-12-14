@@ -30,17 +30,17 @@ from app.models import (
 )
 from app.security import hash_password
 from app.membership import MembershipError, resolve_company_membership
-from db_utils import reset_test_database
+from db_utils import drop_test_database, reset_test_database
 
 
 @pytest.fixture(autouse=True)
 def clean_db(monkeypatch):
-    monkeypatch.setattr(settings, "jwt_secret", "test-jwt-secret-value-123")
+    monkeypatch.setattr(settings, "jwt_secret", "test-jwt-secret-value-1234567890-abcdef")
     monkeypatch.setattr(settings, "jwt_access_token_expiry", 900)
     monkeypatch.setattr(settings, "jwt_refresh_token_expiry", 604800)
     reset_test_database(engine, Base)
     yield
-    Base.metadata.drop_all(bind=engine)
+    drop_test_database(engine, Base)
 
 
 def make_user(db, email="user@example.com", is_active=True) -> User:
@@ -82,7 +82,7 @@ def make_membership(db, user: User, company: Company, status="active") -> Compan
 
 def test_access_token_creation_and_verification():
     token = jwt_utils.create_access_token(subject=1)
-    claims = jwt_utils.verify_access_token(token)
+    claims = jwt_utils.verify_token_signature(token)
     assert claims["sub"] == "1"
     assert claims["type"] == "access"
     assert claims["jti"]
@@ -91,9 +91,11 @@ def test_access_token_creation_and_verification():
 
 
 def test_access_token_secret_from_config(monkeypatch):
-    monkeypatch.setattr(settings, "jwt_secret", "another-secret")
+    monkeypatch.setattr(settings, "jwt_secret", "another-secret-value-1234567890-abcdef")
     token = jwt_utils.create_access_token(subject=1)
-    claims = jwt_utils.verify_access_token(token, secret="another-secret")
+    claims = jwt_utils.verify_token_signature(
+        token, secret="another-secret-value-1234567890-abcdef"
+    )
     assert claims["sub"] == "1"
 
 
@@ -107,29 +109,29 @@ def test_access_token_expired(monkeypatch):
     monkeypatch.setattr(settings, "jwt_access_token_expiry", -10)
     token = jwt_utils.create_access_token(subject=1)
     with pytest.raises(InvalidTokenError):
-        jwt_utils.verify_access_token(token)
+        jwt_utils.verify_token_signature(token)
 
 
 def test_invalid_signature():
     token = jwt_utils.create_access_token(subject=1)
     with pytest.raises(InvalidTokenError):
-        jwt_utils.verify_access_token(token, secret="wrong-secret")
+        jwt_utils.verify_token_signature(token, secret="wrong-secret")
 
 
 def test_garbage_token_rejected():
     with pytest.raises(InvalidTokenError):
-        jwt_utils.verify_access_token("not-a-jwt")
+        jwt_utils.verify_token_signature("not-a-jwt")
 
 
 def test_wrong_token_type_rejected():
     token = jwt_utils.create_access_token(subject=1)
     with pytest.raises(InvalidTokenError):
         # Token is an access token, but verified as refresh type
-        jwt_utils.verify_access_token(token, expected_type="refresh")
+        jwt_utils.verify_token_signature(token, expected_type="refresh")
 
     refresh_token_jwt = jwt_utils.create_access_token(subject=1, token_type="refresh")
     with pytest.raises(InvalidTokenError):
-        jwt_utils.verify_access_token(refresh_token_jwt, expected_type="access")
+        jwt_utils.verify_token_signature(refresh_token_jwt, expected_type="access")
 
 
 # ---------------------------------------------------------------------------

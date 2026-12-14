@@ -5,7 +5,7 @@ from app.database import engine, SessionLocal, Base
 from app.models import User, CompanyMembership, Company
 from app.security import hash_password, verify_password, check_needs_rehash
 from app.migration import migrate_legacy_sqlite_database, backup_database
-from db_utils import reset_test_database
+from db_utils import assert_safe_test_engine, drop_test_database, reset_test_database
 
 @pytest.fixture(autouse=True)
 def setup_teardown():
@@ -19,7 +19,7 @@ def setup_teardown():
     finally:
         db.close()
     yield
-    Base.metadata.drop_all(bind=engine)
+    drop_test_database(engine, Base)
 
 
 def test_user_creation_and_normalization():
@@ -126,7 +126,8 @@ def test_migration_and_existing_data_preservation():
         db.add(comp)
         db.commit()
         
-        # Test table creation for new models
+        # Test table creation for new models (guarded: refuses app DBs)
+        assert_safe_test_engine(engine)
         Base.metadata.create_all(bind=engine)
         
         # Check users and company_memberships tables exist
