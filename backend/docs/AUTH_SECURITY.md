@@ -1,0 +1,214 @@
+# Authentication security model (Step 5.5 remediation)
+
+This document records the session/token semantics implemented after the
+independent M1–M3 security audit. It is the reference for deployment and future
+changes.
+
+## Session model
+
+A `RefreshTokenFamily` is an authentication **session**, not just a token chain:
+
+| Column | Meaning |
+|---|---|
+| `sid` | Opaque session id (UUID hex). Embedded in access tokens as `sid`. |
+| `company_id` | The **one** active company context for this session. |
+| `revoked_at` | Set when the session is revoked (logout, replay, invalid context). |
+
+An access token carries `sub`, `type`, `iat`, `exp`, `jti`, `iss`, `aud`, plus:
+
+* `cid` — company context
+* `sid` — session identifier
+
+Every authenticated request (`get_auth_context`) performs all of the following,
+and fails closed (**401**) if any check cannot be completed:
+
+1. HS256 signature, expiry, required claims, issuer and audience.
+2. The token `jti` **must** exist in `access_token_records`.
+3. The `jti` record must not be revoked.
+4. `sid` must identify a live (non-revoked) session.
+5. The session `user_id` must equal `sub`.
+6. The session `company_id` must equal `cid`.
+7. The user must be active, the membership active, and the company active
+   (company/membership failures return **403**).
+
+There is no crypto-only fallback in authenticated request paths. The separate
+`verify_token_signature()` helper is used only for internal minting/registration,
+idempotent logout and unit tests.
+
+## Refresh lifecycle
+
+`POST /api/auth/refresh` (cookie-authenticated):
+
+1. Validates Origin (required; see CSRF below).
+2. Loads the refresh token row and its session.
+3. Rejects and revokes sessions with missing `sid`/`company_id`, revoked state,
+   expiry, wrong token type, or replay.
+4. **Before rotating**, re-validates the user, membership and company using the
+   session's persisted `company_id`.
+5. Atomically revokes the presented token and creates the replacement, registers
+   the new access token, and commits **once**.
+6. If context validation fails, the session is revoked and no replacement token
+   is persisted (no orphaned/unreachable token).
+7. If rotation fails mid-transaction, the transaction is rolled back and the
+   presented token remains usable (client may retry).
+
+After login → switch to Company B → refresh, the access token is **Company B**.
+This is regression-tested, including reversed membership insertion order.
+
+## Company switching
+
+`POST /api/auth/switch-company` validates the target membership, then atomically:
+
+* updates the session `company_id`;
+* revokes all access-token registry rows for that session;
+* issues a new access token with the new `cid` and the same `sid`.
+
+Consequence: **one active company context per session**. Access tokens issued
+before the switch can no longer authenticate under that session. Other sessions
+(other devices) keep their own company context until they switch or log out.
+
+Default company at login: the oldest active membership (`ORDER BY membership.id`),
+persisted on the new session. Refresh never re-derives a company implicitly.
+
+## Cookies
+
+| Setting | Development | Production |
+|---|---|---|
+| Name | `refresh_token` | `__Host-refresh_token` |
+| `HttpOnly` | true | true |
+| `Secure` | configurable (`COOKIE_SECURE`) | **required** (startup fails otherwise) |
+| `SameSite` | `Lax` (configurable) | `Lax` recommended; `None` requires `Secure` |
+| `Path` | `/` | `/` (required by `__Host-`) |
+| `Domain` | unset (host-only) | unset |
+| `Max-Age` | refresh TTL (604800s) | refresh TTL |
+
+Cookie clearing uses exactly the same name/path/Secure/SameSite attributes plus
+`Max-Age=0`. Changing `APP_ENV` or cookie settings between set and clear can
+orphan the old cookie, so treat it as a deployment-level change.
+
+`APP_ENV=production` refuses to start if `COOKIE_SECURE=false`, the JWT secret is
+missing/too short, or `SameSite=None` is used without `Secure`.
+
+## CSRF / Origin policy
+
+* `/api/auth/refresh` is cookie-authenticated: an `Origin` header is **required**
+  and must exactly match `CORS_ORIGINS`.
+* `/api/auth/login`, `/logout`, `/switch-company` are bearer/credential based:
+  an `Origin`, if present, is validated and must match; a missing Origin is
+  allowed for non-browser clients.
+* Missing Origin on refresh, `null`, malformed and disallowed origins are all
+  rejected (403). CORS is not treated as CSRF protection.
+
+Non-browser refresh clients must send an allowed `Origin` header.
+
+## Rate limiting
+
+* One shared limiter (`app.limiter.limiter`) is used by auth and support routes.
+* Sensitive endpoints (`login`, `refresh`, `logout`, `switch-company`) use
+  `AUTH_RATE_LIMIT_PER_MINUTE` (default 5/min/IP per endpoint).
+* `/api/auth/me` uses `AUTHENTICATED_RATE_LIMIT_PER_MINUTE` (default 120/min/IP).
+* Login also applies a secondary per-account in-memory throttle
+  (`LOGIN_ACCOUNT_RATE_LIMIT_PER_MINUTE`, default 10/min). It does not reveal
+  whether an account exists (all attempts are throttled identically).
+* Storage is in-memory per process by default. Multi-worker/container
+  deployments must set `RATE_LIMIT_STORAGE_URI` (e.g. a self-hosted Redis) so
+  limits are shared. In-memory storage is not presented as distributed.
+* `TRUST_PROXY_HEADERS` must stay `false` unless the API is behind a trusted
+  proxy that **overwrites** `X-Forwarded-For`.
+
+## Logout
+
+Logout is a **full-user logout**: it revokes every refresh session/family and all
+access-token records for the user in a single transaction, then clears the
+cookie. It is idempotent (a second logout with an already-revoked token succeeds).
+Atomic rollback is tested: if revocation fails, nothing is committed and the
+session remains usable.
+
+## JWT configuration
+
+* `JWT_SECRET` is required and must be at least 32 characters in production.
+* `iss`/`aud` are issued and validated (`JWT_ISSUER` / `JWT_AUDIENCE`).
+* Only HS256 is accepted; `none` and asymmetric algorithms are rejected.
+* `python-jose` must be `>=3.4.0` (CVE-2024-33663 / CVE-2024-33664).
+* Missing/weak configuration in development returns **503** from auth endpoints
+  instead of an internal **500**; production refuses to start.
+
+## Existing database upgrade (operator action, not automatic)
+
+Fresh databases get the new columns from `Base.metadata.create_all`. Existing
+SQLite databases need:
+
+* `refresh_token_families.sid`
+* `refresh_token_families.company_id`
+* `access_token_records.session_id`
+
+An idempotent helper exists in `app/auth_migrations.py`. It is deliberately not
+run at startup and must only be executed after a backup and explicit approval:
+
+```
+python -m app.auth_migrations sqlite:///./support.db
+```
+
+Sessions created before the upgrade have no `sid`/`company_id`; they fail closed
+and require re-login after the columns exist.
+
+## Cross-domain deployment requirements
+
+* The refresh cookie is **host-only** (no `Domain` attribute). The frontend and
+  the auth API must therefore share the same host, or the deployment must
+  terminate both behind one origin. Do not broaden the cookie to a parent
+  domain without a new threat-model review (it would also forbid the `__Host-`
+  prefix).
+* Any browser origin that calls the API must be listed exactly in
+  `CORS_ORIGINS` (scheme + host + port). The same list is the CSRF Origin
+  allow-list.
+* Cross-site cookie delivery (`SameSite=None`) requires `Secure` and HTTPS and
+  is rarely appropriate for this architecture; the default is `SameSite=Lax`.
+* Serve production over HTTPS. `APP_ENV=production` refuses to start with
+  `COOKIE_SECURE=false`.
+
+## Legacy support-context tenant selection
+
+`POST /api/support/context` predates the session/JWT model and is protected by
+`X-API-Key` for server-to-server use. Its tenant resolution is fail-closed:
+
+* a known `order_id` (or, failing that, `customer_id`) selects the owning tenant;
+* an **unknown** client-supplied identifier returns `400` and never falls back
+  to the first company;
+* when neither identifier is supplied, the request is only accepted if exactly
+  one active company exists; with multiple tenants it returns `400` and asks for
+  a customer/order identifier.
+
+This endpoint should eventually be replaced by tenant-scoped authentication
+rather than an API key plus business identifiers.
+
+## Security event logging
+
+Structured `auth.*` events (no passwords, raw tokens, cookies or API keys) are
+emitted for failed/successful login, refresh replay, invalid refresh/session
+context, context rejection on authenticated requests, company switching,
+revocation failures and logout. Tests assert sensitive values never appear in
+logs.
+
+## Dependency audit and residual risk
+
+`python-jose` is constrained to `>=3.4.0,<4.0.0`; the verified environment uses
+3.5.0. `pip-audit` (run against `requirements.txt`) additionally reports:
+
+| Advisory | Package | Status |
+|---|---|---|
+| PYSEC-2026-4298 (CVE-2024-33663 incomplete fix) | python-jose ≤3.5.0 | **Not exploitable here / no fixed release.** Requires accepting a caller/asymmetric key as an HMAC secret. This service uses only a server-side symmetric `JWT_SECRET`, pins `alg` to HS256 before decoding, and passes `algorithms=["HS256"]` to the library. Track upstream for a fixed release. |
+| PYSEC-2026-1325 (Minerva) | ecdsa (transitive) | **Not applicable.** Affects ECDSA signing/key generation; this service only verifies HS256 and never uses ECDSA. Upstream considers side channels out of scope. |
+| PYSEC-2026-1845 | pytest ≤9.0.2 | **Deferred dev-only finding.** Local Unix tmpdir issue; test tooling only, not shipped. Upgrading to pytest 9 requires a coordinated pytest-asyncio upgrade and is scheduled separately. |
+
+No paid services or hosted dependencies are required by any control in this
+document.
+
+## Test database isolation
+
+`tests/conftest.py` forces `APP_ENV=test` and an absolute `DATABASE_URL` under a
+disposable `supportpilot_pytest_*` temp directory before the app imports.
+`tests/db_utils.py` refuses every `drop_all`/`create_all` unless the engine is a
+SQLite file with the test prefix inside that temp root, outside the repository.
+Regression tests assert this contract and that `backend/support.db`,
+`test_verification.db` and the root `support.db` are never targeted.
