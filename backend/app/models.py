@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
 from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Text, Boolean, UniqueConstraint, ForeignKeyConstraint
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, validates
 from app.database import Base
 
 class Company(Base):
     __tablename__ = "companies"
+    __table_args__ = {'extend_existing': True}
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     name = Column(String, nullable=False)
@@ -17,10 +18,51 @@ class Company(Base):
     products = relationship("Product", back_populates="company", cascade="all, delete-orphan")
     orders = relationship("Order", back_populates="company", cascade="all, delete-orphan")
     support_faqs = relationship("SupportFAQ", back_populates="company", cascade="all, delete-orphan")
+    memberships = relationship("CompanyMembership", back_populates="company", cascade="all, delete-orphan")
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    email = Column(String, unique=True, index=True, nullable=False)
+    hashed_password = Column(String, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+    memberships = relationship("CompanyMembership", back_populates="user", cascade="all, delete-orphan")
+
+    @validates('email')
+    def normalize_email(self, key, address):
+        if address:
+            return address.strip().lower()
+        return address
+
+
+class CompanyMembership(Base):
+    __tablename__ = "company_memberships"
+    __table_args__ = (
+        UniqueConstraint('user_id', 'company_id', name='_user_company_membership_uc'),
+        {'extend_existing': True}
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    role = Column(String, nullable=False)  # owner, admin, agent, analyst
+    status = Column(String, default="active", nullable=False)  # active, suspended, pending_invite
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+    user = relationship("User", back_populates="memberships")
+    company = relationship("Company", back_populates="memberships")
 
 
 class Customer(Base):
     __tablename__ = "customers"
+    __table_args__ = {'extend_existing': True}
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
@@ -34,6 +76,10 @@ class Customer(Base):
 
 class Product(Base):
     __tablename__ = "products"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'product_id', name='_company_product_uc'),
+        {'extend_existing': True}
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
@@ -46,16 +92,16 @@ class Product(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
-    __table_args__ = (
-        UniqueConstraint('company_id', 'product_id', name='_company_product_uc'),
-    )
-
     company = relationship("Company", back_populates="products")
     order_items = relationship("OrderItem", back_populates="product")
 
 
 class Order(Base):
     __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'order_id', name='_company_order_uc'),
+        {'extend_existing': True}
+    )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
@@ -70,10 +116,6 @@ class Order(Base):
     delivered_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
-    __table_args__ = (
-        UniqueConstraint('company_id', 'order_id', name='_company_order_uc'),
-    )
-
     company = relationship("Company", back_populates="orders")
     customer = relationship("Customer", back_populates="orders")
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan", overlaps="order_items,product")
@@ -81,14 +123,6 @@ class Order(Base):
 
 class OrderItem(Base):
     __tablename__ = "order_items"
-
-    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
-    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
-    order_id = Column(String, nullable=False)
-    product_id = Column(String, nullable=False)
-    quantity = Column(Integer, nullable=False)
-    unit_price = Column(Float, nullable=False)
-
     __table_args__ = (
         ForeignKeyConstraint(
             ['company_id', 'order_id'],
@@ -100,7 +134,15 @@ class OrderItem(Base):
             ['products.company_id', 'products.product_id'],
             name='fk_order_item_product'
         ),
+        {'extend_existing': True}
     )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    order_id = Column(String, nullable=False)
+    product_id = Column(String, nullable=False)
+    quantity = Column(Integer, nullable=False)
+    unit_price = Column(Float, nullable=False)
 
     order = relationship("Order", back_populates="items", overlaps="order_items,product")
     product = relationship("Product", back_populates="order_items", overlaps="items,order")
@@ -108,6 +150,7 @@ class OrderItem(Base):
 
 class SupportFAQ(Base):
     __tablename__ = "support_faqs"
+    __table_args__ = {'extend_existing': True}
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
