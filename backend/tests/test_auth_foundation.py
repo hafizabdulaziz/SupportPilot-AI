@@ -5,11 +5,11 @@ from app.database import engine, SessionLocal, Base
 from app.models import User, CompanyMembership, Company
 from app.security import hash_password, verify_password, check_needs_rehash
 from app.migration import migrate_legacy_sqlite_database, backup_database
+from db_utils import reset_test_database
 
 @pytest.fixture(autouse=True)
 def setup_teardown():
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+    reset_test_database(engine, Base)
     db = SessionLocal()
     try:
         db.query(CompanyMembership).delete()

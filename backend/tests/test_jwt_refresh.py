@@ -30,6 +30,7 @@ from app.models import (
 )
 from app.security import hash_password
 from app.membership import MembershipError, resolve_company_membership
+from db_utils import reset_test_database
 
 
 @pytest.fixture(autouse=True)
@@ -37,8 +38,7 @@ def clean_db(monkeypatch):
     monkeypatch.setattr(settings, "jwt_secret", "test-jwt-secret-value-123")
     monkeypatch.setattr(settings, "jwt_access_token_expiry", 900)
     monkeypatch.setattr(settings, "jwt_refresh_token_expiry", 604800)
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+    reset_test_database(engine, Base)
     yield
     Base.metadata.drop_all(bind=engine)
 

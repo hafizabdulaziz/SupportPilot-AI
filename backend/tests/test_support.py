@@ -7,15 +7,15 @@ from app.database import engine, SessionLocal, Base
 from app.main import app
 from app.config import settings
 from app.models import Customer, Product, Order, OrderItem, SupportFAQ, Company
+from db_utils import reset_test_database
 
 @pytest.fixture(autouse=True)
 def test_setup():
     # Set a test API key for authentication tests
     settings.api_key = "test-secret-key"
 
-    # Create tables on the shared database engine
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+    # Create tables on the isolated test engine (guarded: refuses app DBs)
+    reset_test_database(engine, Base)
 
     db = SessionLocal()
     try:

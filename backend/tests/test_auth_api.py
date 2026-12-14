@@ -8,8 +8,13 @@ from app.database import engine, SessionLocal, Base
 from app.main import app
 from app.models import Company, CompanyMembership, User
 from app.security import hash_password
+from db_utils import reset_test_database
 
 client = TestClient(app)
+
+# Browsers send Origin on POST requests. Refresh is cookie-authenticated and
+# requires an allowed Origin.
+ALLOWED_ORIGIN = "http://localhost:5173"
 
 
 @pytest.fixture(autouse=True)
@@ -19,8 +24,7 @@ def clean_db(monkeypatch):
     monkeypatch.setattr(settings, "jwt_refresh_token_expiry", 604800)
     monkeypatch.setattr(settings, "cookie_secure", False)
     monkeypatch.setattr(settings, "cookie_same_site", "Lax")
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+    reset_test_database(engine, Base)
     auth_routes.auth_limiter.reset()
     yield
     Base.metadata.drop_all(bind=engine)
