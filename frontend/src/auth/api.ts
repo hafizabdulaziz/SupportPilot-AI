@@ -1,0 +1,124 @@
+import type {
+  LoginResponse,
+  LogoutResponse,
+  MeResponse,
+  RefreshResponse,
+  SwitchCompanyResponse,
+} from './types.ts';
+
+export const DEFAULT_API_BASE_URL = 'http://localhost:8000';
+
+/** Base URL from Vite env; safe to call outside Vite (e.g. node tests). */
+export function getApiBaseUrl(): string {
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const configured = env?.VITE_API_BASE_URL || DEFAULT_API_BASE_URL;
+  return configured.replace(/\/$/, '');
+}
+
+export class ApiError extends Error {
+  public readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+export class NetworkError extends Error {
+  constructor(message = 'Network request failed.') {
+    super(message);
+    this.name = 'NetworkError';
+  }
+}
+
+export interface AuthApi {
+  /** Raw JSON request used by the session controller (handles 401 refresh/retry). */
+  rawRequest(path: string, accessToken: string | null, init?: RequestInit): Promise<Response>;
+  login(email: string, password: string): Promise<LoginResponse>;
+  refresh(): Promise<RefreshResponse>;
+  me(accessToken: string): Promise<MeResponse>;
+  logout(accessToken: string): Promise<LogoutResponse>;
+  switchCompany(accessToken: string, companyId: number): Promise<SwitchCompanyResponse>;
+}
+
+/** Parses a typed JSON body; throws ApiError with the backend's generic `detail`. */
+export async function readJson<T>(response: Response): Promise<T> {
+  let detail: string | undefined;
+  if (!response.ok) {
+    try {
+      const body: unknown = await response.json();
+      if (body && typeof body === 'object' && 'detail' in body) {
+        const value = (body as { detail?: unknown }).detail;
+        if (typeof value === 'string') detail = value;
+      }
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(response.status, detail || `Request failed (${response.status}).`);
+  }
+  return (await response.json()) as T;
+}
+
+export function createAuthApi(
+  options: { baseUrl?: string; fetchImpl?: typeof fetch } = {},
+): AuthApi {
+  const root = (options.baseUrl ?? getApiBaseUrl()).replace(/\/$/, '');
+  const doFetch: typeof fetch = options.fetchImpl
+    ? (input, init) => options.fetchImpl!(input, init)
+    : (input, init) => fetch(input, init);
+
+  async function request<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    headers.set('Accept', 'application/json');
+    if (init.body !== undefined && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+
+    let response: Response;
+    try {
+      // credentials: 'include' sends the HttpOnly refresh cookie on refresh
+      // and lets the backend clear it on logout.
+      response = await doFetch(`${root}${path}`, { ...init, headers, credentials: 'include' });
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new NetworkError();
+    }
+    return readJson<T>(response);
+  }
+
+  return {
+    rawRequest(path, token, init = {}) {
+      const headers = new Headers(init.headers);
+      headers.set('Accept', 'application/json');
+      if (init.body !== undefined && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      return doFetch(`${root}${path}`, { ...init, headers, credentials: 'include' });
+    },
+    login(email, password) {
+      return request<LoginResponse>('/api/auth/login', null, {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+      });
+    },
+    refresh() {
+      // No bearer token: authentication is the HttpOnly cookie.
+      return request<RefreshResponse>('/api/auth/refresh', null, { method: 'POST' });
+    },
+    me(accessToken) {
+      return request<MeResponse>('/api/auth/me', accessToken, { method: 'GET' });
+    },
+    logout(accessToken) {
+      return request<LogoutResponse>('/api/auth/logout', accessToken, { method: 'POST' });
+    },
+    switchCompany(accessToken, companyId) {
+      return request<SwitchCompanyResponse>('/api/auth/switch-company', accessToken, {
+        method: 'POST',
+        body: JSON.stringify({ company_id: companyId }),
+      });
+    },
+  };
+}
