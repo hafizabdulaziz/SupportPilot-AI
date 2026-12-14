@@ -160,3 +160,40 @@ class SupportFAQ(Base):
     keywords = Column(String, nullable=False)  # comma-separated keywords for search
 
     company = relationship("Company", back_populates="support_faqs")
+
+
+class RefreshTokenFamily(Base):
+    """A token family groups all refresh tokens issued for one user/session chain."""
+    __tablename__ = "refresh_token_families"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class RefreshToken(Base):
+    """A refresh token. Only its SHA-256 digest is stored; the raw token is returned once."""
+    __tablename__ = "refresh_tokens"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    token_hash = Column(String, unique=True, index=True, nullable=False)
+    family_id = Column(Integer, ForeignKey("refresh_token_families.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    token_type = Column(String, default="refresh", nullable=False)
+    revoked = Column(Boolean, default=False, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class AccessTokenRecord(Base):
+    """Registry of issued access tokens (keyed by JWT ID / jti) so they can be revoked at logout."""
+    __tablename__ = "access_token_records"
+    __table_args__ = {'extend_existing': True}
+
+    token_id = Column(String, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    revoked = Column(Boolean, default=False, nullable=False)
+    expires_at = Column(DateTime, nullable=True)

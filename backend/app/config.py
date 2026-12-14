@@ -8,6 +8,12 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
     rate_limit_per_minute: int = 60
     n8n_webhook_url: str = "http://localhost:5678/webhook/support"
+    # JWT signing (fail closed: must be provided via env, never hardcoded)
+    jwt_secret: str = ""
+    # Access token lifetime in seconds
+    jwt_access_token_expiry: int = 900
+    # Refresh token lifetime in seconds (used for refresh token expiry)
+    jwt_refresh_token_expiry: int = 604800
 
     model_config = SettingsConfigDict(
         env_file=".env",
