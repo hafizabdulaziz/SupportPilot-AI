@@ -6,11 +6,10 @@ import { LoginPage } from '../pages/LoginPage.tsx';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
-  onSuccess: () => void;
 }
 
 /** Renders the workspace only after the backend session has been validated. */
-export function ProtectedRoute({ children, onSuccess }: ProtectedRouteProps) {
+export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const state = useAuthState();
   const view = guardView(state);
 
@@ -25,7 +24,7 @@ export function ProtectedRoute({ children, onSuccess }: ProtectedRouteProps) {
     );
   }
 
-  if (view === 'login') return <LoginPage onSuccess={onSuccess} />;
+  if (view === 'login') return <LoginPage />;
 
   return <>{children}</>;
 }

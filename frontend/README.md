@@ -49,7 +49,9 @@ frontend/src/
    ```bash
    cp .env.example .env
    ```
-   Set `VITE_N8N_WEBHOOK_URL` to your n8n webhook URL.
+   Set `VITE_API_BASE_URL` to your FastAPI backend origin (for example
+   `http://localhost:8000`). The browser never receives n8n URLs or
+   credentials; the backend owns that integration.
 4. Run development server:
    ```bash
    npm run dev

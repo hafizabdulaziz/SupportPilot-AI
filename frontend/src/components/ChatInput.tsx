@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, AlertCircle } from 'lucide-react';
+import { Send } from 'lucide-react';
 
 interface ChatInputProps {
   onSendMessage: (text: string) => void;
@@ -9,9 +9,6 @@ interface ChatInputProps {
 export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, isLoading }) => {
   const [input, setInput] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const webhookUrl = import.meta.env.VITE_N8N_WEBHOOK_URL;
-  const isWebhookConfigured = webhookUrl && webhookUrl.trim() !== '' && !webhookUrl.includes('your-n8n-webhook-url');
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -39,16 +36,6 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, isLoading }
   return (
     <div className="border-t border-slate-800 bg-slate-950/80 backdrop-blur-md p-4">
       <div className="mx-auto max-w-4xl space-y-3">
-        {/* Development configuration warning banner if webhook is not configured */}
-        {!isWebhookConfigured && (
-          <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300 shadow-sm">
-            <AlertCircle className="h-4 w-4 shrink-0 text-amber-400" />
-            <div>
-              <span className="font-semibold">Development Notice:</span> Webhook URL (<code className="font-mono bg-amber-500/20 px-1 py-0.5 rounded">VITE_N8N_WEBHOOK_URL</code>) is not configured in <code className="font-mono bg-amber-500/20 px-1 py-0.5 rounded">frontend/.env</code>. Messages will trigger a development notice until connected to your n8n workflow.
-            </div>
-          </div>
-        )}
-
         {/* Input Form Box */}
         <div className="relative flex items-end rounded-2xl border border-slate-700/80 bg-slate-900/90 shadow-lg focus-within:border-indigo-500/80 focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all">
           <textarea

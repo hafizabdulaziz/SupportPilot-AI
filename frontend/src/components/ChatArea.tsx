@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { Menu, Wifi, WifiOff, ShieldAlert } from 'lucide-react';
+import { Menu, ShieldCheck } from 'lucide-react';
 import { Conversation, Message } from '../types';
 import { WelcomeScreen } from './WelcomeScreen';
 import { MessageBubble } from './MessageBubble';
@@ -24,9 +24,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onOpenSidebar,
 }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  const webhookUrl = import.meta.env.VITE_N8N_WEBHOOK_URL;
-  const isWebhookConfigured = webhookUrl && webhookUrl.trim() !== '' && !webhookUrl.includes('your-n8n-webhook-url');
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -58,17 +55,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
         {/* Connection status badge */}
         <div className="flex items-center gap-2">
-          {isWebhookConfigured ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 text-xs font-medium text-emerald-400 shadow-sm">
-              <Wifi className="h-3 w-3" />
-              <span className="hidden sm:inline">Webhook Connected</span>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/25 px-3 py-1 text-xs font-medium text-amber-400 shadow-sm">
-              <WifiOff className="h-3 w-3" />
-              <span className="hidden sm:inline">Webhook Unconfigured</span>
-            </span>
-          )}
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 text-xs font-medium text-emerald-400 shadow-sm">
+            <ShieldCheck className="h-3 w-3" />
+            <span className="hidden sm:inline">Secure Gateway</span>
+          </span>
         </div>
       </header>
 

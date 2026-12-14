@@ -2,11 +2,7 @@ import React, { useState } from 'react';
 import { Eye, EyeOff, Headphones, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth, useAuthState } from '../auth/AuthContext.tsx';
 
-interface LoginPageProps {
-  onSuccess: () => void;
-}
-
-export function LoginPage({ onSuccess }: LoginPageProps) {
+export function LoginPage() {
   const auth = useAuth();
   const state = useAuthState();
   const [email, setEmail] = useState('');
@@ -23,7 +19,6 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
     }
     try {
       await auth.login(email, password);
-      onSuccess();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Sign in failed. Please try again.');
     }

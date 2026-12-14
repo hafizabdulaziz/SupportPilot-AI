@@ -26,6 +26,15 @@ export interface WebhookRequestPayload {
   order_id?: string;
 }
 
+/** Response contract of the authenticated FastAPI support gateway. */
+export interface ClientSupportResponse {
+  success: boolean;
+  category: string;
+  response: string;
+  context_type?: string | null;
+  requires_human_review?: boolean;
+}
+
 export interface WebhookResponsePayload {
   success?: boolean;
   category?: string;

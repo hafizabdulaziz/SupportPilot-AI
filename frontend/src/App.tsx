@@ -2,33 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { AuthBar } from './components/AuthBar';
-import { AuthProvider } from './auth/AuthContext.tsx';
+import { AuthProvider, useAuth, useAuthState } from './auth/AuthContext.tsx';
 import { ProtectedRoute } from './auth/ProtectedRoute.tsx';
 import { Conversation, Message, WebhookRequestPayload } from './types';
 import { sendSupportMessage, N8NServiceError } from './services/n8nService';
+import { loadConversations, saveConversations } from './services/conversationStorage.ts';
 
-const STORAGE_KEY = 'nexus_support_conversations_v1';
-
-export function App() {
-  const [conversations, setConversations] = useState<Conversation[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return parsed.map((c: any) => ({
-          ...c,
-          updatedAt: new Date(c.updatedAt),
-          messages: c.messages.map((m: any) => ({
-            ...m,
-            timestamp: new Date(m.timestamp),
-          })),
-        }));
-      }
-    } catch (e) {
-      console.error('Failed to load conversations from localStorage:', e);
-    }
-    return [];
-  });
+function Workspace() {
+  const auth = useAuth();
+  const authState = useAuthState();
+  const companyId = authState.user?.company_id ?? 0;
+  // Conversations are stored per company so switching company never shows
+  // another tenant's chat history.
+  const [storageCompanyId, setStorageCompanyId] = useState(companyId);
+  const [conversations, setConversations] = useState<Conversation[]>(() =>
+    loadConversations(companyId),
+  );
 
   const [activeConversationId, setActiveConversationId] = useState<string | null>(() => {
     if (conversations.length > 0) {
@@ -40,14 +29,20 @@ export function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Save to LocalStorage whenever conversations change
+  // Reload history when a company switch succeeds.
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
-    } catch (e) {
-      console.error('Failed to save conversations to localStorage:', e);
-    }
-  }, [conversations]);
+    if (companyId === storageCompanyId) return;
+    setStorageCompanyId(companyId);
+    const loaded = loadConversations(companyId);
+    setConversations(loaded);
+    setActiveConversationId(loaded.length > 0 ? loaded[0].id : null);
+  }, [companyId, storageCompanyId]);
+
+  // Persist only into the company scope that is currently loaded.
+  useEffect(() => {
+    if (storageCompanyId !== companyId) return;
+    saveConversations(storageCompanyId, conversations);
+  }, [conversations, storageCompanyId, companyId]);
 
   // Ensure activeConversationId points to a valid conversation or create one if none
   const activeConversation = conversations.find((c) => c.id === activeConversationId) || null;
@@ -136,11 +131,10 @@ export function App() {
       category,
       customer_message: text,
       order_id: orderId,
-      customer_id: 'CUST-1001',
     };
 
     try {
-      const response = await sendSupportMessage(payload);
+      const response = await sendSupportMessage(payload, (path, init) => auth.request(path, init));
 
       const assistantMessage: Message = {
         id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -165,10 +159,10 @@ export function App() {
           return conv;
         })
       );
-    } catch (error: any) {
-      const errorMessageText = error instanceof N8NServiceError && error.isConfigError
+    } catch (error: unknown) {
+      const errorMessageText = error instanceof N8NServiceError
         ? error.message
-        : `Error communicating with n8n webhook: ${error.message}`;
+        : `Error communicating with support service: ${error instanceof Error ? error.message : 'Unknown error'}`;
 
       const errorMessage: Message = {
         id: `msg_err_${Date.now()}`,
@@ -219,11 +213,6 @@ export function App() {
     handleSendMessage(promptText);
   };
 
-  // No router dependency: the workspace is the single protected route.
-  const navigateToWorkspace = () => {
-    window.history.replaceState({}, '', '/');
-  };
-
   const handleRetryMessage = async (messageId: string) => {
     if (!activeConversation || isLoading) return;
 
@@ -253,34 +242,40 @@ export function App() {
   };
 
   return (
-    <AuthProvider>
-      <ProtectedRoute onSuccess={navigateToWorkspace}>
-        <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100 font-sans">
-          <AuthBar />
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            {/* Sidebar Component */}
-            <Sidebar
-              conversations={conversations}
-              activeConversationId={activeConversationId}
-              onSelectConversation={handleSelectConversation}
-              onNewConversation={handleNewConversation}
-              onDeleteConversation={handleDeleteConversation}
-              onClearAll={handleClearAll}
-              isOpen={isSidebarOpen}
-              onClose={() => setIsSidebarOpen(false)}
-            />
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100 font-sans">
+      <AuthBar />
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Sidebar Component */}
+        <Sidebar
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onSelectConversation={handleSelectConversation}
+          onNewConversation={handleNewConversation}
+          onDeleteConversation={handleDeleteConversation}
+          onClearAll={handleClearAll}
+          isOpen={isSidebarOpen}
+          onClose={() => setIsSidebarOpen(false)}
+        />
 
-            {/* Main Chat Area */}
-            <ChatArea
-              activeConversation={activeConversation}
-              onSendMessage={handleSendMessage}
-              onSelectPrompt={handleSelectPrompt}
-              onRetryMessage={handleRetryMessage}
-              isLoading={isLoading}
-              onOpenSidebar={() => setIsSidebarOpen(true)}
-            />
-          </div>
-        </div>
+        {/* Main Chat Area */}
+        <ChatArea
+          activeConversation={activeConversation}
+          onSendMessage={handleSendMessage}
+          onSelectPrompt={handleSelectPrompt}
+          onRetryMessage={handleRetryMessage}
+          isLoading={isLoading}
+          onOpenSidebar={() => setIsSidebarOpen(true)}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <ProtectedRoute>
+        <Workspace />
       </ProtectedRoute>
     </AuthProvider>
   );
