@@ -1,4 +1,5 @@
 import { WebhookRequestPayload, WebhookResponsePayload } from '../types';
+import { getApiBaseUrl } from '../auth/api.ts';
 
 export class N8NServiceError extends Error {
   constructor(message: string, public isConfigError: boolean = false) {
@@ -8,8 +9,7 @@ export class N8NServiceError extends Error {
 }
 
 export const sendSupportMessage = async (payload: WebhookRequestPayload): Promise<WebhookResponsePayload> => {
-  const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
-  const endpoint = `${apiBaseUrl.replace(/\/$/, '')}/api/support/message`;
+  const endpoint = `${getApiBaseUrl()}/api/support/message`;
 
   try {
     const response = await fetch(endpoint, {

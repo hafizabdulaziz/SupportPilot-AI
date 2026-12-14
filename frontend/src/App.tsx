@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
+import { AuthBar } from './components/AuthBar';
+import { AuthProvider } from './auth/AuthContext.tsx';
+import { ProtectedRoute } from './auth/ProtectedRoute.tsx';
 import { Conversation, Message, WebhookRequestPayload } from './types';
 import { sendSupportMessage, N8NServiceError } from './services/n8nService';
 
@@ -216,6 +219,11 @@ export function App() {
     handleSendMessage(promptText);
   };
 
+  // No router dependency: the workspace is the single protected route.
+  const navigateToWorkspace = () => {
+    window.history.replaceState({}, '', '/');
+  };
+
   const handleRetryMessage = async (messageId: string) => {
     if (!activeConversation || isLoading) return;
 
@@ -245,29 +253,36 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 font-sans">
-      {/* Sidebar Component */}
-      <Sidebar
-        conversations={conversations}
-        activeConversationId={activeConversationId}
-        onSelectConversation={handleSelectConversation}
-        onNewConversation={handleNewConversation}
-        onDeleteConversation={handleDeleteConversation}
-        onClearAll={handleClearAll}
-        isOpen={isSidebarOpen}
-        onClose={() => setIsSidebarOpen(false)}
-      />
+    <AuthProvider>
+      <ProtectedRoute onSuccess={navigateToWorkspace}>
+        <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100 font-sans">
+          <AuthBar />
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            {/* Sidebar Component */}
+            <Sidebar
+              conversations={conversations}
+              activeConversationId={activeConversationId}
+              onSelectConversation={handleSelectConversation}
+              onNewConversation={handleNewConversation}
+              onDeleteConversation={handleDeleteConversation}
+              onClearAll={handleClearAll}
+              isOpen={isSidebarOpen}
+              onClose={() => setIsSidebarOpen(false)}
+            />
 
-      {/* Main Chat Area */}
-      <ChatArea
-        activeConversation={activeConversation}
-        onSendMessage={handleSendMessage}
-        onSelectPrompt={handleSelectPrompt}
-        onRetryMessage={handleRetryMessage}
-        isLoading={isLoading}
-        onOpenSidebar={() => setIsSidebarOpen(true)}
-      />
-    </div>
+            {/* Main Chat Area */}
+            <ChatArea
+              activeConversation={activeConversation}
+              onSendMessage={handleSendMessage}
+              onSelectPrompt={handleSelectPrompt}
+              onRetryMessage={handleRetryMessage}
+              isLoading={isLoading}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+            />
+          </div>
+        </div>
+      </ProtectedRoute>
+    </AuthProvider>
   );
 }
 
