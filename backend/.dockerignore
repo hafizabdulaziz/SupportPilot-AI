@@ -1,0 +1,18 @@
+# Never bake secrets, local databases, caches or tests into the image.
+.env
+*.env
+!.env.example
+*.db
+*.db.bak
+*.sqlite
+*.sqlite3
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/
+docs/
+knowledge_storage/
+backups/
+*.log
+.venv/
+venv/
