@@ -202,3 +202,74 @@ class AccessTokenRecord(Base):
     session_id = Column(String, nullable=True, index=True)
     revoked = Column(Boolean, default=False, nullable=False)
     expires_at = Column(DateTime, nullable=True)
+
+
+class CompanyAgentConfig(Base):
+    """Per-company availability and settings for one registered agent."""
+    __tablename__ = "company_agent_configs"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'agent_id', name='_company_agent_config_uc'),
+        {'extend_existing': True}
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    agent_id = Column(String, nullable=False, index=True)
+    enabled = Column(Boolean, default=True, nullable=False)
+    # JSON object with allow-listed keys; validated at the API boundary.
+    settings = Column(Text, default="{}", nullable=False)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+
+class AgentExecution(Base):
+    """Tenant-scoped audit record for one orchestrated agent request.
+
+    No customer message or response body is stored here; only execution
+    metadata, correlation identifiers and safe status fields.
+    """
+    __tablename__ = "agent_executions"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    execution_id = Column(String, unique=True, index=True, nullable=False)
+    request_id = Column(String, index=True, nullable=False)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    session_id = Column(String, nullable=True, index=True)
+    requested_agent_id = Column(String, nullable=True)
+    agent_id = Column(String, nullable=True)
+    category = Column(String, nullable=True)
+    status = Column(String, nullable=False)  # running, completed, failed, timed_out
+    success = Column(Boolean, nullable=True)
+    context_type = Column(String, nullable=True)
+    requires_human_review = Column(Boolean, default=False, nullable=False)
+    actions_performed = Column(Boolean, default=False, nullable=False)
+    fallback_used = Column(Boolean, default=False, nullable=False)
+    handoff_count = Column(Integer, default=0, nullable=False)
+    tools_used = Column(Text, nullable=True)  # JSON list of tool names
+    error_code = Column(String, nullable=True)
+    duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    completed_at = Column(DateTime, nullable=True)
+
+
+class AgentToolExecution(Base):
+    """Tenant-scoped audit trail of tool invocations made by agents."""
+    __tablename__ = "agent_tool_executions"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    execution_id = Column(String, index=True, nullable=False)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    agent_id = Column(String, nullable=False)
+    tool_name = Column(String, nullable=False, index=True)
+    status = Column(String, nullable=False)  # completed, failed, timed_out, denied, invalid_input
+    error_code = Column(String, nullable=True)
+    duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))

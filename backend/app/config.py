@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     refresh_token_cookie_name: str = "refresh_token"
     cookie_secure: bool = False
     cookie_same_site: str = "Lax"
+    # AI Agent Platform execution bounds (Phase 6)
+    agent_timeout_seconds: float = 15.0
+    agent_tool_timeout_seconds: float = 5.0
+    agent_max_handoffs: int = 2
 
     model_config = SettingsConfigDict(
         env_file=".env",

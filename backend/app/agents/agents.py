@@ -1,0 +1,185 @@
+"""Specialized built-in support agents.
+
+Each agent has one clear responsibility, one allowed tool and a known input /
+output contract. The agent decides nothing about tenant identity or arbitrary
+code execution: the orchestrator provides verified context and the tool
+registry enforces input validation, permissions, timeouts and tenant scoping.
+"""
+
+from __future__ import annotations
+
+from typing import Callable
+
+from app.agents.contracts import (
+    AgentResult,
+    AgentTask,
+    AgentTimeoutError,
+    ToolExecutionError,
+    ToolInvocationSummary,
+    ToolTimeoutError,
+)
+from app.agents.formatters import FORMATTERS
+from app.agents.registry import AgentDefinition, AgentRegistry, AgentStatus, BaseAgent
+from app.agents.tools import ToolContext, ToolOutput, ToolRegistry
+
+_INPUT_CONTRACT = {
+    "fields": {
+        "message": {"type": "string", "required": True, "max_length": 2000},
+        "customer_id": {"type": "string", "required": False, "max_length": 50},
+        "order_id": {"type": "string", "required": False, "max_length": 50},
+    },
+    "additional_properties": False,
+}
+
+_OUTPUT_CONTRACT = {
+    "fields": {
+        "success": "boolean",
+        "status": "completed",
+        "agent_id": "string",
+        "category": "string",
+        "response": "string",
+        "context_type": "string|null",
+        "requires_human_review": "boolean",
+        "actions_performed": "boolean",
+        "tools_used": "string[]",
+        "fallback_used": "boolean",
+        "handoff_count": "integer",
+    }
+}
+
+
+class ToolAgent(BaseAgent):
+    """Agent implementation that performs one grounded business capability."""
+
+    def __init__(
+        self,
+        definition: AgentDefinition,
+        tool_name: str,
+        formatter: Callable[[ToolOutput], str],
+    ) -> None:
+        self.definition = definition
+        self.tool_name = tool_name
+        self.formatter = formatter
+
+    def execute(self, task: AgentTask, tools: ToolRegistry) -> AgentResult:
+        tool_context = ToolContext(
+            execution_id=task.execution_id,
+            request_id=task.request_id,
+            company_id=task.company_id,
+            user_id=task.user_id,
+            user_role=task.user_role,
+            session_id=task.session_id,
+        )
+        payload = {
+            "message": task.message,
+            "customer_id": task.customer_id,
+            "order_id": task.order_id,
+        }
+        try:
+            tool_result = tools.execute(self.tool_name, tool_context, payload)
+        except ToolTimeoutError as exc:
+            raise AgentTimeoutError(
+                "Agent tool execution timed out.", error_code="tool_timeout"
+            ) from exc
+        except ToolExecutionError:
+            raise
+        output = tool_result.output
+        response_text = self.formatter(output)
+        summary = ToolInvocationSummary(
+            tool_name=tool_result.tool_name,
+            status="completed",
+            duration_ms=tool_result.duration_ms,
+        )
+        return AgentResult(
+            agent_id=self.definition.agent_id,
+            status="completed",
+            success=output.success,
+            category=task.category,
+            response=response_text,
+            context_type=output.context_type,
+            requires_human_review=output.requires_human_review,
+            actions_performed=False,
+            tools_used=(tool_result.tool_name,),
+            tool_invocations=(summary,),
+        )
+
+
+def _definition(
+    agent_id: str,
+    name: str,
+    description: str,
+    category: str,
+    capabilities: tuple[str, ...],
+    tool_name: str,
+) -> AgentDefinition:
+    return AgentDefinition(
+        agent_id=agent_id,
+        name=name,
+        description=description,
+        version="1.0.0",
+        supported_categories=(category,),
+        capabilities=capabilities,
+        tools=(tool_name,),
+        status=AgentStatus.ACTIVE,
+        default_enabled=True,
+        input_contract=_INPUT_CONTRACT,
+        output_contract=_OUTPUT_CONTRACT,
+    )
+
+
+def build_builtin_agents() -> list[ToolAgent]:
+    specs = [
+        _definition(
+            "customer_support",
+            "Customer Support Agent",
+            "Handles general support questions using company FAQ knowledge and acts as the controlled fallback when a specialist agent is unavailable.",
+            "general_support",
+            ("general_support", "faq_search", "fallback_support"),
+            "search_faqs",
+        ),
+        _definition(
+            "order_support",
+            "Order Support Agent",
+            "Verifies and explains order status, items and modification eligibility for the authenticated company.",
+            "order_issue",
+            ("order_lookup", "order_verification", "modification_policy"),
+            "lookup_order",
+        ),
+        _definition(
+            "delivery_support",
+            "Delivery Support Agent",
+            "Explains tenant-scoped delivery status, tracking details and confirmed delivery estimates without inventing missing data.",
+            "delivery_issue",
+            ("delivery_status", "tracking_lookup", "delivery_estimates"),
+            "lookup_delivery",
+        ),
+        _definition(
+            "refund_support",
+            "Refund and Returns Agent",
+            "Evaluates refund and return eligibility against the company policy and ordered records without issuing refunds directly.",
+            "refund_request",
+            ("refund_eligibility", "return_policy", "order_verification"),
+            "check_refund_eligibility",
+        ),
+        _definition(
+            "product_support",
+            "Product Information Agent",
+            "Searches active products for the authenticated company and presents confirmed pricing, stock and descriptions.",
+            "product_inquiry",
+            ("product_search", "stock_availability", "product_details"),
+            "search_products",
+        ),
+    ]
+    return [
+        ToolAgent(
+            definition=spec,
+            tool_name=spec.tools[0],
+            formatter=FORMATTERS[spec.tools[0]],
+        )
+        for spec in specs
+    ]
+
+
+def register_builtin_agents(registry: AgentRegistry) -> None:
+    for agent in build_builtin_agents():
+        registry.register(agent, replace=True)
