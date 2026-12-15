@@ -1,5 +1,10 @@
 # SupportPilot AI Agent Platform (Phase 6)
 
+> Phase 7 adds tenant-scoped Knowledge Base & RAG grounding to every built-in
+> agent. See [KNOWLEDGE_BASE.md](KNOWLEDGE_BASE.md) for retrieval, embeddings,
+> source citations, untrusted-document handling and operator setup. Live
+> business tools remain authoritative and Phase 6 behavior is unchanged.
+
 This document describes the backend-owned AI Agent Platform: agent registry,
 orchestration, controlled tools, per-company configuration, security
 boundaries, API contracts, persistence and coexistence with the existing n8n
