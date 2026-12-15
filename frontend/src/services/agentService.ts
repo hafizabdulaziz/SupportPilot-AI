@@ -74,6 +74,8 @@ export async function executeAgent(
       requires_human_review: Boolean(data.requires_human_review),
       actions_performed: Boolean(data.actions_performed),
       handoff_count: Number(data.handoff_count || 0),
+      sources: Array.isArray(data.sources) ? data.sources : [],
+      grounding_status: data.grounding_status || 'tool_only',
     };
   } catch (error: unknown) {
     throw toServiceError(
@@ -89,9 +91,15 @@ export async function updateAgentConfig(
   payload: AgentConfigUpdateRequest,
   request: AuthorizedRequest,
 ): Promise<AgentOut> {
+  const settings: { handoff_enabled?: boolean; knowledge_enabled?: boolean } = {
+    handoff_enabled: payload.settings?.handoff_enabled ?? true,
+  };
+  if (payload.settings?.knowledge_enabled !== undefined) {
+    settings.knowledge_enabled = payload.settings.knowledge_enabled;
+  }
   const body: AgentConfigUpdateRequest = {
     enabled: payload.enabled,
-    settings: { handoff_enabled: payload.settings?.handoff_enabled ?? true },
+    settings,
   };
   try {
     return await request<AgentOut>(

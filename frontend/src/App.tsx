@@ -3,6 +3,7 @@ import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { AuthBar } from './components/AuthBar';
 import { AgentSettingsPanel } from './components/AgentSettingsPanel';
+import { KnowledgeBasePanel } from './components/KnowledgeBasePanel';
 import { AuthProvider, useAuth, useAuthState } from './auth/AuthContext.tsx';
 import { ProtectedRoute } from './auth/ProtectedRoute.tsx';
 import { AgentExecuteRequest, AgentOut, Conversation, Message } from './types';
@@ -13,6 +14,10 @@ import {
   executeAgent,
   listAgents,
 } from './services/agentService';
+import {
+  canManageKnowledge,
+  canReadKnowledge,
+} from './services/knowledgeService';
 import { loadConversations, saveConversations } from './services/conversationStorage.ts';
 
 function Workspace() {
@@ -42,6 +47,7 @@ function Workspace() {
   const [agentsError, setAgentsError] = useState<string | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [isAgentPanelOpen, setIsAgentPanelOpen] = useState(false);
+  const [isKnowledgePanelOpen, setIsKnowledgePanelOpen] = useState(false);
   const agentLoadSeq = useRef(0);
 
   const loadAgentsForCompany = useCallback(async () => {
@@ -206,6 +212,8 @@ function Workspace() {
         fallbackUsed: response.fallback_used,
         handoffCount: response.handoff_count,
         executionId: response.execution_id,
+        sources: response.sources || [],
+        groundingStatus: response.grounding_status,
       };
 
       setConversations((prev) =>
@@ -305,6 +313,8 @@ function Workspace() {
   const role = authState.user?.role;
   const canConfigure = canConfigureAgents(role);
   const canExecute = canExecuteAgents(role);
+  const canOpenKnowledge = canReadKnowledge(role);
+  const canManageKnowledgeBase = canManageKnowledge(role);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100 font-sans">
@@ -338,6 +348,9 @@ function Workspace() {
           canConfigureAgents={canConfigure}
           onOpenAgentSettings={() => setIsAgentPanelOpen(true)}
           canExecute={canExecute}
+          canOpenKnowledge={canOpenKnowledge}
+          onOpenKnowledgeBase={() => setIsKnowledgePanelOpen(true)}
+          canManageKnowledge={canManageKnowledgeBase}
         />
       </div>
 
@@ -351,6 +364,16 @@ function Workspace() {
           onClose={() => setIsAgentPanelOpen(false)}
           onAgentUpdated={handleAgentUpdated}
           onReload={() => void loadAgentsForCompany()}
+        />
+      )}
+
+      {canOpenKnowledge && (
+        <KnowledgeBasePanel
+          key={companyId}
+          open={isKnowledgePanelOpen}
+          canManage={canManageKnowledgeBase}
+          request={(path, init) => auth.request(path, init)}
+          onClose={() => setIsKnowledgePanelOpen(false)}
         />
       )}
     </div>

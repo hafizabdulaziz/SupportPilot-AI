@@ -68,10 +68,14 @@ export function createAuthApi(
     ? (input, init) => options.fetchImpl!(input, init)
     : (input, init) => fetch(input, init);
 
+  function isFormDataBody(body: RequestInit['body']): boolean {
+    return typeof FormData !== 'undefined' && body instanceof FormData;
+  }
+
   async function request<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set('Accept', 'application/json');
-    if (init.body !== undefined && !headers.has('Content-Type')) {
+    if (init.body !== undefined && !isFormDataBody(init.body) && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
     if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -92,7 +96,7 @@ export function createAuthApi(
     rawRequest(path, token, init = {}) {
       const headers = new Headers(init.headers);
       headers.set('Accept', 'application/json');
-      if (init.body !== undefined && !headers.has('Content-Type')) {
+      if (init.body !== undefined && !isFormDataBody(init.body) && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
       }
       if (token) headers.set('Authorization', `Bearer ${token}`);

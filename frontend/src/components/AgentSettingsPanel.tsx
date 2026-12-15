@@ -34,6 +34,9 @@ interface AgentSettingsRowProps {
 const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onUpdated }) => {
   const [enabled, setEnabled] = useState(agent.enabled);
   const [handoffEnabled, setHandoffEnabled] = useState(agent.settings?.handoff_enabled ?? true);
+  const [knowledgeEnabled, setKnowledgeEnabled] = useState(
+    agent.settings?.knowledge_enabled ?? true,
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -41,11 +44,17 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
   useEffect(() => {
     setEnabled(agent.enabled);
     setHandoffEnabled(agent.settings?.handoff_enabled ?? true);
-  }, [agent.enabled, agent.settings?.handoff_enabled]);
+    setKnowledgeEnabled(agent.settings?.knowledge_enabled ?? true);
+  }, [
+    agent.enabled,
+    agent.settings?.handoff_enabled,
+    agent.settings?.knowledge_enabled,
+  ]);
 
   const dirty =
     enabled !== agent.enabled ||
-    handoffEnabled !== (agent.settings?.handoff_enabled ?? true);
+    handoffEnabled !== (agent.settings?.handoff_enabled ?? true) ||
+    knowledgeEnabled !== (agent.settings?.knowledge_enabled ?? true);
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -54,7 +63,13 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
     try {
       const updated = await updateAgentConfig(
         agent.id,
-        { enabled, settings: { handoff_enabled: handoffEnabled } },
+        {
+          enabled,
+          settings: {
+            handoff_enabled: handoffEnabled,
+            knowledge_enabled: knowledgeEnabled,
+          },
+        },
         request,
       );
       onUpdated(updated);
@@ -111,7 +126,7 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
         </span>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
           <span className="text-xs text-slate-300">
             Enable for this company
@@ -148,6 +163,25 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
             }}
             className="h-4 w-4 accent-indigo-600"
             aria-label={`Allow fallback for ${agent.name}`}
+          />
+        </label>
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
+          <span className="text-xs text-slate-300">
+            Use company knowledge base
+            <span className="block text-[10px] text-slate-500">
+              Append cited guidance from tenant documents; live tools stay authoritative.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={knowledgeEnabled}
+            disabled={isSaving}
+            onChange={(event) => {
+              setKnowledgeEnabled(event.target.checked);
+              setSaved(false);
+            }}
+            className="h-4 w-4 accent-indigo-600"
+            aria-label={`Use knowledge base for ${agent.name}`}
           />
         </label>
       </div>

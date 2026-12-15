@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { Bot, Menu, Settings, ShieldCheck } from 'lucide-react';
+import { BookOpen, Bot, Menu, Settings, ShieldCheck } from 'lucide-react';
 import { AgentOut, Conversation } from '../types';
 import { WelcomeScreen } from './WelcomeScreen';
 import { MessageBubble } from './MessageBubble';
@@ -21,6 +21,9 @@ interface ChatAreaProps {
   canConfigureAgents: boolean;
   onOpenAgentSettings: () => void;
   canExecute: boolean;
+  canOpenKnowledge: boolean;
+  onOpenKnowledgeBase: () => void;
+  canManageKnowledge: boolean;
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
@@ -38,6 +41,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   canConfigureAgents,
   onOpenAgentSettings,
   canExecute,
+  canOpenKnowledge,
+  onOpenKnowledgeBase,
+  canManageKnowledge,
 }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -93,6 +99,22 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               ))}
             </select>
           </label>
+
+          {canOpenKnowledge && (
+            <button
+              type="button"
+              onClick={onOpenKnowledgeBase}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/40 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-emerald-500/40 hover:text-emerald-300"
+              title={
+                canManageKnowledge
+                  ? 'Manage knowledge bases and test retrieval'
+                  : 'Browse knowledge bases and test retrieval (read-only)'
+              }
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Knowledge</span>
+            </button>
+          )}
 
           {canConfigureAgents && (
             <button

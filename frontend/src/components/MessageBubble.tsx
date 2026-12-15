@@ -1,5 +1,5 @@
 import React from 'react';
-import { User, Bot, AlertTriangle, RotateCw, Clock, Wrench } from 'lucide-react';
+import { User, Bot, AlertTriangle, RotateCw, Clock, Wrench, FileText } from 'lucide-react';
 import { Message } from '../types';
 
 interface MessageBubbleProps {
@@ -88,6 +88,47 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
                 )}
               </div>
             )}
+
+          {/* Cited knowledge sources (untrusted reference guidance) */}
+          {!isUser && message.sources && message.sources.length > 0 && (
+            <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-200">
+                  <FileText className="h-3.5 w-3.5" />
+                  Knowledge sources
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  Company guidance, not live order or account data
+                </span>
+              </div>
+              <div className="mt-2 space-y-2">
+                {message.sources.map((source, index) => (
+                  <div
+                    key={`${source.document_id}-${source.chunk_index}-${index}`}
+                    className="rounded-lg border border-slate-700/60 bg-slate-900/60 px-2.5 py-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-slate-200">
+                        Source {index + 1}: {source.filename}
+                      </span>
+                      <span className="rounded-full border border-slate-700 bg-slate-950/60 px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
+                        score {Number(source.score).toFixed(3)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[10px] text-slate-500">
+                      {source.knowledge_base_name}
+                      {source.page_number ? ` · page ${source.page_number}` : ''}
+                      {source.section ? ` · section ${source.section}` : ''}
+                      {` · chunk ${source.chunk_index}`}
+                    </p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
+                      {source.snippet}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Status & Error Handling */}
           {message.status === 'sending' && (
