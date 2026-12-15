@@ -19,6 +19,11 @@ Browser
 The browser never receives the n8n URL or any n8n credential. The frontend
 only knows `VITE_API_BASE_URL`.
 
+> Phase 6 coexistence: the new AI Agent Platform (`/api/agents/*`) is
+> orchestrated locally by FastAPI and does not call n8n. This legacy
+> `/api/support/message` gateway and the existing n8n workflow remain unchanged
+> for backward compatibility. See `AGENT_PLATFORM.md`.
+
 ## Backend configuration
 
 Set these in `backend/.env` (never commit real values):
