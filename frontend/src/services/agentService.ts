@@ -60,6 +60,12 @@ export async function executeAgent(
   if (payload.agent_id) body.agent_id = payload.agent_id;
   if (payload.order_id) body.order_id = payload.order_id;
   if (payload.customer_id) body.customer_id = payload.customer_id;
+  if (payload.automation && payload.automation.workflow_id) {
+    body.automation = {
+      workflow_id: payload.automation.workflow_id,
+      input: payload.automation.input || {},
+    };
+  }
 
   try {
     const data = await request<AgentExecuteResponse>('/api/agents/execute', {
@@ -76,6 +82,9 @@ export async function executeAgent(
       handoff_count: Number(data.handoff_count || 0),
       sources: Array.isArray(data.sources) ? data.sources : [],
       grounding_status: data.grounding_status || 'tool_only',
+      automation_actions: Array.isArray(data.automation_actions)
+        ? data.automation_actions
+        : [],
     };
   } catch (error: unknown) {
     throw toServiceError(

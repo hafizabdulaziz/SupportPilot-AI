@@ -86,12 +86,27 @@ export interface AgentListResponse {
   agents: AgentOut[];
 }
 
+export interface AgentAutomationRequest {
+  workflow_id: string;
+  input: Record<string, unknown>;
+}
+
+export interface AgentAutomationActionOut {
+  workflow_id: string;
+  execution_id?: string | null;
+  status: string;
+  requires_approval: boolean;
+  approval_id?: string | null;
+  error_code?: string | null;
+}
+
 export interface AgentExecuteRequest {
   message: string;
   category?: string;
   agent_id?: string;
   customer_id?: string;
   order_id?: string;
+  automation?: AgentAutomationRequest;
 }
 
 /** Phase 7 source citation returned with grounded agent responses. */
@@ -124,6 +139,7 @@ export interface AgentExecuteResponse {
   duration_ms: number;
   sources?: KnowledgeSource[];
   grounding_status?: string;
+  automation_actions?: AgentAutomationActionOut[];
 }
 
 export interface AgentConfigUpdateRequest {
@@ -214,4 +230,158 @@ export interface KnowledgeSearchResponse {
   embedding_provider?: string | null;
   embedding_model?: string | null;
   embedding_dimension?: number | null;
+}
+
+/** Phase 8 Automation, Integrations & Workflow Platform contracts. */
+export interface IntegrationConfigFieldOut {
+  name: string;
+  label: string;
+  input_type: string;
+  required: boolean;
+  placeholder?: string | null;
+  help_text?: string | null;
+}
+
+export interface IntegrationOut {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  capabilities: string[];
+  status: string;
+  enabled: boolean;
+  configured: boolean;
+  credential_required: boolean;
+  credential_configured: boolean;
+  credential_version?: number | null;
+  config: Record<string, unknown>;
+  config_fields: IntegrationConfigFieldOut[];
+  last_test_status?: string | null;
+  last_test_error_code?: string | null;
+  last_test_duration_ms?: number | null;
+  last_tested_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface IntegrationListResponse {
+  integrations: IntegrationOut[];
+}
+
+export interface IntegrationTestResponse {
+  connected: boolean;
+  status: string;
+  error_code?: string | null;
+  duration_ms: number;
+  message: string;
+}
+
+export interface WorkflowInputFieldOut {
+  name: string;
+  label: string;
+  input_type: string;
+  required: boolean;
+  placeholder?: string | null;
+  help_text?: string | null;
+}
+
+export interface WorkflowOut {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  category: string;
+  capabilities: string[];
+  side_effect: string;
+  requires_approval: boolean;
+  default_enabled: boolean;
+  enabled: boolean;
+  available: boolean;
+  max_retries: number;
+  timeout_seconds: number;
+  input_contract: Record<string, any>;
+  input_fields: WorkflowInputFieldOut[];
+  updated_at?: string | null;
+}
+
+export interface WorkflowListResponse {
+  workflows: WorkflowOut[];
+}
+
+export interface WorkflowValidateResponse {
+  valid: boolean;
+  errors: string[];
+  enabled: boolean;
+  requires_approval: boolean;
+}
+
+export interface AutomationAuditEventOut {
+  user_id?: number | null;
+  action: string;
+  status?: string | null;
+  metadata: Record<string, any>;
+  created_at?: string | null;
+}
+
+export interface WorkflowExecutionOut {
+  execution_id: string;
+  correlation_id: string;
+  workflow_id: string;
+  workflow_version: string;
+  status: string;
+  trigger_source: string;
+  side_effect: string;
+  requires_approval: boolean;
+  approval_id?: string | null;
+  approved_by_user_id?: number | null;
+  actions_performed: boolean;
+  attempt_count: number;
+  retry_count: number;
+  max_retries: number;
+  parent_execution_id?: string | null;
+  chain_depth: number;
+  result_summary: Record<string, any>;
+  error_code?: string | null;
+  error_message?: string | null;
+  duration_ms?: number | null;
+  created_at?: string | null;
+  accepted_at?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+}
+
+export interface WorkflowExecutionDetailOut extends WorkflowExecutionOut {
+  audit: AutomationAuditEventOut[];
+}
+
+export interface WorkflowApprovalOut {
+  approval_id: string;
+  workflow_id: string;
+  execution_id: string;
+  status: string;
+  requested_by_user_id: number;
+  decided_by_user_id?: number | null;
+  decision_reason?: string | null;
+  created_at?: string | null;
+  expires_at?: string | null;
+  decided_at?: string | null;
+}
+
+export interface WorkflowApprovalListResponse {
+  approvals: WorkflowApprovalOut[];
+}
+
+export interface WebhookEndpointOut {
+  endpoint_id: string;
+  name: string;
+  is_active: boolean;
+  secret_version: number;
+  secret_configured: boolean;
+  inbound_path: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  revoked_at?: string | null;
+}
+
+export interface WebhookEndpointListResponse {
+  endpoints: WebhookEndpointOut[];
 }

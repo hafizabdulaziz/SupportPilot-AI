@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { BookOpen, Bot, Menu, Settings, ShieldCheck } from 'lucide-react';
+import { BookOpen, Bot, Menu, Settings, ShieldCheck, Wrench } from 'lucide-react';
 import { AgentOut, Conversation } from '../types';
 import { WelcomeScreen } from './WelcomeScreen';
 import { MessageBubble } from './MessageBubble';
@@ -24,6 +24,8 @@ interface ChatAreaProps {
   canOpenKnowledge: boolean;
   onOpenKnowledgeBase: () => void;
   canManageKnowledge: boolean;
+  canOpenAutomation: boolean;
+  onOpenAutomation: () => void;
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
@@ -44,6 +46,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   canOpenKnowledge,
   onOpenKnowledgeBase,
   canManageKnowledge,
+  canOpenAutomation,
+  onOpenAutomation,
 }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -113,6 +117,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             >
               <BookOpen className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Knowledge</span>
+            </button>
+          )}
+
+          {canOpenAutomation && (
+            <button
+              type="button"
+              onClick={onOpenAutomation}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/40 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-amber-500/40 hover:text-amber-300"
+              title="Manage integrations, workflows, approvals and execution history"
+            >
+              <Wrench className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Automation</span>
             </button>
           )}
 

@@ -4,6 +4,7 @@ import { ChatArea } from './components/ChatArea';
 import { AuthBar } from './components/AuthBar';
 import { AgentSettingsPanel } from './components/AgentSettingsPanel';
 import { KnowledgeBasePanel } from './components/KnowledgeBasePanel';
+import { AutomationPanel } from './components/AutomationPanel';
 import { AuthProvider, useAuth, useAuthState } from './auth/AuthContext.tsx';
 import { ProtectedRoute } from './auth/ProtectedRoute.tsx';
 import { AgentExecuteRequest, AgentOut, Conversation, Message } from './types';
@@ -18,6 +19,10 @@ import {
   canManageKnowledge,
   canReadKnowledge,
 } from './services/knowledgeService';
+import {
+  canManageAutomation,
+  canReadAutomation,
+} from './services/automationService';
 import { loadConversations, saveConversations } from './services/conversationStorage.ts';
 
 function Workspace() {
@@ -48,6 +53,7 @@ function Workspace() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [isAgentPanelOpen, setIsAgentPanelOpen] = useState(false);
   const [isKnowledgePanelOpen, setIsKnowledgePanelOpen] = useState(false);
+  const [isAutomationPanelOpen, setIsAutomationPanelOpen] = useState(false);
   const agentLoadSeq = useRef(0);
 
   const loadAgentsForCompany = useCallback(async () => {
@@ -315,6 +321,8 @@ function Workspace() {
   const canExecute = canExecuteAgents(role);
   const canOpenKnowledge = canReadKnowledge(role);
   const canManageKnowledgeBase = canManageKnowledge(role);
+  const canOpenAutomation = canReadAutomation(role);
+  const canManageAutomationPlatform = canManageAutomation(role);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100 font-sans">
@@ -351,6 +359,8 @@ function Workspace() {
           canOpenKnowledge={canOpenKnowledge}
           onOpenKnowledgeBase={() => setIsKnowledgePanelOpen(true)}
           canManageKnowledge={canManageKnowledgeBase}
+          canOpenAutomation={canOpenAutomation}
+          onOpenAutomation={() => setIsAutomationPanelOpen(true)}
         />
       </div>
 
@@ -374,6 +384,17 @@ function Workspace() {
           canManage={canManageKnowledgeBase}
           request={(path, init) => auth.request(path, init)}
           onClose={() => setIsKnowledgePanelOpen(false)}
+        />
+      )}
+
+      {canOpenAutomation && (
+        <AutomationPanel
+          key={`automation-${companyId}`}
+          open={isAutomationPanelOpen}
+          canManage={canManageAutomationPlatform}
+          canExecute={canExecute}
+          request={(path, init) => auth.request(path, init)}
+          onClose={() => setIsAutomationPanelOpen(false)}
         />
       )}
     </div>
