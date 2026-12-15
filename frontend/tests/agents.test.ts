@@ -140,6 +140,61 @@ test('agent service wraps backend errors in safe service errors', async () => {
   );
 });
 
+test('agent execution surfaces knowledge sources and grounding status', async () => {
+  const source = {
+    knowledge_base_id: 7,
+    knowledge_base_name: 'Policies',
+    document_id: 21,
+    filename: 'policy.txt',
+    page_number: 2,
+    chunk_index: 1,
+    section: 'Returns',
+    score: 0.81,
+    snippet: 'Refunds are processed within 30 days.',
+  };
+  const { request } = makeRequest<AgentExecuteResponse>(async () => ({
+    ...EXECUTION_RESPONSE,
+    sources: [source],
+    grounding_status: 'knowledge_grounded',
+  }));
+
+  const result = await executeAgent({ message: 'What is the refund policy?' }, request);
+  assert.equal(result.grounding_status, 'knowledge_grounded');
+  assert.equal(result.sources?.length, 1);
+  assert.equal(result.sources?.[0].filename, 'policy.txt');
+  assert.equal(result.sources?.[0].knowledge_base_name, 'Policies');
+
+  const { request: emptyRequest } = makeRequest<AgentExecuteResponse>(async () => ({
+    ...EXECUTION_RESPONSE,
+    sources: undefined,
+    grounding_status: undefined,
+  }));
+  const fallback = await executeAgent({ message: 'Hello' }, emptyRequest);
+  assert.deepEqual(fallback.sources, []);
+  assert.equal(fallback.grounding_status, 'tool_only');
+});
+
+test('agent configuration can include the knowledge retrieval toggle', async () => {
+  const { request, calls } = makeRequest<AgentOut>(async () => ({
+    ...ORDER_AGENT,
+    settings: { handoff_enabled: true, knowledge_enabled: false },
+  }));
+
+  const updated = await updateAgentConfig(
+    'order_support',
+    { enabled: true, settings: { handoff_enabled: true, knowledge_enabled: false } },
+    request,
+  );
+
+  const body = JSON.parse(String(calls[0].init?.body));
+  assert.deepEqual(body, {
+    enabled: true,
+    settings: { handoff_enabled: true, knowledge_enabled: false },
+  });
+  assert.equal('company_id' in body, false);
+  assert.equal(updated.settings.knowledge_enabled, false);
+});
+
 test('agent configuration updates use PUT and path-scoped agent id', async () => {
   const { request, calls } = makeRequest<AgentOut>(async () => ({
     ...ORDER_AGENT,
