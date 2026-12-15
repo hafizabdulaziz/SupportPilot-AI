@@ -60,7 +60,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onSelectPrompt }) 
         How can I help you today?
       </h2>
       <p className="text-sm md:text-base text-slate-400 text-center max-w-lg mb-10 leading-relaxed">
-        Welcome to <span className="text-indigo-400 font-medium">NexusSupport AI</span>. I am your automated customer support assistant, ready to assist with orders, delivery tracking, refunds, and product inquiries.
+        Welcome to <span className="text-indigo-400 font-medium">SupportPilot AI</span>. I am your automated customer support assistant, ready to assist with orders, delivery tracking, refunds, and product inquiries.
       </p>
 
       {/* Suggested Prompts Grid */}

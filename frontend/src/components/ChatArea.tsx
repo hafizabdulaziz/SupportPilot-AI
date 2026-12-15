@@ -1,6 +1,6 @@
 import React, { useRef, useEffect } from 'react';
-import { Menu, ShieldCheck } from 'lucide-react';
-import { Conversation, Message } from '../types';
+import { Bot, Menu, Settings, ShieldCheck } from 'lucide-react';
+import { AgentOut, Conversation } from '../types';
 import { WelcomeScreen } from './WelcomeScreen';
 import { MessageBubble } from './MessageBubble';
 import { ChatInput } from './ChatInput';
@@ -13,6 +13,14 @@ interface ChatAreaProps {
   onRetryMessage: (messageId: string) => void;
   isLoading: boolean;
   onOpenSidebar: () => void;
+  agents: AgentOut[];
+  agentsLoading: boolean;
+  agentsError: string | null;
+  selectedAgentId: string | null;
+  onSelectAgent: (agentId: string | null) => void;
+  canConfigureAgents: boolean;
+  onOpenAgentSettings: () => void;
+  canExecute: boolean;
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
@@ -22,6 +30,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onRetryMessage,
   isLoading,
   onOpenSidebar,
+  agents,
+  agentsLoading,
+  agentsError,
+  selectedAgentId,
+  onSelectAgent,
+  canConfigureAgents,
+  onOpenAgentSettings,
+  canExecute,
 }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -30,11 +46,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   }, [activeConversation?.messages]);
 
   const messages = activeConversation?.messages || [];
+  const availableAgents = agents.filter((agent) => agent.available);
 
   return (
     <div className="flex flex-1 flex-col h-full bg-slate-950 overflow-hidden relative">
       {/* Top Header */}
-      <header className="flex h-16 items-center justify-between border-b border-slate-800 bg-slate-900/80 backdrop-blur-md px-4 lg:px-6 z-10 shrink-0">
+      <header className="flex min-h-16 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/80 backdrop-blur-md px-4 py-2 lg:px-6 z-10 shrink-0 flex-wrap">
         <div className="flex items-center gap-3 truncate">
           <button
             onClick={onOpenSidebar}
@@ -48,13 +65,47 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               {activeConversation ? activeConversation.title : 'New Support Chat'}
             </h2>
             <p className="text-xs text-slate-400">
-              AI Customer Support Assistant • v1.0
+              SupportPilot AI Assistant • v1.0
             </p>
           </div>
         </div>
 
-        {/* Connection status badge */}
-        <div className="flex items-center gap-2">
+        {/* Agent selector, configuration and connection status */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+            <Bot className="hidden h-3.5 w-3.5 text-indigo-400 sm:block" />
+            <span className="sr-only">Support agent</span>
+            <select
+              value={selectedAgentId ?? ''}
+              onChange={(event) => onSelectAgent(event.target.value || null)}
+              disabled={agentsLoading || availableAgents.length === 0}
+              aria-label="Select support agent"
+              title={agentsError || 'Choose automatic routing or a specific agent'}
+              className="max-w-44 rounded-lg border border-slate-700 bg-slate-950/70 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-60"
+            >
+              <option value="">
+                {agentsLoading ? 'Loading agents...' : 'Auto routing'}
+              </option>
+              {availableAgents.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {agent.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {canConfigureAgents && (
+            <button
+              type="button"
+              onClick={onOpenAgentSettings}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/40 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-indigo-500/40 hover:text-indigo-300"
+              title="Configure agents for this company"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Agents</span>
+            </button>
+          )}
+
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 text-xs font-medium text-emerald-400 shadow-sm">
             <ShieldCheck className="h-3 w-3" />
             <span className="hidden sm:inline">Secure Gateway</span>
@@ -81,8 +132,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         )}
       </div>
 
+      {!canExecute && (
+        <div className="border-t border-amber-500/20 bg-amber-500/10 px-4 py-2 text-center text-[11px] text-amber-200">
+          Your role has read-only access. Agent execution is disabled for this account.
+        </div>
+      )}
+
       {/* Chat Input Bar */}
-      <ChatInput onSendMessage={onSendMessage} isLoading={isLoading} />
+      <ChatInput onSendMessage={onSendMessage} isLoading={isLoading} disabled={!canExecute} />
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { User, Bot, AlertTriangle, RotateCw, CheckCircle2, Clock } from 'lucide-react';
+import { User, Bot, AlertTriangle, RotateCw, Clock, Wrench } from 'lucide-react';
 import { Message } from '../types';
 
 interface MessageBubbleProps {
@@ -28,7 +28,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
         <div className="flex-1 space-y-2 overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-300">
-              {isUser ? 'You' : 'NexusSupport AI'}
+              {isUser ? 'You' : 'SupportPilot AI'}
             </span>
             <span className="text-[11px] text-slate-400">
               {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -46,29 +46,54 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
             <div className="whitespace-pre-wrap break-words">{message.text}</div>
           </div>
 
-          {/* Metadata / Category / Human Review Badges */}
-          {!isUser && (message.category || message.requiresHumanReview) && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              {message.category && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-1 text-[11px] font-medium text-indigo-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
-                  Category: {message.category}
-                </span>
-              )}
-              {message.requiresHumanReview && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-300">
-                  <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                  Forwarded to Human Support Team
-                </span>
-              )}
-            </div>
-          )}
+          {/* Metadata / Agent / Category / Human Review Badges */}
+          {!isUser &&
+            (message.category ||
+              message.requiresHumanReview ||
+              message.agentId ||
+              (message.toolsUsed && message.toolsUsed.length > 0) ||
+              message.fallbackUsed) && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {message.agentId && (
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 border border-slate-700/70 px-2.5 py-1 text-[11px] font-medium text-slate-300"
+                    title={message.executionId ? `Execution ${message.executionId}` : undefined}
+                  >
+                    <Bot className="h-3.5 w-3.5 text-indigo-400" />
+                    Agent: {message.agentName || message.agentId}
+                  </span>
+                )}
+                {message.category && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-1 text-[11px] font-medium text-indigo-300">
+                    <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                    Category: {message.category}
+                  </span>
+                )}
+                {message.toolsUsed && message.toolsUsed.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 border border-slate-700/70 px-2.5 py-1 text-[11px] font-medium text-slate-400">
+                    <Wrench className="h-3 w-3 text-indigo-400" />
+                    Tools: {message.toolsUsed.join(', ')}
+                  </span>
+                )}
+                {message.fallbackUsed && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 border border-slate-700/70 px-2.5 py-1 text-[11px] font-medium text-slate-400">
+                    Fallback routing used
+                  </span>
+                )}
+                {message.requiresHumanReview && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+                    Forwarded to Human Support Team
+                  </span>
+                )}
+              </div>
+            )}
 
           {/* Status & Error Handling */}
           {message.status === 'sending' && (
             <div className="flex items-center gap-1.5 text-xs text-slate-400 pt-1">
               <Clock className="h-3.5 w-3.5 animate-spin text-indigo-400" />
-              <span>Sending through n8n webhook...</span>
+              <span>Processing with support agent...</span>
             </div>
           )}
 

@@ -48,10 +48,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Headphones className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-sm font-semibold text-slate-100">NexusSupport AI</h1>
+              <h1 className="text-sm font-semibold text-slate-100">SupportPilot AI</h1>
               <div className="flex items-center gap-1.5 text-xs text-emerald-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Agent V1 Active</span>
+                <span>Agent Platform Active</span>
               </div>
             </div>
           </div>

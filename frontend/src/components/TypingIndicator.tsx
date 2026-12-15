@@ -14,7 +14,7 @@ export const TypingIndicator: React.FC = () => {
         <div className="flex-1 space-y-2 overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-300">
-              NexusSupport AI
+              SupportPilot AI
             </span>
             <span className="text-[11px] text-slate-400">
               Thinking...
@@ -23,7 +23,7 @@ export const TypingIndicator: React.FC = () => {
 
           {/* Text Bubble with Animated Dots */}
           <div className="inline-flex items-center gap-3 text-sm leading-relaxed rounded-2xl px-4 py-3 bg-slate-800/80 border border-slate-700/60 text-slate-100 shadow-sm">
-            <span className="text-slate-300 text-xs font-medium">NexusSupport AI is thinking</span>
+            <span className="text-slate-300 text-xs font-medium">SupportPilot AI is thinking</span>
             <div className="flex items-center gap-1.5 motion-reduce:animate-none">
               <div className="h-2 w-2 rounded-full bg-indigo-400 animate-bounce [animation-delay:-0.3s]"></div>
               <div className="h-2 w-2 rounded-full bg-indigo-400 animate-bounce [animation-delay:-0.15s]"></div>

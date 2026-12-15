@@ -1,11 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { AuthBar } from './components/AuthBar';
+import { AgentSettingsPanel } from './components/AgentSettingsPanel';
 import { AuthProvider, useAuth, useAuthState } from './auth/AuthContext.tsx';
 import { ProtectedRoute } from './auth/ProtectedRoute.tsx';
-import { Conversation, Message, WebhookRequestPayload } from './types';
-import { sendSupportMessage, N8NServiceError } from './services/n8nService';
+import { AgentExecuteRequest, AgentOut, Conversation, Message } from './types';
+import {
+  AgentServiceError,
+  canConfigureAgents,
+  canExecuteAgents,
+  executeAgent,
+  listAgents,
+} from './services/agentService';
 import { loadConversations, saveConversations } from './services/conversationStorage.ts';
 
 function Workspace() {
@@ -28,6 +35,59 @@ function Workspace() {
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Agent platform state scoped to the authenticated company.
+  const [agents, setAgents] = useState<AgentOut[]>([]);
+  const [agentsLoading, setAgentsLoading] = useState(false);
+  const [agentsError, setAgentsError] = useState<string | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [isAgentPanelOpen, setIsAgentPanelOpen] = useState(false);
+  const agentLoadSeq = useRef(0);
+
+  const loadAgentsForCompany = useCallback(async () => {
+    const seq = ++agentLoadSeq.current;
+    setAgentsLoading(true);
+    setAgentsError(null);
+    try {
+      const loaded = await listAgents((path, init) => auth.request(path, init));
+      if (seq !== agentLoadSeq.current) return;
+      setAgents(loaded);
+      setSelectedAgentId((current) => {
+        if (!current) return null;
+        const found = loaded.find((agent) => agent.id === current);
+        return found && found.available ? current : null;
+      });
+    } catch (error: unknown) {
+      if (seq !== agentLoadSeq.current) return;
+      setAgentsError(
+        error instanceof AgentServiceError
+          ? error.message
+          : 'Could not load support agents.',
+      );
+    } finally {
+      if (seq === agentLoadSeq.current) setAgentsLoading(false);
+    }
+  }, [auth]);
+
+  useEffect(() => {
+    setAgents([]);
+    setSelectedAgentId(null);
+    setAgentsError(null);
+    void loadAgentsForCompany();
+    return () => {
+      // Invalidate in-flight responses when the company changes or unmounts.
+      agentLoadSeq.current += 1;
+    };
+  }, [companyId, loadAgentsForCompany]);
+
+  const handleAgentUpdated = (updated: AgentOut) => {
+    setAgents((prev) =>
+      prev.map((agent) => (agent.id === updated.id ? updated : agent)),
+    );
+    if (!updated.available) {
+      setSelectedAgentId((current) => (current === updated.id ? null : current));
+    }
+  };
 
   // Reload history when a company switch succeeds.
   useEffect(() => {
@@ -85,16 +145,12 @@ function Workspace() {
     return match ? match[1].toUpperCase() : undefined;
   };
 
-  const detectCategory = (text: string): string => {
-    const lower = text.toLowerCase();
-    if (lower.includes('order') || lower.includes('status') || lower.includes('item')) return 'order_inquiry';
-    if (lower.includes('deliver') || lower.includes('ship') || lower.includes('courier') || lower.includes('track')) return 'delivery_delay';
-    if (lower.includes('return') || lower.includes('refund') || lower.includes('damage') || lower.includes('money')) return 'refund_request';
-    if (lower.includes('product') || lower.includes('warranty') || lower.includes('spec') || lower.includes('compat')) return 'product_inquiry';
-    return 'general_support';
-  };
-
-  const processMessageSubmission = async (text: string, currentConvId: string, skipUserMessage: boolean = false) => {
+  const processMessageSubmission = async (
+    text: string,
+    currentConvId: string,
+    skipUserMessage: boolean = false,
+    retryAgentId?: string | null,
+  ) => {
     setIsLoading(true);
 
     const userMessage: Message = {
@@ -106,7 +162,6 @@ function Workspace() {
     };
 
     const orderId = extractOrderId(text);
-    const category = detectCategory(text);
 
     // Update conversation with user message (only if not a retry)
     if (!skipUserMessage) {
@@ -127,24 +182,30 @@ function Workspace() {
       );
     }
 
-    const payload: WebhookRequestPayload = {
-      category,
-      customer_message: text,
-      order_id: orderId,
-    };
+    const agentId = retryAgentId === undefined ? selectedAgentId : retryAgentId;
+    const payload: AgentExecuteRequest = { message: text };
+    if (orderId) payload.order_id = orderId;
+    if (agentId) payload.agent_id = agentId;
 
     try {
-      const response = await sendSupportMessage(payload, (path, init) => auth.request(path, init));
+      const response = await executeAgent(payload, (path, init) => auth.request(path, init));
+      const agentMeta = agents.find((agent) => agent.id === response.agent_id);
 
       const assistantMessage: Message = {
         id: `msg_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         sender: 'assistant',
-        text: response.response || 'I have received your support request.',
+        text: response.response,
         timestamp: new Date(),
-        category: response.category || category,
-        contextType: response.context_type,
-        context: response.context,
+        status: 'sent',
+        category: response.category,
+        contextType: response.context_type ?? undefined,
         requiresHumanReview: response.requires_human_review,
+        agentId: response.agent_id,
+        agentName: agentMeta?.name || response.agent_id,
+        toolsUsed: response.tools_used,
+        fallbackUsed: response.fallback_used,
+        handoffCount: response.handoff_count,
+        executionId: response.execution_id,
       };
 
       setConversations((prev) =>
@@ -160,9 +221,9 @@ function Workspace() {
         })
       );
     } catch (error: unknown) {
-      const errorMessageText = error instanceof N8NServiceError
+      const errorMessageText = error instanceof AgentServiceError
         ? error.message
-        : `Error communicating with support service: ${error instanceof Error ? error.message : 'Unknown error'}`;
+        : `Error communicating with support agent: ${error instanceof Error ? error.message : 'Unknown error'}`;
 
       const errorMessage: Message = {
         id: `msg_err_${Date.now()}`,
@@ -191,7 +252,7 @@ function Workspace() {
 
   const handleSendMessage = async (text: string) => {
     if (isLoading) return;
-    
+
     let targetConvId = activeConversationId;
 
     if (!targetConvId) {
@@ -206,7 +267,7 @@ function Workspace() {
       targetConvId = newConv.id;
     }
 
-    await processMessageSubmission(text, targetConvId);
+    await processMessageSubmission(text, targetConvId, false, selectedAgentId);
   };
 
   const handleSelectPrompt = (promptText: string) => {
@@ -236,10 +297,14 @@ function Workspace() {
         );
 
         // Retry with skipUserMessage = true to avoid duplication
-        await processMessageSubmission(prevUserMsg.text, activeConversation.id, true);
+        await processMessageSubmission(prevUserMsg.text, activeConversation.id, true, selectedAgentId);
       }
     }
   };
+
+  const role = authState.user?.role;
+  const canConfigure = canConfigureAgents(role);
+  const canExecute = canExecuteAgents(role);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100 font-sans">
@@ -265,8 +330,29 @@ function Workspace() {
           onRetryMessage={handleRetryMessage}
           isLoading={isLoading}
           onOpenSidebar={() => setIsSidebarOpen(true)}
+          agents={agents}
+          agentsLoading={agentsLoading}
+          agentsError={agentsError}
+          selectedAgentId={selectedAgentId}
+          onSelectAgent={setSelectedAgentId}
+          canConfigureAgents={canConfigure}
+          onOpenAgentSettings={() => setIsAgentPanelOpen(true)}
+          canExecute={canExecute}
         />
       </div>
+
+      {canConfigure && (
+        <AgentSettingsPanel
+          open={isAgentPanelOpen}
+          agents={agents}
+          isLoading={agentsLoading}
+          loadError={agentsError}
+          request={(path, init) => auth.request(path, init)}
+          onClose={() => setIsAgentPanelOpen(false)}
+          onAgentUpdated={handleAgentUpdated}
+          onReload={() => void loadAgentsForCompany()}
+        />
+      )}
     </div>
   );
 }
