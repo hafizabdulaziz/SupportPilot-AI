@@ -1,23 +1,53 @@
+import ipaddress
+
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.config import settings
 
 
-def client_ip_key(request) -> str:
-    """Rate-limit key.
+def _trusted_forwarded_ip(request):
+    """Returns X-Forwarded-For's first hop only from a configured proxy.
 
-    Forwarded headers are only trusted when explicitly enabled for a trusted
-    reverse proxy. Otherwise a client could spoof X-Forwarded-For to reset its
-    bucket. When enabled, the proxy must overwrite (not append to) the header.
+    Fails closed: if TRUSTED_PROXY_IPS is empty or the direct peer is not in a
+    configured network, forwarded headers are ignored entirely so a client
+    cannot spoof its address and reset its rate-limit bucket.
     """
-    if settings.trust_proxy_headers:
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            first = forwarded.split(",")[0].strip()
-            if first:
-                return first
-    return get_remote_address(request)
+    if not settings.trust_proxy_headers:
+        return None
+    networks = settings.trusted_proxy_networks()
+    if not networks:
+        return None
+    direct = request.client.host if getattr(request, "client", None) else ""
+    try:
+        peer = ipaddress.ip_address(str(direct))
+    except ValueError:
+        return None
+    if not any(peer in network for network in networks):
+        return None
+    forwarded = request.headers.get("x-forwarded-for")
+    if not forwarded:
+        return None
+    # Walk right-to-left and skip trusted proxy hops. The rightmost untrusted
+    # address is the one appended by our proxy; attacker-supplied entries on
+    # the left cannot spoof the rate-limit key.
+    for entry in reversed([part.strip() for part in forwarded.split(",") if part.strip()]):
+        try:
+            address = ipaddress.ip_address(entry)
+        except ValueError:
+            return None
+        if any(address in network for network in networks):
+            continue
+        return str(address)
+    return None
+
+
+def client_ip_key(request) -> str:
+    """Rate-limit key (trusted proxy aware, spoof resistant)."""
+    forwarded = _trusted_forwarded_ip(request)
+    if forwarded:
+        return forwarded
+    return get_remote_address(request) or "unknown"
 
 
 # Shared limiter instance. Kept in its own module so endpoint modules

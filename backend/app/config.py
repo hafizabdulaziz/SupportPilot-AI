@@ -1,4 +1,12 @@
+import ipaddress
+from typing import List, Union
+
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_VALID_APP_ENVS = {"development", "test", "production"}
+_VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+_VALID_LOG_FORMATS = {"text", "json"}
 
 
 class Settings(BaseSettings):
@@ -6,6 +14,9 @@ class Settings(BaseSettings):
     app_name: str = "AI Customer Support System Backend"
     app_env: str = "development"
     debug: bool = False
+    # Observability
+    log_level: str = "INFO"
+    log_format: str = "text"  # text (readable dev) | json (structured production)
     api_key: str = ""  # Fail closed if not configured
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
     rate_limit_per_minute: int = 60
@@ -38,6 +49,10 @@ class Settings(BaseSettings):
     # Only enable when the API runs behind a trusted reverse proxy that
     # overwrites X-Forwarded-For. Never trust arbitrary client headers.
     trust_proxy_headers: bool = False
+    # Comma-separated proxy IPs/CIDRs allowed to supply X-Forwarded-For.
+    # When empty, forwarded headers are ignored even if trust_proxy_headers is
+    # enabled (fail closed against header spoofing).
+    trusted_proxy_ips: str = ""
     # Refresh token cookie settings
     refresh_token_cookie_name: str = "refresh_token"
     cookie_secure: bool = False
@@ -91,8 +106,47 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
+    @field_validator("app_env")
+    @classmethod
+    def _validate_app_env(cls, value: str) -> str:
+        normalized = (value or "").strip().lower()
+        if normalized not in _VALID_APP_ENVS:
+            raise ValueError(
+                "APP_ENV must be one of development, test or production"
+            )
+        return normalized
+
+    @field_validator("log_level")
+    @classmethod
+    def _validate_log_level(cls, value: str) -> str:
+        normalized = (value or "").strip().upper()
+        if normalized not in _VALID_LOG_LEVELS:
+            raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL")
+        return normalized
+
+    @field_validator("log_format")
+    @classmethod
+    def _validate_log_format(cls, value: str) -> str:
+        normalized = (value or "").strip().lower()
+        if normalized not in _VALID_LOG_FORMATS:
+            raise ValueError("LOG_FORMAT must be text or json")
+        return normalized
+
     def is_production(self) -> bool:
         return self.app_env.strip().lower() == "production"
+
+    def trusted_proxy_networks(self) -> List[Union[ipaddress.IPv4Network, ipaddress.IPv6Network]]:
+        """Parses TRUSTED_PROXY_IPS; invalid entries are ignored (fail closed)."""
+        networks: List[Union[ipaddress.IPv4Network, ipaddress.IPv6Network]] = []
+        for entry in (self.trusted_proxy_ips or "").split(","):
+            cleaned = entry.strip()
+            if not cleaned:
+                continue
+            try:
+                networks.append(ipaddress.ip_network(cleaned, strict=False))
+            except ValueError:
+                continue
+        return networks
 
     def allowed_origins(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
@@ -135,7 +189,48 @@ class Settings(BaseSettings):
             problems.append("N8N_WEBHOOK_SECRET is not set")
         if self.is_production() and not self.integration_encryption_key:
             problems.append("INTEGRATION_ENCRYPTION_KEY is not set")
+        if self.trust_proxy_headers and not self.trusted_proxy_ips.strip():
+            problems.append(
+                "TRUSTED_PROXY_IPS must be set when TRUST_PROXY_HEADERS is enabled"
+            )
+        for entry in (self.trusted_proxy_ips or "").split(","):
+            cleaned = entry.strip()
+            if not cleaned:
+                continue
+            try:
+                ipaddress.ip_network(cleaned, strict=False)
+            except ValueError:
+                problems.append("TRUSTED_PROXY_IPS contains an invalid IP or CIDR entry")
+                break
         return problems
+
+    def production_warnings(self) -> list[str]:
+        """Non-fatal production readiness warnings (never contain secret values)."""
+        warnings: list[str] = []
+        if not self.is_production():
+            return warnings
+        if not self.rate_limit_storage_uri.strip():
+            warnings.append(
+                "RATE_LIMIT_STORAGE_URI is not set: in-memory rate limits are "
+                "per-process and do not protect multi-worker deployments"
+            )
+        if self.database_url.strip().lower().startswith("sqlite"):
+            warnings.append(
+                "DATABASE_URL uses SQLite: use PostgreSQL for multi-worker "
+                "production deployments (SQLite remains supported for single-process)"
+            )
+        if not self.api_key.strip():
+            warnings.append(
+                "API_KEY is not set: the internal /api/support/context endpoint "
+                "will fail closed"
+            )
+        n8n_url = self.n8n_webhook_url.strip().lower()
+        if "localhost" in n8n_url or "127.0.0.1" in n8n_url:
+            warnings.append(
+                "N8N_WEBHOOK_URL points at localhost: confirm n8n is reachable "
+                "from the backend process/container"
+            )
+        return warnings
 
 
 def validate_startup_configuration() -> list[str]:
