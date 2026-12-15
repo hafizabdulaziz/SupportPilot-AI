@@ -13,11 +13,21 @@ In both cases terminate TLS at a reverse proxy in front of the stack.
 
 ## Docker Compose
 
+`deploy/.env.example` is a **production-oriented** example (APP_ENV=production,
+COOKIE_SECURE=true, explicit HTTPS CORS origin, trusted proxy CIDR). For a plain
+HTTP localhost stack use `deploy/.env.development.example` instead.
+
 ```bash
 cp deploy/.env.example deploy/.env     # fill placeholders; never commit it
 docker compose --env-file deploy/.env up --build
 # frontend: http://127.0.0.1:8080    backend: http://127.0.0.1:8000
 ```
+
+Startup sequence: `db` becomes healthy -> the one-shot `migrate` service runs
+`alembic upgrade head` -> the backend starts -> the frontend starts. A failed
+migration prevents the backend from starting. `/health/ready` additionally
+returns 503 until the database revision matches the shipped head (production
+only), while `/health/live` stays independent.
 
 PostgreSQL and Redis are not published; only the frontend and backend bind to
 `127.0.0.1`. Optional shared rate-limit store:
@@ -29,14 +39,16 @@ docker compose --env-file deploy/.env --profile shared-rate-limit up -d redis
 
 ### First-run database
 
-For a fresh PostgreSQL database, apply the baseline before starting the backend:
+The `migrate` service applies the baseline automatically on `up`. To run it
+explicitly:
 
 ```bash
-docker compose --env-file deploy/.env run --rm backend alembic upgrade head
+docker compose --env-file deploy/.env run --rm migrate
 ```
 
 If you point the stack at an **existing** database created by
-`create_all`, stamp it once instead (after a backup):
+`create_all`, stamp it once instead (after a backup) - the migrate service
+would otherwise fail and block startup:
 
 ```bash
 docker compose --env-file deploy/.env run --rm backend alembic stamp head
@@ -110,6 +122,12 @@ readiness.
 
 Set `LOG_FORMAT=json` and `LOG_LEVEL=INFO` in production. Logs include request
 ids and redact tokens/passwords/JWTs. Ship stdout to your log collector.
+
+## Browser data on logout
+
+Signing out (or session expiry) clears every SupportPilot conversation key from
+browser `localStorage`; unrelated application keys are untouched. No server-side
+conversation data is created or deleted by this cleanup.
 
 ## Backups
 

@@ -121,14 +121,28 @@ paths have separate bounded limits. Trusted client IP extraction is spoof-proof
   Only URL paths (never query strings) are logged.
 - Redaction covers bearer tokens, `password/secret/api_key/token=...`, JWTs and
   `sha256=` signatures.
-- `/health/live` = process alive; `/health/ready` = database reachable
-  (503 with `{"status":"not_ready","database_status":"unavailable"}`).
+- `/health/live` = process alive; `/health/ready` = database reachable and (in
+  production) the Alembic revision is current. Failures return a generic 503
+  (`database_status: unavailable` or `schema_status: not_current`).
 
 ## Database
 
 SQLite remains the default for development/tests. PostgreSQL is supported via
-`psycopg2-binary` (added). Alembic manages production schema changes; see
-`DATABASE_MIGRATIONS.md`. Existing records are never dropped by the app.
+`psycopg2-binary`. Alembic is the single production schema authority: with
+`APP_ENV=production` the application no longer runs `create_all`, a one-shot
+`migrate` Compose service applies `alembic upgrade head` before the backend, and
+`/health/ready` returns 503 until the recorded revision equals the shipped head
+(see `DATABASE_MIGRATIONS.md`). Existing records are never dropped by the app.
+
+## Browser data & logout
+
+Customer conversations are stored in browser `localStorage` per company. When
+authentication ends (logout, expiry or failed refresh) the frontend removes
+every SupportPilot conversation key for all companies (plus the legacy key) and
+never touches unrelated application storage, so a shared device cannot show a
+previous user's chats. Conversation persistence during an active session and
+the manual "Clear all" remain unchanged. This is browser-side cleanup, not
+server-side conversation storage.
 
 ## Backup
 

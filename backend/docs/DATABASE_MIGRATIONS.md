@@ -1,8 +1,41 @@
 # Database Migrations (Alembic)
 
-SupportPilot keeps `Base.metadata.create_all` for development/test startup, so
-the existing local workflow is unchanged. Production schema changes are managed
-with **Alembic** versioned migrations.
+**Alembic is the single schema authority in production.** The application does
+not create or alter tables when `APP_ENV=production`: automatic
+`Base.metadata.create_all` is limited to development/test. The backend never
+runs migrations itself either - a dedicated one-shot `migrate` service (Docker
+Compose) or an explicit operator command applies them before startup.
+
+Development and tests keep the convenient automatic table creation. The former
+ad-hoc SQLite helper (`app/auth_migrations.py`) was removed; its columns are part
+of the baseline revision below.
+
+## Production startup sequence
+
+1. Back up the database (see `BACKUP_AND_RECOVERY.md`).
+2. Apply migrations once: `docker compose --env-file deploy/.env run --rm migrate`
+   (Compose also runs this automatically before the backend via
+   `depends_on: migrate: service_completed_successfully`), or
+   `alembic upgrade head` in the backend environment.
+3. Start the backend. If the schema is missing, outdated or unexpected, the
+   process stays up (liveness OK) but `/health/ready` returns **503** with a
+   generic body (`{"status":"not_ready","schema_status":"not_current"}`) until
+   migrations are applied.
+4. Multiple backend replicas never migrate concurrently: only the single
+   `migrate` service executes Alembic.
+
+### Readiness revision states
+
+| State | Meaning | Readiness |
+|---|---|---|
+| `ok` | `alembic_version` equals the shipped head | 200 |
+| `missing_history` | no `alembic_version` table/row | 503 |
+| `outdated` | recorded revision is an ancestor of head | 503 |
+| `unexpected` | unknown id, multiple heads or manual edit | 503 |
+| `unknown` | head could not be determined | 503 |
+
+The response never includes revision ids, database URLs or exception text.
+Liveness (`/health/live`) is independent of the database and schema.
 
 ## Layout
 
@@ -80,7 +113,9 @@ workers and keep a backup of the pre-migration state.
 ## Status
 
 - Implemented and tested: baseline upgrade on a fresh SQLite database, stamping
-  an existing populated database without data loss.
+  an existing populated database without data loss, revision classification
+  (ok/missing/outdated/unexpected), production readiness gating, and disabling
+  automatic schema creation in production.
 - Operator action: stamping a real deployment, PostgreSQL migration execution,
   backups and approvals.
 - Future enhancement: automated migration checks in CI against PostgreSQL.
