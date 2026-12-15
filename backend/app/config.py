@@ -46,6 +46,28 @@ class Settings(BaseSettings):
     agent_timeout_seconds: float = 15.0
     agent_tool_timeout_seconds: float = 5.0
     agent_max_handoffs: int = 2
+    # Knowledge Base & RAG Platform (Phase 7)
+    # "hashing" is a free, fully local deterministic lexical embedding provider.
+    # Set EMBEDDING_PROVIDER=ollama and EMBEDDING_MODEL=nomic-embed-text (after
+    # `ollama pull nomic-embed-text`) to use a local Ollama embedding model.
+    embedding_provider: str = "hashing"
+    embedding_model: str = "supportpilot-hash-v1"
+    hashing_embedding_dimension: int = 384
+    embedding_batch_size: int = 16
+    embedding_timeout_seconds: float = 20.0
+    ollama_base_url: str = "http://localhost:11434"
+    knowledge_rag_enabled: bool = True
+    knowledge_storage_dir: str = "./knowledge_storage"
+    knowledge_max_upload_bytes: int = 10 * 1024 * 1024
+    knowledge_max_extracted_chars: int = 500000
+    knowledge_chunk_size_chars: int = 1200
+    knowledge_chunk_overlap_chars: int = 200
+    knowledge_max_chunks_per_document: int = 500
+    knowledge_max_pdf_pages: int = 100
+    knowledge_retrieval_default_top_k: int = 5
+    knowledge_retrieval_max_top_k: int = 10
+    knowledge_retrieval_min_score: float = 0.25
+    knowledge_max_candidates: int = 5000
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -22,7 +22,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
@@ -45,6 +45,8 @@ from app.agents.contracts import (
     AgentResult,
     AgentTask,
     AgentTimeoutError,
+    KnowledgeContextItem,
+    KnowledgeSourceReference,
     NoAgentAvailableError,
     ToolError,
     ToolExecutionError,
@@ -58,6 +60,7 @@ from app.agents.intent import classify_intent, normalize_category
 from app.agents.registry import AgentRegistry, AgentStatus, BaseAgent
 from app.agents.tools import ToolRegistry
 from app.config import settings
+from app.knowledge.retrieval import create_retrieval_log, search_knowledge
 from app.models import AgentExecution, AgentToolExecution
 
 logger = logging.getLogger(__name__)
@@ -101,6 +104,8 @@ class OrchestrationOutcome:
     handoff_count: int
     tools_used: List[str]
     duration_ms: int
+    sources: List[KnowledgeSourceReference] = field(default_factory=list)
+    grounding_status: str = "tool_only"
 
 
 class AgentOrchestrator:
@@ -187,6 +192,103 @@ class AgentOrchestrator:
             return FALLBACK_AGENT_ID, True
 
         raise NoAgentAvailableError("No support agent is currently available.")
+
+    def _retrieve_knowledge(
+        self,
+        db: Session,
+        *,
+        company_id: int,
+        user_id: int,
+        execution_id: str,
+        agent_id: str,
+        message: str,
+    ) -> Tuple[List[KnowledgeContextItem], str]:
+        """Tenant-scoped retrieval for an agent request.
+
+        Retrieval is supplementary: provider/config failures are reported
+        honestly via grounding status but never prevent the controlled
+        business tool path from completing.
+        """
+
+        default_top_k = int(getattr(settings, "knowledge_retrieval_default_top_k", 5) or 5)
+        try:
+            outcome = search_knowledge(
+                db, company_id=company_id, query=message
+            )
+        except Exception as exc:
+            error_code = getattr(exc, "error_code", "retrieval_failed")
+            logger.warning(
+                "knowledge.retrieval.failed execution_id=%s company_id=%s agent_id=%s error_code=%s",
+                execution_id,
+                company_id,
+                agent_id,
+                error_code,
+            )
+            try:
+                # A database/provider failure must not leave the session in a
+                # failed state that would break the controlled tool path.
+                db.rollback()
+            except Exception:
+                pass
+            try:
+                db.add(
+                    create_retrieval_log(
+                        company_id=company_id,
+                        user_id=user_id,
+                        execution_id=execution_id,
+                        source="agent_orchestrator",
+                        knowledge_base_ids=None,
+                        top_k=default_top_k,
+                        result_count=0,
+                        status=str(error_code),
+                        duration_ms=0,
+                    )
+                )
+            except Exception:
+                logger.warning(
+                    "knowledge.retrieval.audit_build_failed execution_id=%s",
+                    execution_id,
+                )
+            return [], "retrieval_failed"
+
+        if outcome.performed:
+            try:
+                db.add(
+                    create_retrieval_log(
+                        company_id=company_id,
+                        user_id=user_id,
+                        execution_id=execution_id,
+                        source="agent_orchestrator",
+                        knowledge_base_ids=None,
+                        top_k=default_top_k,
+                        result_count=len(outcome.results),
+                        status=outcome.status,
+                        duration_ms=outcome.duration_ms,
+                    )
+                )
+            except Exception:
+                logger.warning(
+                    "knowledge.retrieval.audit_build_failed execution_id=%s",
+                    execution_id,
+                )
+
+        items: List[KnowledgeContextItem] = [
+            KnowledgeContextItem(
+                chunk_id=item.chunk_id,
+                document_id=item.document_id,
+                knowledge_base_id=item.knowledge_base_id,
+                knowledge_base_name=item.knowledge_base_name,
+                filename=item.filename,
+                page_number=item.page_number,
+                chunk_index=item.chunk_index,
+                section=item.section,
+                content=item.content,
+                score=item.score,
+            )
+            for item in outcome.results
+            if isinstance(item.content, str) and item.content.strip()
+        ]
+        return items, outcome.status
 
     # ------------------------------------------------------------------
     # Execution primitives
@@ -417,6 +519,30 @@ class AgentOrchestrator:
         current_id = primary_id
         fallback_used = pre_fallback
         max_handoffs = self._max_handoffs()
+        knowledge_cache: Dict[str, object] = {}
+
+        def resolve_knowledge(
+            active_agent_id: str, active_state: CompanyAgentState
+        ) -> Tuple[List[KnowledgeContextItem], str]:
+            if not bool(getattr(settings, "knowledge_rag_enabled", True)):
+                return [], "disabled"
+            if not bool(active_state.settings.get("knowledge_enabled", True)):
+                return [], "disabled"
+            if "items" not in knowledge_cache:
+                items, status = self._retrieve_knowledge(
+                    db,
+                    company_id=request.company_id,
+                    user_id=request.user_id,
+                    execution_id=execution_id,
+                    agent_id=active_agent_id,
+                    message=request.message,
+                )
+                knowledge_cache["items"] = items
+                knowledge_cache["status"] = status
+            return (
+                knowledge_cache.get("items", []),  # type: ignore[return-value]
+                str(knowledge_cache.get("status") or "no_knowledge"),
+            )
 
         try:
             while True:
@@ -442,6 +568,7 @@ class AgentOrchestrator:
                 ):
                     raise AgentDisabledError("Agent is not available for this company.")
 
+                knowledge_items, knowledge_status = resolve_knowledge(current_id, state)
                 task = AgentTask(
                     execution_id=execution_id,
                     request_id=request_id,
@@ -457,6 +584,8 @@ class AgentOrchestrator:
                     settings=dict(state.settings),
                     handoff_depth=hop_count,
                     visited_agents=tuple(visited),
+                    knowledge_sources=tuple(knowledge_items),
+                    knowledge_status=knowledge_status,
                 )
 
                 logger.info(
@@ -547,6 +676,8 @@ class AgentOrchestrator:
                     handoff_count=hop_count,
                     tools_used=tools_used,
                     duration_ms=duration_ms,
+                    sources=list(result.sources),
+                    grounding_status=result.grounding_status,
                 )
                 self._finalize_success(db, execution, outcome, audits)
                 logger.info(
@@ -599,6 +730,9 @@ class AgentOrchestrator:
                     current_id,
                     fallback_id,
                 )
+                fallback_knowledge, fallback_knowledge_status = resolve_knowledge(
+                    fallback_id, fallback_state
+                )
                 fallback_task = AgentTask(
                     execution_id=execution_id,
                     request_id=request_id,
@@ -614,6 +748,8 @@ class AgentOrchestrator:
                     settings=dict(fallback_state.settings),
                     handoff_depth=hop_count + 1,
                     visited_agents=tuple(visited + [current_id]),
+                    knowledge_sources=tuple(fallback_knowledge),
+                    knowledge_status=fallback_knowledge_status,
                 )
                 try:
                     fallback_result = self._execute_agent_once(
@@ -647,6 +783,8 @@ class AgentOrchestrator:
                         handoff_count=hop_count,
                         tools_used=tools_used,
                         duration_ms=duration_ms,
+                        sources=list(fallback_result.sources),
+                        grounding_status=fallback_result.grounding_status,
                     )
                     self._finalize_success(db, execution, outcome, audits)
                     logger.info(

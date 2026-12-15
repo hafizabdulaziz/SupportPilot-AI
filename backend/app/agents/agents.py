@@ -19,6 +19,7 @@ from app.agents.contracts import (
     ToolTimeoutError,
 )
 from app.agents.formatters import FORMATTERS
+from app.agents.rag import synthesize_with_knowledge
 from app.agents.registry import AgentDefinition, AgentRegistry, AgentStatus, BaseAgent
 from app.agents.tools import ToolContext, ToolOutput, ToolRegistry
 
@@ -85,6 +86,17 @@ class ToolAgent(BaseAgent):
             raise
         output = tool_result.output
         response_text = self.formatter(output)
+        (
+            response_text,
+            sources,
+            grounding_status,
+            replaced_base,
+        ) = synthesize_with_knowledge(
+            base_response=response_text,
+            task=task,
+            tool_output=output,
+        )
+        requires_review = bool(output.requires_human_review and not replaced_base)
         summary = ToolInvocationSummary(
             tool_name=tool_result.tool_name,
             status="completed",
@@ -97,10 +109,12 @@ class ToolAgent(BaseAgent):
             category=task.category,
             response=response_text,
             context_type=output.context_type,
-            requires_human_review=output.requires_human_review,
+            requires_human_review=requires_review,
             actions_performed=False,
             tools_used=(tool_result.tool_name,),
             tool_invocations=(summary,),
+            sources=sources,
+            grounding_status=grounding_status,
         )
 
 

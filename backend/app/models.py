@@ -273,3 +273,128 @@ class AgentToolExecution(Base):
     error_code = Column(String, nullable=True)
     duration_ms = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+# ---------------------------------------------------------------------------
+# Knowledge Base & RAG Platform (Phase 7)
+# All tables are additive. Existing Phase 6 tables are unchanged.
+# ---------------------------------------------------------------------------
+
+
+class KnowledgeBase(Base):
+    """A company-owned collection of knowledge documents."""
+
+    __tablename__ = "knowledge_bases"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    description = Column(Text, nullable=True)
+    is_enabled = Column(Boolean, default=True, nullable=False)
+    is_archived = Column(Boolean, default=False, nullable=False)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+
+class KnowledgeDocument(Base):
+    """Metadata and processing status for one uploaded knowledge document.
+
+    Raw bytes are stored outside the database under an opaque generated key;
+    the original filename is metadata only and is never used as a filesystem
+    path.
+    """
+
+    __tablename__ = "knowledge_documents"
+    __table_args__ = (
+        UniqueConstraint(
+            'company_id', 'knowledge_base_id', 'sha256',
+            name='_company_kb_document_sha_uc',
+        ),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    knowledge_base_id = Column(
+        Integer, ForeignKey("knowledge_bases.id"), nullable=False, index=True
+    )
+    filename = Column(String(255), nullable=False)  # sanitized display filename
+    storage_key = Column(String(128), nullable=False)  # opaque server-generated key
+    content_type = Column(String(120), nullable=True)
+    file_size = Column(Integer, nullable=False)
+    sha256 = Column(String(64), nullable=False, index=True)
+    status = Column(String(32), nullable=False)  # processing, completed, failed
+    error_code = Column(String(64), nullable=True)
+    error_message = Column(String(500), nullable=True)
+    page_count = Column(Integer, default=0, nullable=False)
+    chunk_count = Column(Integer, default=0, nullable=False)
+    embedding_provider = Column(String(64), nullable=True)
+    embedding_model = Column(String(120), nullable=True)
+    embedding_dimension = Column(Integer, nullable=True)
+    uploaded_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+    processed_at = Column(DateTime, nullable=True)
+
+
+class KnowledgeChunk(Base):
+    """A searchable document chunk and its persisted embedding vector (JSON).
+
+    Embedding vectors are stored as JSON lists to stay portable on SQLite.
+    Retrieval always filters by company, knowledge base and exact embedding
+    provider/model/dimension before computing similarity.
+    """
+
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        UniqueConstraint('document_id', 'chunk_index', name='_document_chunk_index_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    knowledge_base_id = Column(
+        Integer, ForeignKey("knowledge_bases.id"), nullable=False, index=True
+    )
+    document_id = Column(
+        Integer, ForeignKey("knowledge_documents.id"), nullable=False, index=True
+    )
+    chunk_index = Column(Integer, nullable=False)
+    page_number = Column(Integer, nullable=True)
+    section = Column(String(255), nullable=True)
+    content = Column(Text, nullable=False)
+    char_count = Column(Integer, nullable=False)
+    embedding_provider = Column(String(64), nullable=False)
+    embedding_model = Column(String(120), nullable=False)
+    embedding_dimension = Column(Integer, nullable=False)
+    embedding_json = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class KnowledgeRetrievalLog(Base):
+    """Tenant-scoped retrieval audit metadata (never stores query text/content)."""
+
+    __tablename__ = "knowledge_retrieval_logs"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    execution_id = Column(String(64), nullable=True, index=True)
+    source = Column(String(32), nullable=False)  # search_api, agent_orchestrator
+    knowledge_base_ids = Column(Text, nullable=True)  # JSON list of requested ids
+    top_k = Column(Integer, nullable=False)
+    result_count = Column(Integer, default=0, nullable=False)
+    status = Column(String(64), nullable=False)
+    duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))

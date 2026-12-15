@@ -40,6 +40,7 @@ from app.schemas import (
     AgentListResponse,
     AgentOut,
     AgentToolSummary,
+    KnowledgeSourceOut,
 )
 
 logger = logging.getLogger(__name__)
@@ -292,6 +293,21 @@ def execute_agent(
         handoff_count=outcome.handoff_count,
         tools_used=outcome.tools_used,
         duration_ms=outcome.duration_ms,
+        sources=[
+            KnowledgeSourceOut(
+                knowledge_base_id=source.knowledge_base_id,
+                knowledge_base_name=source.knowledge_base_name,
+                document_id=source.document_id,
+                filename=source.filename,
+                page_number=source.page_number,
+                chunk_index=source.chunk_index,
+                section=source.section,
+                score=source.score,
+                snippet=source.snippet,
+            )
+            for source in outcome.sources
+        ],
+        grounding_status=outcome.grounding_status,
     )
 
 

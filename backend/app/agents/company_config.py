@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session
 from app.models import CompanyAgentConfig
 from app.schemas import AgentSettingsSchema
 
-DEFAULT_AGENT_SETTINGS: Dict[str, Any] = {"handoff_enabled": True}
+DEFAULT_AGENT_SETTINGS: Dict[str, Any] = {
+    "handoff_enabled": True,
+    "knowledge_enabled": True,
+}
 
 
 @dataclass
@@ -25,10 +28,13 @@ class CompanyAgentState:
 
 def encode_settings(settings: AgentSettingsSchema | Dict[str, Any]) -> str:
     if isinstance(settings, AgentSettingsSchema):
-        payload = settings.model_dump()
+        validated = settings
     else:
         # Validate through the allow-listed schema before persisting.
-        payload = AgentSettingsSchema.model_validate(settings).model_dump()
+        validated = AgentSettingsSchema.model_validate(settings)
+    # Store only non-default overrides so existing Phase 6 rows keep their
+    # compact shape while missing keys safely fall back to secure defaults.
+    payload = validated.model_dump(exclude_defaults=True)
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 

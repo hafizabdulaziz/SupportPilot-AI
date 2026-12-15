@@ -15,6 +15,7 @@ from app.models import Customer, Product, Order, OrderItem, SupportFAQ, Company
 from app.schemas import SupportRequest, SupportResponse, ClientSupportRequest, ClientSupportResponse
 from app.auth_routes import router as auth_router, get_auth_context
 from app.agent_routes import router as agent_router
+from app.knowledge_routes import router as knowledge_router
 from app.n8n_client import (
     N8NConfigurationError,
     N8NInvalidResponseError,
@@ -56,6 +57,7 @@ app = FastAPI(
 app.state.limiter = limiter
 app.include_router(auth_router)
 app.include_router(agent_router)
+app.include_router(knowledge_router)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # CORS Configuration
@@ -64,7 +66,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_credentials=True,  # Required for the HttpOnly refresh-token cookie
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )
 

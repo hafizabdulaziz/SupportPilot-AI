@@ -119,11 +119,46 @@ class HandoffRequest:
 
 
 @dataclass(frozen=True)
+class KnowledgeContextItem:
+    """One tenant-scoped retrieved document chunk, treated as untrusted data."""
+
+    chunk_id: int
+    document_id: int
+    knowledge_base_id: int
+    knowledge_base_name: str
+    filename: str
+    page_number: Optional[int]
+    chunk_index: int
+    section: Optional[str]
+    content: str
+    score: float
+
+
+@dataclass(frozen=True)
+class KnowledgeSourceReference:
+    """Sanitized source citation included in a grounded agent response."""
+
+    knowledge_base_id: int
+    knowledge_base_name: str
+    document_id: int
+    filename: str
+    page_number: Optional[int]
+    chunk_index: int
+    section: Optional[str]
+    score: float
+    snippet: str
+
+
+@dataclass(frozen=True)
 class AgentTask:
     """Standardized task envelope passed between the orchestrator and agents.
 
     ``company_id`` always comes from the verified authentication context; no
     field here is sourced from a client-supplied company id.
+
+    Retrieved knowledge is supplied by the orchestrator after tenant-scoped
+    retrieval and is treated strictly as untrusted reference data. It can never
+    authorize a tool call, alter permissions or override system instructions.
     """
 
     execution_id: str
@@ -140,6 +175,8 @@ class AgentTask:
     settings: Dict[str, Any] = field(default_factory=dict)
     handoff_depth: int = 0
     visited_agents: Tuple[str, ...] = ()
+    knowledge_sources: Tuple[KnowledgeContextItem, ...] = ()
+    knowledge_status: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -168,3 +205,5 @@ class AgentResult:
     tool_invocations: Tuple[ToolInvocationSummary, ...] = ()
     handoff: Optional[HandoffRequest] = None
     error_code: Optional[str] = None
+    sources: Tuple[KnowledgeSourceReference, ...] = ()
+    grounding_status: str = "tool_only"

@@ -33,6 +33,10 @@ build/
 *.sqlite3
 *.sqlite
 
+# Local knowledge upload storage (never commit uploaded documents)
+knowledge_storage/
+backend/knowledge_storage/
+
 # n8n data & backups
 n8n_data/
 n8n_data_backup.tar.gz
