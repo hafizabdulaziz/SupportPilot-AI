@@ -62,8 +62,32 @@ if _startup_config_problems:
 for _production_warning in settings.production_warnings():
     logger.warning("production.readiness: %s", _production_warning)
 
-# Ensure database tables are created on startup if not already created
-Base.metadata.create_all(bind=engine)
+# Schema lifecycle: development/test keep the convenient automatic table
+# creation; production never creates or alters tables implicitly. Alembic is
+# the single schema authority there (compose runs a one-shot `migrate` service
+# before the backend; see backend/docs/DATABASE_MIGRATIONS.md).
+from app.schema_revision import (  # noqa: E402 - schema decision is startup-only
+    REVISION_OK,
+    revision_status,
+    schema_auto_creation_allowed,
+)
+
+if schema_auto_creation_allowed(settings.app_env):
+    Base.metadata.create_all(bind=engine)
+else:
+    from app.database import SessionLocal
+
+    try:
+        with SessionLocal() as _schema_db:
+            _schema_state = revision_status(_schema_db)
+    except Exception:
+        _schema_state = "unknown"
+    if _schema_state != REVISION_OK:
+        logger.warning(
+            "production.schema.not_current status=%s: run 'alembic upgrade head' "
+            "before accepting traffic (readiness will report not ready)",
+            _schema_state,
+        )
 
 # Shared rate limiter (defined in app.limiter so auth routes can reuse it)
 from app.limiter import limiter
@@ -167,7 +191,11 @@ def liveness_check():
 
 @app.get("/health/ready", tags=["Health"])
 def readiness_check(db: Session = Depends(get_db)):
-    """Readiness: verifies database connectivity without leaking details."""
+    """Readiness: database connectivity plus (in production) schema revision.
+
+    Responses are deliberately generic and never include database URLs,
+    revision ids or exception text.
+    """
     try:
         db.execute(text("SELECT 1"))
     except Exception:
@@ -176,6 +204,14 @@ def readiness_check(db: Session = Depends(get_db)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"status": "not_ready", "database_status": "unavailable"},
         )
+    if settings.is_production():
+        schema_state = revision_status(db)
+        if schema_state != REVISION_OK:
+            logger.warning("health.readiness.schema_not_current status=%s", schema_state)
+            return JSONResponse(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                content={"status": "not_ready", "schema_status": "not_current"},
+            )
     return {"status": "ready", "database_status": "connected"}
 
 @app.post("/api/support/message", response_model=ClientSupportResponse, tags=["Support"])

@@ -25,7 +25,9 @@ import app.models  # noqa: E402,F401 - registers every table on Base.metadata
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Never disable loggers already created by the application (e.g. when a
+    # migration is executed in-process by tooling or tests).
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 database_url = (
     config.get_main_option("sqlalchemy.url")
