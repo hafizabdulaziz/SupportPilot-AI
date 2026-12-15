@@ -45,6 +45,7 @@ from app.agents.contracts import (
     AgentResult,
     AgentTask,
     AgentTimeoutError,
+    AutomationActionResult,
     KnowledgeContextItem,
     KnowledgeSourceReference,
     NoAgentAvailableError,
@@ -85,6 +86,8 @@ class OrchestrationRequest:
     order_id: Optional[str] = None
     request_id: Optional[str] = None
     execution_id: Optional[str] = None
+    automation_workflow_id: Optional[str] = None
+    automation_input: Dict[str, object] = field(default_factory=dict)
 
 
 @dataclass
@@ -106,6 +109,7 @@ class OrchestrationOutcome:
     duration_ms: int
     sources: List[KnowledgeSourceReference] = field(default_factory=list)
     grounding_status: str = "tool_only"
+    automation_actions: List[AutomationActionResult] = field(default_factory=list)
 
 
 class AgentOrchestrator:
@@ -586,6 +590,8 @@ class AgentOrchestrator:
                     visited_agents=tuple(visited),
                     knowledge_sources=tuple(knowledge_items),
                     knowledge_status=knowledge_status,
+                    automation_workflow_id=request.automation_workflow_id,
+                    automation_input=dict(request.automation_input or {}),
                 )
 
                 logger.info(
@@ -678,6 +684,7 @@ class AgentOrchestrator:
                     duration_ms=duration_ms,
                     sources=list(result.sources),
                     grounding_status=result.grounding_status,
+                    automation_actions=list(result.automation_actions),
                 )
                 self._finalize_success(db, execution, outcome, audits)
                 logger.info(

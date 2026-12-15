@@ -14,8 +14,10 @@ from app.agents.contracts import (
     AgentResult,
     AgentTask,
     AgentTimeoutError,
+    AutomationActionResult,
     ToolExecutionError,
     ToolInvocationSummary,
+    ToolPermissionError,
     ToolTimeoutError,
 )
 from app.agents.formatters import FORMATTERS
@@ -97,24 +99,109 @@ class ToolAgent(BaseAgent):
             tool_output=output,
         )
         requires_review = bool(output.requires_human_review and not replaced_base)
-        summary = ToolInvocationSummary(
-            tool_name=tool_result.tool_name,
-            status="completed",
-            duration_ms=tool_result.duration_ms,
-        )
+        tool_invocations = [
+            ToolInvocationSummary(
+                tool_name=tool_result.tool_name,
+                status="completed",
+                duration_ms=tool_result.duration_ms,
+            )
+        ]
+        tools_used = [tool_result.tool_name]
+        automation_actions = []
+        actions_performed = False
+        overall_success = bool(output.success)
+
+        if task.automation_workflow_id:
+            if "run_automation_workflow" not in self.definition.tools:
+                raise ToolPermissionError(
+                    "Agent is not authorized to run automation workflows.",
+                    tool_name="run_automation_workflow",
+                )
+            auto_result = tools.execute(
+                "run_automation_workflow",
+                tool_context,
+                {
+                    "workflow_id": task.automation_workflow_id,
+                    "input": dict(task.automation_input or {}),
+                },
+            )
+            auto_output = auto_result.output
+            auto_context = dict(auto_output.context or {})
+            auto_status = str(auto_context.get("automation_status") or "failed")
+            auto_execution_id = str(auto_context.get("execution_id") or "") or None
+            auto_success = bool(auto_output.success)
+            requires_review = requires_review or bool(auto_output.requires_human_review)
+            actions_performed = bool(
+                auto_context.get("actions_performed") and auto_status == "completed"
+            )
+            overall_success = overall_success and auto_success
+            automation_actions.append(
+                AutomationActionResult(
+                    workflow_id=str(
+                        auto_context.get("workflow_id") or task.automation_workflow_id
+                    ),
+                    execution_id=auto_execution_id,
+                    status=auto_status,
+                    requires_approval=bool(auto_context.get("requires_approval")),
+                    approval_id=(
+                        str(auto_context.get("approval_id"))
+                        if auto_context.get("approval_id")
+                        else None
+                    ),
+                    error_code=(
+                        str(auto_context.get("error_code"))
+                        if auto_context.get("error_code")
+                        else None
+                    ),
+                )
+            )
+            tools_used.append(auto_result.tool_name)
+            tool_invocations.append(
+                ToolInvocationSummary(
+                    tool_name=auto_result.tool_name,
+                    status="completed" if auto_success else "failed",
+                    duration_ms=auto_result.duration_ms,
+                    error_code=(
+                        str(auto_context.get("error_code"))
+                        if auto_context.get("error_code")
+                        else None
+                    ),
+                )
+            )
+            workflow_label = str(
+                auto_context.get("workflow_id") or task.automation_workflow_id
+            )
+            if auto_status == "completed":
+                automation_line = (
+                    f"Automation workflow '{workflow_label}' completed"
+                    + (f" (execution {auto_execution_id})." if auto_execution_id else ".")
+                )
+            elif auto_status == "requires_approval":
+                automation_line = (
+                    f"Automation workflow '{workflow_label}' requires human approval "
+                    "before it can run."
+                )
+            else:
+                automation_line = (
+                    f"Automation workflow '{workflow_label}' did not complete "
+                    f"(status: {auto_status})."
+                )
+            response_text = f"{response_text} {automation_line}".strip()[:4000]
+
         return AgentResult(
             agent_id=self.definition.agent_id,
             status="completed",
-            success=output.success,
+            success=overall_success,
             category=task.category,
             response=response_text,
             context_type=output.context_type,
             requires_human_review=requires_review,
-            actions_performed=False,
-            tools_used=(tool_result.tool_name,),
-            tool_invocations=(summary,),
+            actions_performed=actions_performed,
+            tools_used=tuple(tools_used),
+            tool_invocations=tuple(tool_invocations),
             sources=sources,
             grounding_status=grounding_status,
+            automation_actions=tuple(automation_actions),
         )
 
 
@@ -125,6 +212,7 @@ def _definition(
     category: str,
     capabilities: tuple[str, ...],
     tool_name: str,
+    extra_tools: tuple[str, ...] = (),
 ) -> AgentDefinition:
     return AgentDefinition(
         agent_id=agent_id,
@@ -133,7 +221,7 @@ def _definition(
         version="1.0.0",
         supported_categories=(category,),
         capabilities=capabilities,
-        tools=(tool_name,),
+        tools=(tool_name, *extra_tools),
         status=AgentStatus.ACTIVE,
         default_enabled=True,
         input_contract=_INPUT_CONTRACT,
@@ -148,8 +236,9 @@ def build_builtin_agents() -> list[ToolAgent]:
             "Customer Support Agent",
             "Handles general support questions using company FAQ knowledge and acts as the controlled fallback when a specialist agent is unavailable.",
             "general_support",
-            ("general_support", "faq_search", "fallback_support"),
+            ("general_support", "faq_search", "fallback_support", "automation_requests"),
             "search_faqs",
+            extra_tools=("run_automation_workflow",),
         ),
         _definition(
             "order_support",

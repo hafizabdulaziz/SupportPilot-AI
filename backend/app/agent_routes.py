@@ -33,6 +33,7 @@ from app.database import get_db
 from app.limiter import limiter
 from app.models import AgentExecution
 from app.schemas import (
+    AgentAutomationActionOut,
     AgentConfigUpdateRequest,
     AgentExecuteRequest,
     AgentExecuteResponse,
@@ -217,6 +218,12 @@ def execute_agent(
         agent_id=payload.agent_id,
         customer_id=payload.customer_id,
         order_id=payload.order_id,
+        automation_workflow_id=(
+            payload.automation.workflow_id if payload.automation is not None else None
+        ),
+        automation_input=(
+            dict(payload.automation.input) if payload.automation is not None else {}
+        ),
     )
 
     try:
@@ -308,6 +315,17 @@ def execute_agent(
             for source in outcome.sources
         ],
         grounding_status=outcome.grounding_status,
+        automation_actions=[
+            AgentAutomationActionOut(
+                workflow_id=action.workflow_id,
+                execution_id=action.execution_id,
+                status=action.status,
+                requires_approval=action.requires_approval,
+                approval_id=action.approval_id,
+                error_code=action.error_code,
+            )
+            for action in outcome.automation_actions
+        ],
     )
 
 

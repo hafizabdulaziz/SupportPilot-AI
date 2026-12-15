@@ -177,6 +177,10 @@ class AgentTask:
     visited_agents: Tuple[str, ...] = ()
     knowledge_sources: Tuple[KnowledgeContextItem, ...] = ()
     knowledge_status: Optional[str] = None
+    # Explicitly supplied structured automation request (never derived from
+    # retrieved knowledge/document content).
+    automation_workflow_id: Optional[str] = None
+    automation_input: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -186,6 +190,18 @@ class ToolInvocationSummary:
     tool_name: str
     status: str  # completed, failed, timed_out, denied, invalid_input
     duration_ms: int
+    error_code: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class AutomationActionResult:
+    """Safe status summary of one agent-requested automation execution."""
+
+    workflow_id: str
+    execution_id: Optional[str]
+    status: str
+    requires_approval: bool = False
+    approval_id: Optional[str] = None
     error_code: Optional[str] = None
 
 
@@ -207,3 +223,4 @@ class AgentResult:
     error_code: Optional[str] = None
     sources: Tuple[KnowledgeSourceReference, ...] = ()
     grounding_status: str = "tool_only"
+    automation_actions: Tuple[AutomationActionResult, ...] = ()

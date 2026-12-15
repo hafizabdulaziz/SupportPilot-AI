@@ -312,6 +312,92 @@ def _faq_tool(db, context: ToolContext, inp: SupportToolInput) -> Dict[str, Any]
     )
 
 
+class AutomationWorkflowToolInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    workflow_id: str = Field(
+        ..., min_length=1, max_length=64, pattern=r"^[a-z0-9_]+$"
+    )
+    input: Dict[str, Any] = Field(default_factory=dict)
+
+
+def _automation_tool(db, context: ToolContext, inp: AutomationWorkflowToolInput) -> Dict[str, Any]:
+    """Executes/requests a registered workflow through the engine only.
+
+    Authorization is enforced by both the ToolRegistry role check and the
+    workflow engine. The workflow input comes only from the explicit tool
+    payload, never from retrieved knowledge or document content.
+    """
+    from app.automation.engine import engine
+    from app.automation.errors import (
+        WorkflowError,
+        WorkflowNotFoundError,
+        WorkflowPermissionError as AutomationPermissionError,
+        WorkflowValidationError as AutomationValidationError,
+    )
+
+    try:
+        execution = engine.execute_request(
+            db,
+            company_id=context.company_id,
+            user_id=context.user_id,
+            user_role=context.user_role,
+            workflow_id=inp.workflow_id,
+            payload=inp.input,
+            trigger_source="agent",
+            session_id=context.session_id,
+            request_id=context.request_id,
+        )
+    except AutomationPermissionError as exc:
+        raise ToolPermissionError(
+            "Role is not permitted to run this automation workflow.",
+            tool_name="run_automation_workflow",
+        ) from exc
+    except (WorkflowNotFoundError, AutomationValidationError) as exc:
+        raise ToolValidationError(
+            "Automation workflow request is invalid.",
+            tool_name="run_automation_workflow",
+        ) from exc
+    except WorkflowError as exc:
+        return ToolOutput(
+            success=False,
+            context_type="automation_action",
+            context={
+                "workflow_id": inp.workflow_id,
+                "execution_id": "",
+                "automation_status": "failed",
+                "requires_approval": False,
+                "approval_id": None,
+                "error_code": exc.error_code,
+                "actions_performed": False,
+            },
+            assistant_instructions="Automation workflow could not be started safely.",
+            requires_human_review=True,
+        ).model_dump()
+
+    status = str(execution.status)
+    requires_approval = status == "requires_approval"
+    success = status in ("completed", "requires_approval", "requested", "accepted", "running")
+    return ToolOutput(
+        success=success,
+        context_type="automation_action",
+        context={
+            "workflow_id": inp.workflow_id,
+            "execution_id": execution.execution_id,
+            "automation_status": status,
+            "requires_approval": requires_approval,
+            "approval_id": execution.approval_id,
+            "error_code": execution.error_code,
+            "actions_performed": bool(execution.actions_performed),
+        },
+        assistant_instructions=(
+            "Automation workflow status is reported honestly; no action is "
+            "claimed unless the engine completed it."
+        ),
+        requires_human_review=requires_approval or status in ("failed", "timed_out", "rejected"),
+    ).model_dump()
+
+
 _BUILTIN_TOOL_DEFINITIONS: Tuple[Tuple[str, str, str, Callable], ...] = (
     (
         "lookup_order",
@@ -360,6 +446,21 @@ def register_builtin_tools(registry: ToolRegistry) -> None:
             ),
             replace=True,
         )
+    registry.register(
+        ToolSpec(
+            name="run_automation_workflow",
+            description=(
+                "Requests or executes a registered, explicitly authorized automation "
+                "workflow. Sensitive actions require human approval."
+            ),
+            version="1.0.0",
+            input_model=AutomationWorkflowToolInput,
+            output_model=ToolOutput,
+            allowed_roles=AGENT_EXECUTION_ROLES,
+            handler=_with_session(_automation_tool),
+        ),
+        replace=True,
+    )
 
 
 tool_registry = ToolRegistry()
