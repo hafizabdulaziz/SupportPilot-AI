@@ -20,6 +20,8 @@ from app.integration_routes import router as integration_router
 from app.automation_routes import router as automation_router
 from app.webhook_routes import manage_router as webhook_manage_router
 from app.webhook_routes import inbound_router as webhook_inbound_router
+from app.company_routes import router as company_router
+from app.dashboard_routes import router as dashboard_router
 from app.n8n_client import (
     N8NConfigurationError,
     N8NInvalidResponseError,
@@ -66,6 +68,8 @@ app.include_router(integration_router)
 app.include_router(automation_router)
 app.include_router(webhook_manage_router)
 app.include_router(webhook_inbound_router)
+app.include_router(company_router)
+app.include_router(dashboard_router)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # CORS Configuration

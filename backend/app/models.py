@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, Text, Boolean, UniqueConstraint, ForeignKeyConstraint
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Index, Integer, String, Text, Boolean, UniqueConstraint, ForeignKeyConstraint
 from sqlalchemy.orm import relationship, validates
 from app.database import Base
 
@@ -601,3 +601,37 @@ class AutomationAuditEvent(Base):
     status = Column(String(32), nullable=True)
     metadata_json = Column(Text, nullable=True)  # allow-listed safe metadata only
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+# ---------------------------------------------------------------------------
+# Company Administration & Operations Dashboard (Phase 9)
+# Additive table. Existing auth/company/membership tables are unchanged.
+# ---------------------------------------------------------------------------
+
+
+class CompanyAuditEvent(Base):
+    """Safe audit trail for company profile and membership administration.
+
+    Metadata is allow-listed and sanitized before storage; secrets, tokens and
+    raw request payloads are never recorded.
+    """
+
+    __tablename__ = "company_audit_events"
+    __table_args__ = (
+        Index('ix_company_audit_company_created', 'company_id', 'created_at'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    actor_user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    action = Column(String(64), nullable=False, index=True)
+    resource_type = Column(String(32), nullable=False)  # company, membership, invitation
+    resource_id = Column(String(128), nullable=True, index=True)
+    status = Column(String(32), nullable=True)
+    metadata_json = Column(Text, nullable=True)  # allow-listed safe metadata only
+    created_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        index=True,
+    )

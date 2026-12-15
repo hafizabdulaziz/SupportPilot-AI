@@ -1,6 +1,6 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 VALID_CATEGORIES = {
     "order_issue",
@@ -629,3 +629,194 @@ class WebhookAckResponse(BaseModel):
     accepted: bool
     event_id: str
     duplicate: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Company Administration & Operations Dashboard (Phase 9)
+# ---------------------------------------------------------------------------
+
+COMPANY_ROLE = Literal["owner", "admin", "agent", "analyst"]
+MEMBERSHIP_STATUS = Literal["active", "suspended", "revoked"]
+
+
+class CompanyProfileOut(BaseModel):
+    id: int
+    name: str
+    slug: str
+    status: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    my_membership_id: int
+    my_role: str
+    my_membership_status: str
+    member_count: int
+
+
+class CompanyProfileUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
+    slug: Optional[str] = Field(
+        None, min_length=2, max_length=60, pattern=r"^[a-z0-9][a-z0-9-]*$"
+    )
+
+    @model_validator(mode="after")
+    def at_least_one_field(self):
+        if self.name is None and self.slug is None:
+            raise ValueError("Provide at least one field to update.")
+        return self
+
+
+class CompanyMemberOut(BaseModel):
+    membership_id: int
+    user_id: int
+    email: str
+    role: str
+    status: str
+    is_self: bool
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class CompanyMemberListResponse(BaseModel):
+    members: List[CompanyMemberOut]
+
+
+class CompanyMemberInviteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    email: str = Field(..., min_length=3, max_length=254)
+    role: Literal["admin", "agent", "analyst"] = "agent"
+
+
+class CompanyMemberUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Optional[COMPANY_ROLE] = None
+    status: Optional[MEMBERSHIP_STATUS] = None
+
+    @model_validator(mode="after")
+    def at_least_one_field(self):
+        if self.role is None and self.status is None:
+            raise ValueError("Provide a role or status to update.")
+        return self
+
+
+class CompanyInvitationOut(BaseModel):
+    membership_id: int
+    company_id: int
+    company_name: str
+    role: str
+    status: str
+    invited_at: Optional[datetime] = None
+
+
+class CompanyInvitationListResponse(BaseModel):
+    invitations: List[CompanyInvitationOut]
+
+
+class ActivityEventOut(BaseModel):
+    id: str
+    source: str
+    type: str
+    action: str
+    status: Optional[str] = None
+    resource_type: Optional[str] = None
+    resource_id: Optional[str] = None
+    actor_user_id: Optional[int] = None
+    actor_email: Optional[str] = None
+    summary: str
+    created_at: datetime
+
+
+class ActivityListResponse(BaseModel):
+    events: List[ActivityEventOut]
+    limit: int
+    offset: int
+    has_more: bool
+
+
+class DashboardTeamMetrics(BaseModel):
+    total_members: int
+    active_members: int
+    pending_invites: int
+    active_owners: int
+
+
+class DashboardAgentMetrics(BaseModel):
+    total_executions: int
+    completed: int
+    failed: int
+    timed_out: int
+    running: int
+    requires_human_review: int
+    last_execution_at: Optional[datetime] = None
+
+
+class DashboardWorkflowMetrics(BaseModel):
+    total_executions: int
+    completed: int
+    failed: int
+    timed_out: int
+    rejected: int
+    requires_approval: int
+    pending_approvals: int
+
+
+class DashboardKnowledgeMetrics(BaseModel):
+    knowledge_bases: int
+    documents: int
+    documents_completed: int
+    documents_processing: int
+    documents_failed: int
+    chunks: int
+    retrievals: int
+
+
+class DashboardWebhookMetrics(BaseModel):
+    active_endpoints: int
+    deliveries_received: int
+
+
+class DashboardIntegrationHealthOut(BaseModel):
+    id: str
+    name: str
+    status: str
+    enabled: bool
+    credential_configured: bool
+    last_test_status: Optional[str] = None
+    last_test_error_code: Optional[str] = None
+    last_tested_at: Optional[datetime] = None
+
+
+class DashboardUnavailableMetricOut(BaseModel):
+    key: str
+    reason: str
+
+
+class DashboardSummaryOut(BaseModel):
+    generated_at: datetime
+    window_days: int
+    team: DashboardTeamMetrics
+    agents: DashboardAgentMetrics
+    workflows: DashboardWorkflowMetrics
+    knowledge: DashboardKnowledgeMetrics
+    integrations: List[DashboardIntegrationHealthOut]
+    webhooks: DashboardWebhookMetrics
+    recent_activity: List[ActivityEventOut]
+    unavailable_metrics: List[DashboardUnavailableMetricOut]
+
+
+class AnalyticsPointOut(BaseModel):
+    date: str
+    agent_executions: int
+    agent_failures: int
+    workflow_executions: int
+    workflow_failures: int
+    knowledge_retrievals: int
+    approvals_requested: int
+
+
+class DashboardAnalyticsOut(BaseModel):
+    window_days: int
+    points: List[AnalyticsPointOut]
