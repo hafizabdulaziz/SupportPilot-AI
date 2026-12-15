@@ -5,6 +5,11 @@ import { AuthBar } from './components/AuthBar';
 import { AgentSettingsPanel } from './components/AgentSettingsPanel';
 import { KnowledgeBasePanel } from './components/KnowledgeBasePanel';
 import { AutomationPanel } from './components/AutomationPanel';
+import { WorkspaceNav, type WorkspaceView } from './components/WorkspaceNav';
+import { DashboardView } from './components/DashboardView';
+import { TeamView } from './components/TeamView';
+import { CompanySettingsView } from './components/CompanySettingsView';
+import { ActivityView } from './components/ActivityView';
 import { AuthProvider, useAuth, useAuthState } from './auth/AuthContext.tsx';
 import { ProtectedRoute } from './auth/ProtectedRoute.tsx';
 import { AgentExecuteRequest, AgentOut, Conversation, Message } from './types';
@@ -23,6 +28,12 @@ import {
   canManageAutomation,
   canReadAutomation,
 } from './services/automationService';
+import {
+  canManageCompany,
+  canViewActivity,
+  canViewCompanyAdministration,
+  canViewTeam,
+} from './services/permissions';
 import { loadConversations, saveConversations } from './services/conversationStorage.ts';
 
 function Workspace() {
@@ -54,6 +65,7 @@ function Workspace() {
   const [isAgentPanelOpen, setIsAgentPanelOpen] = useState(false);
   const [isKnowledgePanelOpen, setIsKnowledgePanelOpen] = useState(false);
   const [isAutomationPanelOpen, setIsAutomationPanelOpen] = useState(false);
+  const [activeView, setActiveView] = useState<WorkspaceView>('workspace');
   const agentLoadSeq = useRef(0);
 
   const loadAgentsForCompany = useCallback(async () => {
@@ -100,6 +112,12 @@ function Workspace() {
       setSelectedAgentId((current) => (current === updated.id ? null : current));
     }
   };
+
+  // A company switch always returns to the support workspace; views are
+  // company-scoped and must never keep showing the previous tenant's data.
+  useEffect(() => {
+    setActiveView('workspace');
+  }, [companyId]);
 
   // Reload history when a company switch succeeds.
   useEffect(() => {
@@ -323,45 +341,94 @@ function Workspace() {
   const canManageKnowledgeBase = canManageKnowledge(role);
   const canOpenAutomation = canReadAutomation(role);
   const canManageAutomationPlatform = canManageAutomation(role);
+  const canOpenTeam = canViewTeam(role);
+  const canOpenCompany = canViewCompanyAdministration(role);
+  const canManageCompanyProfile = canManageCompany(role);
+  const canOpenActivity = canViewActivity(role);
+  const authorizedRequest = <T,>(path: string, init?: RequestInit) =>
+    auth.request<T>(path, init);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100 font-sans">
       <AuthBar />
+      <WorkspaceNav
+        activeView={activeView}
+        onSelectView={setActiveView}
+        canConfigureAgents={canConfigure}
+        onOpenAgentSettings={() => setIsAgentPanelOpen(true)}
+        canOpenKnowledge={canOpenKnowledge}
+        onOpenKnowledgeBase={() => setIsKnowledgePanelOpen(true)}
+        canOpenAutomation={canOpenAutomation}
+        onOpenAutomation={() => setIsAutomationPanelOpen(true)}
+      />
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Sidebar Component */}
-        <Sidebar
-          conversations={conversations}
-          activeConversationId={activeConversationId}
-          onSelectConversation={handleSelectConversation}
-          onNewConversation={handleNewConversation}
-          onDeleteConversation={handleDeleteConversation}
-          onClearAll={handleClearAll}
-          isOpen={isSidebarOpen}
-          onClose={() => setIsSidebarOpen(false)}
-        />
+        {activeView === 'workspace' ? (
+          <>
+            {/* Sidebar Component */}
+            <Sidebar
+              conversations={conversations}
+              activeConversationId={activeConversationId}
+              onSelectConversation={handleSelectConversation}
+              onNewConversation={handleNewConversation}
+              onDeleteConversation={handleDeleteConversation}
+              onClearAll={handleClearAll}
+              isOpen={isSidebarOpen}
+              onClose={() => setIsSidebarOpen(false)}
+            />
 
-        {/* Main Chat Area */}
-        <ChatArea
-          activeConversation={activeConversation}
-          onSendMessage={handleSendMessage}
-          onSelectPrompt={handleSelectPrompt}
-          onRetryMessage={handleRetryMessage}
-          isLoading={isLoading}
-          onOpenSidebar={() => setIsSidebarOpen(true)}
-          agents={agents}
-          agentsLoading={agentsLoading}
-          agentsError={agentsError}
-          selectedAgentId={selectedAgentId}
-          onSelectAgent={setSelectedAgentId}
-          canConfigureAgents={canConfigure}
-          onOpenAgentSettings={() => setIsAgentPanelOpen(true)}
-          canExecute={canExecute}
-          canOpenKnowledge={canOpenKnowledge}
-          onOpenKnowledgeBase={() => setIsKnowledgePanelOpen(true)}
-          canManageKnowledge={canManageKnowledgeBase}
-          canOpenAutomation={canOpenAutomation}
-          onOpenAutomation={() => setIsAutomationPanelOpen(true)}
-        />
+            {/* Main Chat Area */}
+            <ChatArea
+              activeConversation={activeConversation}
+              onSendMessage={handleSendMessage}
+              onSelectPrompt={handleSelectPrompt}
+              onRetryMessage={handleRetryMessage}
+              isLoading={isLoading}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+              agents={agents}
+              agentsLoading={agentsLoading}
+              agentsError={agentsError}
+              selectedAgentId={selectedAgentId}
+              onSelectAgent={setSelectedAgentId}
+              canConfigureAgents={canConfigure}
+              onOpenAgentSettings={() => setIsAgentPanelOpen(true)}
+              canExecute={canExecute}
+              canOpenKnowledge={canOpenKnowledge}
+              onOpenKnowledgeBase={() => setIsKnowledgePanelOpen(true)}
+              canManageKnowledge={canManageKnowledgeBase}
+              canOpenAutomation={canOpenAutomation}
+              onOpenAutomation={() => setIsAutomationPanelOpen(true)}
+            />
+          </>
+        ) : (
+          <main className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-5">
+            {activeView === 'dashboard' && (
+              <DashboardView key={`dashboard-${companyId}`} request={authorizedRequest} />
+            )}
+            {activeView === 'team' && canOpenTeam && (
+              <TeamView
+                key={`team-${companyId}`}
+                request={authorizedRequest}
+                currentRole={role ?? ''}
+                currentUserId={authState.user?.user_id ?? 0}
+                onMembershipChanged={() => void auth.refreshProfile()}
+              />
+            )}
+            {activeView === 'company' && canOpenCompany && (
+              <CompanySettingsView
+                key={`company-${companyId}`}
+                request={authorizedRequest}
+                canManage={canManageCompanyProfile}
+              />
+            )}
+            {activeView === 'activity' && canOpenActivity && (
+              <ActivityView
+                key={`activity-${companyId}`}
+                request={authorizedRequest}
+                role={role ?? ''}
+              />
+            )}
+          </main>
+        )}
       </div>
 
       {canConfigure && (

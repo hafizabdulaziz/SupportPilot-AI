@@ -385,3 +385,167 @@ export interface WebhookEndpointOut {
 export interface WebhookEndpointListResponse {
   endpoints: WebhookEndpointOut[];
 }
+
+/** Phase 9 Company Administration & Operations Dashboard contracts. */
+export interface CompanyProfile {
+  id: number;
+  name: string;
+  slug: string;
+  status: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  my_membership_id: number;
+  my_role: string;
+  my_membership_status: string;
+  member_count: number;
+}
+
+export interface CompanyProfileUpdateRequest {
+  name?: string;
+  slug?: string;
+}
+
+export interface CompanyMember {
+  membership_id: number;
+  user_id: number;
+  email: string;
+  role: string;
+  status: string;
+  is_self: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface CompanyMemberListResponse {
+  members: CompanyMember[];
+}
+
+export interface CompanyMemberInviteRequest {
+  email: string;
+  role: 'admin' | 'agent' | 'analyst';
+}
+
+export interface CompanyMemberUpdateRequest {
+  role?: 'owner' | 'admin' | 'agent' | 'analyst';
+  status?: 'active' | 'suspended' | 'revoked';
+}
+
+export interface CompanyInvitation {
+  membership_id: number;
+  company_id: number;
+  company_name: string;
+  role: string;
+  status: string;
+  invited_at?: string | null;
+}
+
+export interface CompanyInvitationListResponse {
+  invitations: CompanyInvitation[];
+}
+
+export interface ActivityEvent {
+  id: string;
+  source: string;
+  type: string;
+  action: string;
+  status?: string | null;
+  resource_type?: string | null;
+  resource_id?: string | null;
+  actor_user_id?: number | null;
+  actor_email?: string | null;
+  summary: string;
+  created_at: string;
+}
+
+export interface ActivityListResponse {
+  events: ActivityEvent[];
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
+export interface DashboardTeamMetrics {
+  total_members: number;
+  active_members: number;
+  pending_invites: number;
+  active_owners: number;
+}
+
+export interface DashboardAgentMetrics {
+  total_executions: number;
+  completed: number;
+  failed: number;
+  timed_out: number;
+  running: number;
+  requires_human_review: number;
+  last_execution_at?: string | null;
+}
+
+export interface DashboardWorkflowMetrics {
+  total_executions: number;
+  completed: number;
+  failed: number;
+  timed_out: number;
+  rejected: number;
+  requires_approval: number;
+  pending_approvals: number;
+}
+
+export interface DashboardKnowledgeMetrics {
+  knowledge_bases: number;
+  documents: number;
+  documents_completed: number;
+  documents_processing: number;
+  documents_failed: number;
+  chunks: number;
+  retrievals: number;
+}
+
+export interface DashboardWebhookMetrics {
+  active_endpoints: number;
+  deliveries_received: number;
+}
+
+export interface DashboardIntegrationHealth {
+  id: string;
+  name: string;
+  status: string;
+  enabled: boolean;
+  credential_configured: boolean;
+  last_test_status?: string | null;
+  last_test_error_code?: string | null;
+  last_tested_at?: string | null;
+}
+
+export interface DashboardUnavailableMetric {
+  key: string;
+  reason: string;
+}
+
+export interface DashboardSummary {
+  generated_at: string;
+  window_days: number;
+  team: DashboardTeamMetrics;
+  agents: DashboardAgentMetrics;
+  workflows: DashboardWorkflowMetrics;
+  knowledge: DashboardKnowledgeMetrics;
+  integrations: DashboardIntegrationHealth[];
+  webhooks: DashboardWebhookMetrics;
+  recent_activity: ActivityEvent[];
+  unavailable_metrics: DashboardUnavailableMetric[];
+}
+
+export interface AnalyticsPoint {
+  date: string;
+  agent_executions: number;
+  agent_failures: number;
+  workflow_executions: number;
+  workflow_failures: number;
+  knowledge_retrievals: number;
+  approvals_requested: number;
+}
+
+export interface DashboardAnalytics {
+  window_days: number;
+  points: AnalyticsPoint[];
+}

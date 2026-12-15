@@ -167,6 +167,18 @@ export class AuthSession {
     return readJson<T>(response);
   }
 
+  /** Re-reads the safe profile (e.g. after accepting a company invitation). */
+  async refreshProfile(): Promise<void> {
+    const token = this.state.accessToken;
+    if (!token) return;
+    try {
+      const user = await this.api.me(token);
+      this.setState({ user });
+    } catch {
+      // Non-critical: the profile refreshes on the next successful request.
+    }
+  }
+
   async switchCompany(companyId: number): Promise<MeResponse> {
     this.setState({ isBusy: true, error: null });
     try {
