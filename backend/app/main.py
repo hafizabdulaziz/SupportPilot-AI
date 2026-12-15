@@ -16,6 +16,10 @@ from app.schemas import SupportRequest, SupportResponse, ClientSupportRequest, C
 from app.auth_routes import router as auth_router, get_auth_context
 from app.agent_routes import router as agent_router
 from app.knowledge_routes import router as knowledge_router
+from app.integration_routes import router as integration_router
+from app.automation_routes import router as automation_router
+from app.webhook_routes import manage_router as webhook_manage_router
+from app.webhook_routes import inbound_router as webhook_inbound_router
 from app.n8n_client import (
     N8NConfigurationError,
     N8NInvalidResponseError,
@@ -58,6 +62,10 @@ app.state.limiter = limiter
 app.include_router(auth_router)
 app.include_router(agent_router)
 app.include_router(knowledge_router)
+app.include_router(integration_router)
+app.include_router(automation_router)
+app.include_router(webhook_manage_router)
+app.include_router(webhook_inbound_router)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # CORS Configuration

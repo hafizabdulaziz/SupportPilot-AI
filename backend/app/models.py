@@ -398,3 +398,206 @@ class KnowledgeRetrievalLog(Base):
     status = Column(String(64), nullable=False)
     duration_ms = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+# ---------------------------------------------------------------------------
+# Automation, Integrations & Workflow Platform (Phase 8)
+# All tables are additive. Existing Phase 6/7/auth tables are unchanged.
+# ---------------------------------------------------------------------------
+
+
+class IntegrationConfig(Base):
+    """Per-company configuration and last connectivity result for an integration."""
+
+    __tablename__ = "integration_configs"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'integration_id', name='_company_integration_config_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    integration_id = Column(String(64), nullable=False, index=True)
+    enabled = Column(Boolean, default=False, nullable=False)
+    config_json = Column(Text, default="{}", nullable=False)
+    last_test_status = Column(String(32), nullable=True)  # connected, failed
+    last_test_error_code = Column(String(64), nullable=True)
+    last_test_duration_ms = Column(Integer, nullable=True)
+    last_tested_at = Column(DateTime, nullable=True)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+
+class IntegrationCredential(Base):
+    """Encrypted company credential. Ciphertext is wiped on disconnect/revoke."""
+
+    __tablename__ = "integration_credentials"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'integration_id', name='_company_integration_credential_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    integration_id = Column(String(64), nullable=False, index=True)
+    encrypted_value = Column(Text, nullable=True)
+    status = Column(String(16), default="active", nullable=False)  # active, revoked
+    credential_version = Column(Integer, default=1, nullable=False)
+    encryption_key_version = Column(Integer, default=1, nullable=False)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+    revoked_at = Column(DateTime, nullable=True)
+
+
+class WebhookEndpoint(Base):
+    """Company-scoped inbound webhook subscription with an opaque endpoint token."""
+
+    __tablename__ = "webhook_endpoints"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    endpoint_id = Column(String(64), unique=True, index=True, nullable=False)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    encrypted_secret = Column(Text, nullable=True)
+    secret_version = Column(Integer, default=1, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+    revoked_at = Column(DateTime, nullable=True)
+
+
+class WebhookDelivery(Base):
+    """Idempotency and safe delivery metadata for verified inbound webhooks.
+
+    Raw webhook payloads are never stored; only a SHA-256 digest and event
+    metadata are persisted.
+    """
+
+    __tablename__ = "webhook_deliveries"
+    __table_args__ = (
+        UniqueConstraint('endpoint_id', 'event_id', name='_endpoint_event_id_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    endpoint_id = Column(String(64), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    event_id = Column(String(128), nullable=False)
+    event_type = Column(String(64), nullable=False)
+    payload_sha256 = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=False)  # accepted, duplicate, rejected
+    error_code = Column(String(64), nullable=True)
+    received_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    processed_at = Column(DateTime, nullable=True)
+
+
+class WorkflowConfig(Base):
+    """Company-scoped enable/disable state for a registered workflow."""
+
+    __tablename__ = "workflow_configs"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'workflow_id', name='_company_workflow_config_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    workflow_id = Column(String(64), nullable=False, index=True)
+    enabled = Column(Boolean, default=True, nullable=False)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+
+class WorkflowExecution(Base):
+    """Tenant-scoped automation execution metadata (never raw payloads)."""
+
+    __tablename__ = "workflow_executions"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    execution_id = Column(String(64), unique=True, index=True, nullable=False)
+    correlation_id = Column(String(64), index=True, nullable=False)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    workflow_id = Column(String(64), nullable=False, index=True)
+    workflow_version = Column(String(32), nullable=False)
+    status = Column(String(32), nullable=False)
+    trigger_source = Column(String(32), nullable=False)
+    side_effect = Column(String(32), nullable=False)
+    requested_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    approved_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approval_id = Column(String(64), nullable=True, index=True)
+    requires_approval = Column(Boolean, default=False, nullable=False)
+    actions_performed = Column(Boolean, default=False, nullable=False)
+    attempt_count = Column(Integer, default=0, nullable=False)
+    retry_count = Column(Integer, default=0, nullable=False)
+    max_retries = Column(Integer, default=0, nullable=False)
+    parent_execution_id = Column(String(64), nullable=True, index=True)
+    chain_depth = Column(Integer, default=0, nullable=False)
+    chain_json = Column(Text, nullable=True)  # safe workflow-id list for recursion checks
+    input_encrypted = Column(Text, nullable=True)  # cleared after completion/rejection
+    result_summary = Column(Text, nullable=True)  # safe JSON summary only
+    error_code = Column(String(64), nullable=True)
+    error_message = Column(String(255), nullable=True)
+    duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    accepted_at = Column(DateTime, nullable=True)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+
+
+class WorkflowApproval(Base):
+    """Approval gate for sensitive or irreversible automation actions."""
+
+    __tablename__ = "workflow_approvals"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    approval_id = Column(String(64), unique=True, index=True, nullable=False)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    workflow_id = Column(String(64), nullable=False, index=True)
+    execution_id = Column(String(64), nullable=False, index=True)
+    status = Column(String(32), default="pending", nullable=False)
+    requested_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    decided_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    decision_reason = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    expires_at = Column(DateTime, nullable=True)
+    decided_at = Column(DateTime, nullable=True)
+
+
+class AutomationAuditEvent(Base):
+    """Safe audit trail for integration and automation state transitions."""
+
+    __tablename__ = "automation_audit_events"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    resource_type = Column(String(32), nullable=False)  # integration, workflow, approval, webhook
+    resource_id = Column(String(128), nullable=False, index=True)
+    action = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=True)
+    metadata_json = Column(Text, nullable=True)  # allow-listed safe metadata only
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))

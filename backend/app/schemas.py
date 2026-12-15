@@ -127,6 +127,22 @@ class AgentConfigUpdateRequest(BaseModel):
     settings: AgentSettingsSchema = Field(default_factory=AgentSettingsSchema)
 
 
+class AgentAutomationRequest(BaseModel):
+    """Explicit structured automation request attached to an agent execution.
+
+    This is never inferred from retrieved knowledge or free-form document
+    content. The orchestrator/tool registry still enforces role, workflow and
+    approval permissions server-side.
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    workflow_id: str = Field(
+        ..., min_length=1, max_length=64, pattern=r"^[a-z0-9_]+$"
+    )
+    input: Dict[str, Any] = Field(default_factory=dict)
+
+
 class AgentExecuteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -143,6 +159,10 @@ class AgentExecuteRequest(BaseModel):
     # Optional echo of the caller's active company. Never trusted: a mismatch
     # with the authenticated session is rejected by the route.
     company_id: Optional[int] = Field(None, gt=0)
+    # Explicit structured automation request. Only agents explicitly authorized
+    # with the automation tool may execute it; retrieved knowledge can never
+    # set or authorize this field.
+    automation: Optional[AgentAutomationRequest] = None
 
     @field_validator("message")
     @classmethod
@@ -200,6 +220,15 @@ class AgentListResponse(BaseModel):
     agents: List[AgentOut]
 
 
+class AgentAutomationActionOut(BaseModel):
+    workflow_id: str
+    execution_id: Optional[str] = None
+    status: str
+    requires_approval: bool = False
+    approval_id: Optional[str] = None
+    error_code: Optional[str] = None
+
+
 class KnowledgeSourceOut(BaseModel):
     knowledge_base_id: int
     knowledge_base_name: str
@@ -229,6 +258,7 @@ class AgentExecuteResponse(BaseModel):
     duration_ms: int = 0
     sources: List[KnowledgeSourceOut] = Field(default_factory=list)
     grounding_status: str = "tool_only"
+    automation_actions: List[AgentAutomationActionOut] = Field(default_factory=list)
 
 
 class AgentExecutionOut(BaseModel):
@@ -381,3 +411,221 @@ class KnowledgeSearchResponse(BaseModel):
     embedding_provider: Optional[str] = None
     embedding_model: Optional[str] = None
     embedding_dimension: Optional[int] = None
+
+
+# ---------------------------------------------------------------------------
+# Automation, Integrations & Workflow Platform schemas (Phase 8)
+# ---------------------------------------------------------------------------
+
+
+class IntegrationConfigFieldOut(BaseModel):
+    name: str
+    label: str
+    input_type: str = "text"
+    required: bool = False
+    placeholder: Optional[str] = None
+    help_text: Optional[str] = None
+
+
+class IntegrationOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    version: str
+    capabilities: List[str]
+    status: str
+    enabled: bool
+    configured: bool
+    credential_required: bool
+    credential_configured: bool
+    credential_version: Optional[int] = None
+    config: Dict[str, Any] = Field(default_factory=dict)
+    config_fields: List[IntegrationConfigFieldOut] = Field(default_factory=list)
+    last_test_status: Optional[str] = None
+    last_test_error_code: Optional[str] = None
+    last_test_duration_ms: Optional[int] = None
+    last_tested_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class IntegrationListResponse(BaseModel):
+    integrations: List[IntegrationOut]
+
+
+class IntegrationConfigUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    config: Dict[str, Any] = Field(default_factory=dict)
+
+
+class IntegrationCredentialUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    secret: str = Field(..., min_length=1, max_length=2048)
+
+
+class IntegrationTestResponse(BaseModel):
+    connected: bool
+    status: str
+    error_code: Optional[str] = None
+    duration_ms: int = 0
+    message: str
+
+
+class WorkflowInputFieldOut(BaseModel):
+    name: str
+    label: str
+    input_type: str = "text"
+    required: bool = False
+    placeholder: Optional[str] = None
+    help_text: Optional[str] = None
+
+
+class WorkflowOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    version: str
+    category: str
+    capabilities: List[str]
+    side_effect: str
+    requires_approval: bool
+    default_enabled: bool
+    enabled: bool
+    available: bool
+    max_retries: int
+    timeout_seconds: float
+    input_contract: Dict[str, Any]
+    input_fields: List[WorkflowInputFieldOut] = Field(default_factory=list)
+    updated_at: Optional[datetime] = None
+
+
+class WorkflowListResponse(BaseModel):
+    workflows: List[WorkflowOut]
+
+
+class WorkflowConfigUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+class WorkflowValidateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input: Dict[str, Any] = Field(default_factory=dict)
+
+
+class WorkflowValidateResponse(BaseModel):
+    valid: bool
+    errors: List[str] = Field(default_factory=list)
+    enabled: bool = True
+    requires_approval: bool = False
+
+
+class WorkflowExecuteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input: Dict[str, Any] = Field(default_factory=dict)
+    # Optional echo of the active company; mismatch rejected with 403.
+    company_id: Optional[int] = Field(None, gt=0)
+
+
+class AutomationAuditEventOut(BaseModel):
+    user_id: Optional[int] = None
+    action: str
+    status: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    created_at: Optional[datetime] = None
+
+
+class WorkflowExecutionOut(BaseModel):
+    execution_id: str
+    correlation_id: str
+    workflow_id: str
+    workflow_version: str
+    status: str
+    trigger_source: str
+    side_effect: str
+    requires_approval: bool = False
+    approval_id: Optional[str] = None
+    approved_by_user_id: Optional[int] = None
+    actions_performed: bool = False
+    attempt_count: int = 0
+    retry_count: int = 0
+    max_retries: int = 0
+    parent_execution_id: Optional[str] = None
+    chain_depth: int = 0
+    result_summary: Dict[str, Any] = Field(default_factory=dict)
+    error_code: Optional[str] = None
+    error_message: Optional[str] = None
+    duration_ms: Optional[int] = None
+    created_at: Optional[datetime] = None
+    accepted_at: Optional[datetime] = None
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+
+
+class WorkflowExecutionDetailOut(WorkflowExecutionOut):
+    audit: List[AutomationAuditEventOut] = Field(default_factory=list)
+
+
+class WorkflowApprovalOut(BaseModel):
+    approval_id: str
+    workflow_id: str
+    execution_id: str
+    status: str
+    requested_by_user_id: int
+    decided_by_user_id: Optional[int] = None
+    decision_reason: Optional[str] = None
+    created_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+    decided_at: Optional[datetime] = None
+
+
+class WorkflowApprovalListResponse(BaseModel):
+    approvals: List[WorkflowApprovalOut]
+
+
+class ApprovalDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: Optional[str] = Field(None, max_length=255)
+
+
+class WebhookEndpointCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(..., min_length=1, max_length=120)
+    signing_secret: str = Field(..., min_length=16, max_length=256)
+
+
+class WebhookEndpointUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
+    signing_secret: Optional[str] = Field(None, min_length=16, max_length=256)
+    is_active: Optional[bool] = None
+
+
+class WebhookEndpointOut(BaseModel):
+    endpoint_id: str
+    name: str
+    is_active: bool
+    secret_version: int = 1
+    secret_configured: bool = False
+    inbound_path: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+
+
+class WebhookEndpointListResponse(BaseModel):
+    endpoints: List[WebhookEndpointOut]
+
+
+class WebhookAckResponse(BaseModel):
+    accepted: bool
+    event_id: str
+    duplicate: bool = False

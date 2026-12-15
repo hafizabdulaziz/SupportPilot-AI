@@ -53,6 +53,8 @@ os.environ["AUTH_RATE_LIMIT_PER_MINUTE"] = "5"
 os.environ["LOGIN_ACCOUNT_RATE_LIMIT_PER_MINUTE"] = "20"
 os.environ["AUTHENTICATED_RATE_LIMIT_PER_MINUTE"] = "15"
 os.environ["TRUST_PROXY_HEADERS"] = "false"
+# Disposable test-only Fernet key for integration credential encryption tests.
+os.environ["INTEGRATION_ENCRYPTION_KEY"] = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
 
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001

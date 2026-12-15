@@ -68,6 +68,22 @@ class Settings(BaseSettings):
     knowledge_retrieval_max_top_k: int = 10
     knowledge_retrieval_min_score: float = 0.25
     knowledge_max_candidates: int = 5000
+    # Automation, Integrations & Workflow Platform (Phase 8)
+    # Fernet key used to encrypt company integration credentials and pending
+    # approval payloads at rest. Empty means credential storage/decryption
+    # fails closed with a configuration error; there is no plaintext fallback.
+    integration_encryption_key: str = ""
+    # Comma-separated host[:port] allow-list for the outbound webhook provider.
+    # Empty means the provider cannot be configured or called.
+    integration_webhook_allowed_hosts: str = ""
+    integration_webhook_timeout_seconds: float = 8.0
+    automation_default_timeout_seconds: float = 10.0
+    automation_max_retries: int = 2
+    automation_max_chain_depth: int = 3
+    automation_approval_ttl_hours: int = 24
+    # Inbound webhook security bounds.
+    webhook_max_body_bytes: int = 64 * 1024
+    webhook_timestamp_tolerance_seconds: int = 300
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -80,6 +96,13 @@ class Settings(BaseSettings):
 
     def allowed_origins(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def allowed_webhook_hosts(self) -> list[str]:
+        return [
+            host.strip().lower()
+            for host in self.integration_webhook_allowed_hosts.split(",")
+            if host.strip()
+        ]
 
     def security_configuration_problems(self) -> list[str]:
         """Returns a list of unsafe configuration problems (no secret values)."""
@@ -110,6 +133,8 @@ class Settings(BaseSettings):
             and not self.n8n_webhook_secret
         ):
             problems.append("N8N_WEBHOOK_SECRET is not set")
+        if self.is_production() and not self.integration_encryption_key:
+            problems.append("INTEGRATION_ENCRYPTION_KEY is not set")
         return problems
 
 
