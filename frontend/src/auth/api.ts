@@ -8,11 +8,40 @@ import type {
 
 export const DEFAULT_API_BASE_URL = 'http://localhost:8000';
 
+/**
+ * Resolves the API base URL without ever relying on an implicit localhost in
+ * production builds:
+ *  - an explicitly configured value always wins (absolute http(s) URL or a
+ *    same-origin path such as "" or "/gateway");
+ *  - production builds default to same-origin (""), so the SPA works behind
+ *    the same reverse proxy as the API;
+ *  - development keeps the convenient localhost default.
+ */
+export function resolveApiBaseUrl(
+  configured: string | undefined,
+  isProduction: boolean,
+): string {
+  const value = (configured ?? '').trim();
+  if (value) {
+    if (/^https?:\/\//i.test(value) || value.startsWith('/')) {
+      return value.replace(/\/+$/, '');
+    }
+    // Invalid configuration must not fall back to localhost silently.
+    throw new Error(
+      'VITE_API_BASE_URL must be an absolute http(s) URL or a same-origin path.',
+    );
+  }
+  return isProduction ? '' : DEFAULT_API_BASE_URL;
+}
+
 /** Base URL from Vite env; safe to call outside Vite (e.g. node tests). */
 export function getApiBaseUrl(): string {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  const configured = env?.VITE_API_BASE_URL || DEFAULT_API_BASE_URL;
-  return configured.replace(/\/$/, '');
+  const env = (import.meta as unknown as { env?: Record<string, string | boolean | undefined> })
+    .env;
+  return resolveApiBaseUrl(
+    typeof env?.VITE_API_BASE_URL === 'string' ? env.VITE_API_BASE_URL : undefined,
+    env?.PROD === true || env?.PROD === 'true',
+  );
 }
 
 export class ApiError extends Error {
