@@ -1,7 +1,9 @@
 import secrets
 import logging
+import time
 import uuid
 from fastapi import Depends, FastAPI, HTTPException, status, Security, Request
+from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -37,8 +39,16 @@ from app.services import (
     handle_general_support,
 )
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
+# Configure logging (structured JSON available for production via LOG_FORMAT).
+from app.observability import (  # noqa: E402 - logging must be configured early
+    REQUEST_ID_HEADER,
+    configure_logging,
+    new_request_id,
+    request_id_var,
+    sanitize_request_id,
+)
+
+configure_logging(settings.log_level, settings.log_format)
 logger = logging.getLogger(__name__)
 
 # Fail closed in production if authentication configuration is unsafe; warn in
@@ -49,6 +59,8 @@ if _startup_config_problems:
         "Unsafe authentication configuration (auth endpoints will fail closed): %s",
         "; ".join(_startup_config_problems),
     )
+for _production_warning in settings.production_warnings():
+    logger.warning("production.readiness: %s", _production_warning)
 
 # Ensure database tables are created on startup if not already created
 Base.metadata.create_all(bind=engine)
@@ -82,6 +94,37 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def request_correlation_middleware(request: Request, call_next):
+    """Assigns a validated request id, returns it in a header and logs timing.
+
+    Only the URL path is logged (never the query string), and the id is
+    sanitized so client input cannot inject log lines or huge values.
+    """
+    request_id = sanitize_request_id(request.headers.get(REQUEST_ID_HEADER)) or new_request_id()
+    token = request_id_var.set(request_id)
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception(
+            "request.failed method=%s path=%s", request.method, request.url.path
+        )
+        request_id_var.reset(token)
+        raise
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    response.headers[REQUEST_ID_HEADER] = request_id
+    logger.info(
+        "request.completed method=%s path=%s status=%s duration_ms=%s",
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration_ms,
+    )
+    request_id_var.reset(token)
+    return response
+
 # API Key Security Scheme using X-API-Key header
 API_KEY_HEADER_NAME = "X-API-Key"
 api_key_header = APIKeyHeader(name=API_KEY_HEADER_NAME, auto_error=False)
@@ -114,6 +157,26 @@ def health_check(db: Session = Depends(get_db)):
         "app_name": "AI Customer Support Backend",
         "database_status": db_status,
     }
+
+
+@app.get("/health/live", tags=["Health"])
+def liveness_check():
+    """Liveness only: the process is up. No dependencies are checked."""
+    return {"status": "alive"}
+
+
+@app.get("/health/ready", tags=["Health"])
+def readiness_check(db: Session = Depends(get_db)):
+    """Readiness: verifies database connectivity without leaking details."""
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        logger.warning("health.readiness.database_unavailable")
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "not_ready", "database_status": "unavailable"},
+        )
+    return {"status": "ready", "database_status": "connected"}
 
 @app.post("/api/support/message", response_model=ClientSupportResponse, tags=["Support"])
 @limiter.limit(f"{settings.rate_limit_per_minute}/minute")
