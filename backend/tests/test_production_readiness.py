@@ -30,6 +30,16 @@ from app.observability import (
     request_id_var,
     sanitize_request_id,
 )
+from app.schema_revision import (
+    REVISION_MISSING_HISTORY,
+    REVISION_OK,
+    REVISION_OUTDATED,
+    REVISION_UNEXPECTED,
+    expected_head,
+    known_revisions,
+    revision_status,
+    schema_auto_creation_allowed,
+)
 from scripts.backup_sqlite import (
     create_sqlite_backup,
     prune_backups,
@@ -410,6 +420,11 @@ def test_fresh_database_upgrade_matches_metadata(tmp_path):
         tables = set(inspect(fresh_engine).get_table_names())
         assert set(Base.metadata.tables) <= tables
         assert "alembic_version" in tables
+        Session = sessionmaker(bind=fresh_engine)
+        with Session() as session:
+            assert revision_status(session) == REVISION_OK
+            # Repeated checks are stable and read-only.
+            assert revision_status(session) == REVISION_OK
     finally:
         fresh_engine.dispose()
 
@@ -435,4 +450,146 @@ def test_existing_database_is_stamped_without_data_loss(tmp_path):
         assert preserved is not None
         assert preserved.slug == "existing-co"
         assert session.execute(text("SELECT COUNT(*) FROM companies")).scalar() == 1
+        assert revision_status(session) == REVISION_OK
     existing_engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Schema revision verification (AUD-01)
+# ---------------------------------------------------------------------------
+
+
+def _set_revision(session, revision: str | None) -> None:
+    session.execute(
+        text("CREATE TABLE IF NOT EXISTS alembic_version (version_num VARCHAR(32) NOT NULL)")
+    )
+    session.execute(text("DELETE FROM alembic_version"))
+    if revision is not None:
+        session.execute(
+            text("INSERT INTO alembic_version (version_num) VALUES (:rev)"),
+            {"rev": revision},
+        )
+    session.commit()
+
+
+def test_production_schema_auto_creation_is_disabled():
+    assert schema_auto_creation_allowed("development") is True
+    assert schema_auto_creation_allowed("test") is True
+    assert schema_auto_creation_allowed("production") is False
+    assert schema_auto_creation_allowed("PRODUCTION ") is False
+
+
+def test_revision_status_detects_missing_outdated_and_unexpected(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'revision.db').as_posix()}"
+    revision_engine = create_engine(url)
+    Session = sessionmaker(bind=revision_engine)
+    head = expected_head()
+    assert head
+    assert head in known_revisions()
+    try:
+        with Session() as session:
+            # No alembic_version table at all.
+            assert revision_status(session) == REVISION_MISSING_HISTORY
+            # The failed lookup must not poison the session for later checks.
+            _set_revision(session, head)
+            assert revision_status(session) == REVISION_OK
+            _set_revision(session, "deadbeefdead")
+            assert revision_status(session) == REVISION_UNEXPECTED
+            # An older (ancestor) revision is "outdated", not "unexpected".
+            monkeypatch.setattr(
+                "app.schema_revision.known_revisions",
+                lambda: frozenset({head, "older-revision"}),
+            )
+            _set_revision(session, "older-revision")
+            assert revision_status(session) == REVISION_OUTDATED
+            # Multiple recorded heads are unexpected.
+            session.execute(
+                text("INSERT INTO alembic_version (version_num) VALUES ('second')")
+            )
+            session.commit()
+            assert revision_status(session) == REVISION_UNEXPECTED
+    finally:
+        revision_engine.dispose()
+
+
+def test_readiness_enforces_schema_revision_in_production(tmp_path, monkeypatch):
+    url = f"sqlite:///{(tmp_path / 'ready.db').as_posix()}"
+    ready_engine = create_engine(url)
+    Session = sessionmaker(bind=ready_engine)
+
+    def override_db():
+        session = Session()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = override_db
+    monkeypatch.setattr(settings, "app_env", "production")
+    try:
+        # Database reachable but no migration history -> not ready.
+        response = client.get("/health/ready")
+        assert response.status_code == 503
+        assert response.json() == {"status": "not_ready", "schema_status": "not_current"}
+        assert expected_head() not in response.text
+
+        with Session() as session:
+            _set_revision(session, expected_head())
+        ready = client.get("/health/ready")
+        assert ready.status_code == 200
+        assert ready.json()["status"] == "ready"
+
+        with Session() as session:
+            _set_revision(session, "unknown-revision")
+        outdated = client.get("/health/ready")
+        assert outdated.status_code == 503
+        assert "unknown-revision" not in outdated.text
+
+        # Liveness stays independent of database/schema state.
+        assert client.get("/health/live").status_code == 200
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        ready_engine.dispose()
+
+
+def test_deploy_env_examples_are_type_valid_and_secure():
+    repo_root = Path(__file__).resolve().parents[2]
+
+    def parse_env(path: Path) -> dict[str, str]:
+        values: dict[str, str] = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            cleaned = line.strip()
+            if not cleaned or cleaned.startswith("#") or "=" not in cleaned:
+                continue
+            key, value = cleaned.split("=", 1)
+            values[key.strip()] = value.strip()
+        return values
+
+    production_values = parse_env(repo_root / "deploy" / ".env.example")
+    assert production_values["APP_ENV"] == "production"
+    assert production_values["COOKIE_SECURE"].lower() == "true"
+    for placeholder in (
+        "POSTGRES_PASSWORD",
+        "JWT_SECRET",
+        "INTEGRATION_ENCRYPTION_KEY",
+        "API_KEY",
+        "N8N_WEBHOOK_SECRET",
+    ):
+        assert production_values[placeholder].startswith("replace_with"), placeholder
+
+    # Env-file keys are upper-case; Settings field names are lower-case.
+    production_settings = Settings(
+        _env_file=None, **{key.lower(): value for key, value in production_values.items()}
+    )
+    assert production_settings.is_production()
+    assert production_settings.security_configuration_problems() == []
+    assert production_settings.allowed_origins()
+    assert "*" not in production_settings.allowed_origins()
+
+    development_values = parse_env(repo_root / "deploy" / ".env.development.example")
+    development_settings = Settings(
+        _env_file=None, **{key.lower(): value for key, value in development_values.items()}
+    )
+    assert development_settings.app_env == "development"
+    assert development_settings.cookie_secure is False
+    assert development_settings.is_production() is False
