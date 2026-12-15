@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "cross-env ROLLUP_WASM=1 tsc && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/auth.test.ts tests/support.test.ts tests/agents.test.ts tests/knowledge.test.ts tests/automation.test.ts"
+    "test": "node --experimental-strip-types --test tests/auth.test.ts tests/support.test.ts tests/agents.test.ts tests/knowledge.test.ts tests/automation.test.ts tests/company-dashboard.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.16.0",
