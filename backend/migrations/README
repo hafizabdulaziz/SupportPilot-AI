@@ -1,0 +1,16 @@
+Alembic migrations for SupportPilot-AI.
+
+The application keeps `Base.metadata.create_all` for development/test startup.
+Production schema changes use Alembic:
+
+    cd backend
+    alembic upgrade head          # apply migrations
+    alembic current               # show current revision
+    alembic history               # list revisions
+
+Existing databases created before Alembic was introduced must be stamped once:
+
+    alembic stamp head
+
+See backend/docs/DATABASE_MIGRATIONS.md for the full procedure, backup
+requirements and rollback guidance.
