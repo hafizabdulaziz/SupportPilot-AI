@@ -1,6 +1,7 @@
 import { ApiError, NetworkError, readJson } from './api.ts';
 import type { AuthApi } from './api.ts';
 import type { AuthState, MeResponse } from './types.ts';
+import { clearSupportpilotConversationStorage } from '../services/conversationStorage.ts';
 
 export class AuthError extends Error {
   constructor(message: string) {
@@ -77,6 +78,10 @@ export class AuthSession {
   }
 
   clearLocal(): void {
+    // Privacy: once authentication ends (logout, expiry or failed refresh) the
+    // locally persisted customer conversations must not outlive the session on
+    // a shared device. Unrelated localStorage keys are untouched.
+    clearSupportpilotConversationStorage();
     this.setState({
       status: 'unauthenticated',
       accessToken: null,

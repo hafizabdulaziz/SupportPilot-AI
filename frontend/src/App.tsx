@@ -121,6 +121,7 @@ function Workspace() {
 
   // Reload history when a company switch succeeds.
   useEffect(() => {
+    if (companyId <= 0) return;
     if (companyId === storageCompanyId) return;
     setStorageCompanyId(companyId);
     const loaded = loadConversations(companyId);
@@ -128,9 +129,10 @@ function Workspace() {
     setActiveConversationId(loaded.length > 0 ? loaded[0].id : null);
   }, [companyId, storageCompanyId]);
 
-  // Persist only into the company scope that is currently loaded.
+  // Persist only into the company scope that is currently loaded. Never write
+  // while logged out (no company) - logout cleanup must not be undone.
   useEffect(() => {
-    if (storageCompanyId !== companyId) return;
+    if (companyId <= 0 || storageCompanyId !== companyId) return;
     saveConversations(storageCompanyId, conversations);
   }, [conversations, storageCompanyId, companyId]);
 
