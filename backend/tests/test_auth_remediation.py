@@ -17,7 +17,6 @@ from jose import jwt as jose_jwt
 
 from app import auth_routes, jwt_utils, refresh_tokens as rt
 from app import security as security_module
-from app.auth_migrations import apply_auth_session_schema
 from app.config import settings, validate_startup_configuration
 from app.database import engine, SessionLocal, Base
 from app.main import app
@@ -1064,41 +1063,15 @@ def test_python_jose_version_is_patched():
     assert parts >= (3, 4, 0)
 
 
-def test_auth_session_schema_migration_is_idempotent(tmp_path):
-    from sqlalchemy import create_engine
+def test_auth_session_schema_columns_are_part_of_alembic_schema():
+    """The former ad-hoc SQLite helper is superseded by the Alembic baseline."""
+    from app.database import Base
 
-    db_file = tmp_path / "legacy_auth.db"
-    migration_engine = create_engine(f"sqlite:///{db_file.as_posix()}")
-    with migration_engine.begin() as conn:
-        conn.exec_driver_sql(
-            "CREATE TABLE refresh_token_families ("
-            "id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, "
-            "revoked_at DATETIME, created_at DATETIME)"
-        )
-        conn.exec_driver_sql(
-            "CREATE TABLE access_token_records ("
-            "token_id VARCHAR PRIMARY KEY, user_id INTEGER NOT NULL, "
-            "revoked BOOLEAN, expires_at DATETIME)"
-        )
-        conn.exec_driver_sql(
-            "INSERT INTO refresh_token_families (id, user_id) VALUES (1, 1)"
-        )
-
-    applied = apply_auth_session_schema(migration_engine)
-    assert "refresh_token_families.sid" in applied
-    assert "refresh_token_families.company_id" in applied
-    assert "access_token_records.session_id" in applied
-
-    with migration_engine.connect() as conn:
-        family_columns = {
-            row[1]
-            for row in conn.exec_driver_sql("PRAGMA table_info(refresh_token_families)")
-        }
-        access_columns = {
-            row[1]
-            for row in conn.exec_driver_sql("PRAGMA table_info(access_token_records)")
-        }
+    family_columns = set(Base.metadata.tables["refresh_token_families"].columns.keys())
+    access_columns = set(Base.metadata.tables["access_token_records"].columns.keys())
     assert {"sid", "company_id"} <= family_columns
     assert "session_id" in access_columns
+    # No second schema-evolution path remains in the application package.
+    import importlib.util
 
-    assert apply_auth_session_schema(migration_engine) == []
+    assert importlib.util.find_spec("app.auth_migrations") is None

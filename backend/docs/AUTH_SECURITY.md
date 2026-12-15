@@ -136,19 +136,19 @@ session remains usable.
 
 ## Existing database upgrade (operator action, not automatic)
 
-Fresh databases get the new columns from `Base.metadata.create_all`. Existing
-SQLite databases need:
-
-* `refresh_token_families.sid`
-* `refresh_token_families.company_id`
-* `access_token_records.session_id`
-
-An idempotent helper exists in `app/auth_migrations.py`. It is deliberately not
-run at startup and must only be executed after a backup and explicit approval:
+The session-binding columns (`refresh_token_families.sid`,
+`refresh_token_families.company_id`, `access_token_records.session_id`) are part
+of the Alembic baseline schema. Existing databases are adopted with the
+documented procedure (backup first):
 
 ```
-python -m app.auth_migrations sqlite:///./support.db
+alembic stamp head    # once, for databases created before Alembic
+alembic upgrade head  # fresh databases
 ```
+
+See `DATABASE_MIGRATIONS.md`. The former ad-hoc SQLite helper
+(`app/auth_migrations.py`) was removed so Alembic is the single schema
+evolution mechanism.
 
 Sessions created before the upgrade have no `sid`/`company_id`; they fail closed
 and require re-login after the columns exist.
