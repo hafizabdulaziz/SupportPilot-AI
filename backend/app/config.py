@@ -1,5 +1,6 @@
 import ipaddress
 from typing import List, Union
+from urllib.parse import urlparse
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -7,6 +8,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _VALID_APP_ENVS = {"development", "test", "production"}
 _VALID_LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 _VALID_LOG_FORMATS = {"text", "json"}
+_REDIS_STORAGE_SCHEMES = {
+    "redis",
+    "rediss",
+    "redis+unix",
+    "valkey",
+    "valkeys",
+    "valkey+unix",
+}
 
 
 class Settings(BaseSettings):
@@ -46,6 +55,13 @@ class Settings(BaseSettings):
     # Optional shared storage for multi-worker deployments (e.g. redis://...).
     # Empty means the in-memory per-process store (development/single worker).
     rate_limit_storage_uri: str = ""
+    # When true, production refuses to start unless a shared Redis/Valkey store
+    # is configured, and runtime in-memory fallback is disabled.
+    rate_limit_require_shared_storage: bool = False
+    # In-memory fallback for development/test when a shared store is
+    # unreachable. Never used when shared storage is required, nor in
+    # production when a shared store URI is configured.
+    rate_limit_in_memory_fallback: bool = True
     # Only enable when the API runs behind a trusted reverse proxy that
     # overwrites X-Forwarded-For. Never trust arbitrary client headers.
     trust_proxy_headers: bool = False
@@ -158,9 +174,35 @@ class Settings(BaseSettings):
             if host.strip()
         ]
 
+    def rate_limit_storage_problems(self) -> list[str]:
+        """Validates rate-limit storage configuration without leaking the URI."""
+        problems: list[str] = []
+        uri = (self.rate_limit_storage_uri or "").strip()
+        scheme = ""
+        if uri:
+            parsed = urlparse(uri)
+            scheme = (parsed.scheme or "").lower()
+            if scheme not in _REDIS_STORAGE_SCHEMES and scheme != "memory":
+                problems.append(
+                    "RATE_LIMIT_STORAGE_URI must use redis://, rediss:// or a supported shared backend"
+                )
+            elif scheme in {"redis", "rediss", "valkey", "valkeys"} and not parsed.hostname:
+                problems.append("RATE_LIMIT_STORAGE_URI is missing a host")
+        if self.rate_limit_require_shared_storage:
+            if not uri:
+                problems.append(
+                    "RATE_LIMIT_STORAGE_URI is required when RATE_LIMIT_REQUIRE_SHARED_STORAGE is enabled"
+                )
+            elif scheme not in _REDIS_STORAGE_SCHEMES:
+                problems.append(
+                    "RATE_LIMIT_REQUIRE_SHARED_STORAGE requires a Redis/Valkey storage URI"
+                )
+        return problems
+
     def security_configuration_problems(self) -> list[str]:
         """Returns a list of unsafe configuration problems (no secret values)."""
         problems: list[str] = []
+        problems.extend(self.rate_limit_storage_problems())
         if not self.jwt_secret:
             problems.append("JWT_SECRET is not set")
         elif len(self.jwt_secret) < self.jwt_secret_min_length:
@@ -212,6 +254,11 @@ class Settings(BaseSettings):
         if not self.rate_limit_storage_uri.strip():
             warnings.append(
                 "RATE_LIMIT_STORAGE_URI is not set: in-memory rate limits are "
+                "per-process and do not protect multi-worker deployments"
+            )
+        elif (urlparse(self.rate_limit_storage_uri.strip()).scheme or "").lower() == "memory":
+            warnings.append(
+                "RATE_LIMIT_STORAGE_URI uses in-memory storage: rate limits are "
                 "per-process and do not protect multi-worker deployments"
             )
         if self.database_url.strip().lower().startswith("sqlite"):

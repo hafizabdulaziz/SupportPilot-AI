@@ -8,6 +8,7 @@ from fastapi.security import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
+from limits.errors import StorageError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -107,6 +108,24 @@ app.include_router(webhook_inbound_router)
 app.include_router(company_router)
 app.include_router(dashboard_router)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.exception_handler(StorageError)
+async def rate_limit_storage_unavailable(request: Request, exc: StorageError):
+    """Fail closed when the shared rate-limit store is unavailable.
+
+    Only the exception class is logged; the storage URI (which may contain a
+    password) and driver error text are never returned or logged here.
+    """
+    logger.error(
+        "rate_limit.storage_unavailable path=%s error_type=%s",
+        request.url.path,
+        type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Rate limiting service temporarily unavailable."},
+    )
 
 # CORS Configuration
 origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
