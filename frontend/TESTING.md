@@ -1,5 +1,9 @@
 # Frontend Testing
 
+Node.js **22.22.2+** (or 24.15+/26+) is required: the installed
+Vitest 5 / jsdom 31 toolchain declares those engine ranges. CI pins Node
+`22.22.3` to match local verification.
+
 Two complementary suites live under `frontend/tests`:
 
 | Command | Runner | Scope |
@@ -18,16 +22,21 @@ No backend, browser or credentials are required: components receive an
 
 Covered components:
 
-- `ProtectedRoute` - loading, unauthenticated (login page, never workspace)
-  and authenticated rendering.
-- `AgentSettingsPanel` - agent details/tools/controls, loading, error, empty.
+- `ProtectedRoute` - loading, unauthenticated and expired-session login
+  rendering (never workspace), and authenticated rendering.
+- `AuthBar` - signed-in identity, active company switcher entries, company
+  switch action and sign-out removing the workspace view.
+- `WorkspaceNav` - management entries hidden for read-only roles and shown
+  for permitted roles with working actions.
+- `AgentSettingsPanel` - agent details/tools/controls, loading, error, empty,
+  and saving company-scoped configuration updates.
 - `KnowledgeBasePanel` - management visibility by role, document statuses,
-  empty and error states.
+  loading, empty and error states, and read-only document views.
 - `TeamView` - member list, role controls for owner, read-only analyst view,
-  invitation banner, empty state.
-- `DashboardView` - real summary/analytics rendering, loading, error + retry,
-  date-window reload, and unavailable metrics shown as "not tracked" rather
-  than fabricated zeros.
+  invitation banner, loading, error + retry and empty states.
+- `DashboardView` - real summary/analytics rendering, loading, summary error +
+  retry, analytics failure, empty activity, date-window reload, and
+  unavailable metrics shown as "not tracked" rather than fabricated zeros.
 
 Tests use accessible queries and are cleaned up after each test.
 Principle: prefer behavior over implementation details; no snapshots.
@@ -36,16 +45,21 @@ Principle: prefer behavior over implementation details; no snapshots.
 
 As of Release Remediation Phase 2 (`npm audit`, 2026-12):
 
-- Production dependencies: **0 vulnerabilities** (`npm audit --omit=dev`).
-- Development dependencies: **0 vulnerabilities**.
-- Toolchain changes: Vite `5.x -> 7.3.8` and `@vitejs/plugin-react 4 -> 5.2.0`
-  (the Vite/esbuild advisories were only fixed in newer majors), plus
+- Production dependencies: **0 vulnerabilities** (`npm audit --omit=dev`) both
+  before and after remediation.
+- Development dependencies: **0 vulnerabilities** after remediation (previously
+  2 dev-only advisories: 1 high direct `vite` and 1 moderate transitive
+  `esbuild`).
+- Toolchain changes: Vite upgraded to `7.3.8` and `@vitejs/plugin-react` to
+  `5.2.0` (the advisories affected older Vite and its bundled esbuild), plus
   `vitest@5.1.2`, `jsdom` and Testing Library for component tests.
 - Compatibility was verified by running both test suites and the production
   build after the upgrade. Re-run `npm audit` after future dependency changes.
 
 ## CI
 
-`.github/workflows/ci.yml` runs the service tests, component tests and the
-production build. Actual GitHub Actions execution is not verified from the
-local environment.
+`.github/workflows/ci.yml` runs the backend `pytest` suite plus the frontend
+service tests, component tests and production build (`npm ci`, lockfile-based)
+on Node `22.22.3`. Workflow YAML, least-privilege `contents: read` permissions,
+commands and lockfile usage were validated locally, but actual GitHub Actions
+execution remains unverified until an authorized remote run occurs.
