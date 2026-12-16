@@ -69,7 +69,11 @@ def _validated_storage_uri(storage_uri: str) -> Optional[str]:
     cleaned = (storage_uri or "").strip()
     if not cleaned:
         return None
-    parsed = urlparse(cleaned)
+    try:
+        parsed = urlparse(cleaned)
+        _ = parsed.port  # accessing .port validates malformed ports/IPv6 URLs
+    except ValueError:
+        raise ValueError("Invalid RATE_LIMIT_STORAGE_URI: malformed URI") from None
     scheme = (parsed.scheme or "").lower()
     if scheme == "memory":
         return None

@@ -103,3 +103,22 @@ def test_build_limiter_uses_configured_fallback_setting(monkeypatch):
 
     limiter = build_limiter(storage_uri="redis://127.0.0.1:6379/0")
     assert limiter._in_memory_fallback_enabled is False
+
+
+def test_malformed_storage_uri_is_rejected_without_leaking_credentials():
+    uri = "redis://user:super-secret-password@127.0.0.1:notaport/0"
+    invalid = _settings(rate_limit_storage_uri=uri)
+    problems = invalid.rate_limit_storage_problems()
+    assert any("malformed" in item for item in problems)
+    assert "super-secret-password" not in "; ".join(problems)
+
+    with pytest.raises(ValueError) as excinfo:
+        build_limiter(storage_uri=uri)
+    message = str(excinfo.value)
+    assert "super-secret-password" not in message
+    assert "notaport" not in message
+
+    broken_ipv6 = _settings(rate_limit_storage_uri="redis://[::1/0")
+    assert any(
+        "malformed" in item for item in broken_ipv6.rate_limit_storage_problems()
+    )

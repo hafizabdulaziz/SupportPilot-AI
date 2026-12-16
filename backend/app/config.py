@@ -184,14 +184,20 @@ class Settings(BaseSettings):
         uri = (self.rate_limit_storage_uri or "").strip()
         scheme = ""
         if uri:
-            parsed = urlparse(uri)
-            scheme = (parsed.scheme or "").lower()
-            if scheme not in _REDIS_STORAGE_SCHEMES and scheme != "memory":
-                problems.append(
-                    "RATE_LIMIT_STORAGE_URI must use redis://, rediss:// or a supported shared backend"
-                )
-            elif scheme in {"redis", "rediss", "valkey", "valkeys"} and not parsed.hostname:
-                problems.append("RATE_LIMIT_STORAGE_URI is missing a host")
+            try:
+                parsed = urlparse(uri)
+                _ = parsed.port
+            except ValueError:
+                parsed = None
+                problems.append("RATE_LIMIT_STORAGE_URI is malformed")
+            if parsed is not None:
+                scheme = (parsed.scheme or "").lower()
+                if scheme not in _REDIS_STORAGE_SCHEMES and scheme != "memory":
+                    problems.append(
+                        "RATE_LIMIT_STORAGE_URI must use redis://, rediss:// or a supported shared backend"
+                    )
+                elif scheme in {"redis", "rediss", "valkey", "valkeys"} and not parsed.hostname:
+                    problems.append("RATE_LIMIT_STORAGE_URI is missing a host")
         if self.rate_limit_require_shared_storage:
             if not uri:
                 problems.append(
@@ -260,11 +266,18 @@ class Settings(BaseSettings):
                 "RATE_LIMIT_STORAGE_URI is not set: in-memory rate limits are "
                 "per-process and do not protect multi-worker deployments"
             )
-        elif (urlparse(self.rate_limit_storage_uri.strip()).scheme or "").lower() == "memory":
-            warnings.append(
-                "RATE_LIMIT_STORAGE_URI uses in-memory storage: rate limits are "
-                "per-process and do not protect multi-worker deployments"
-            )
+        elif self.rate_limit_storage_uri.strip():
+            try:
+                storage_scheme = (
+                    urlparse(self.rate_limit_storage_uri.strip()).scheme or ""
+                ).lower()
+            except ValueError:
+                storage_scheme = ""
+            if storage_scheme == "memory":
+                warnings.append(
+                    "RATE_LIMIT_STORAGE_URI uses in-memory storage: rate limits are "
+                    "per-process and do not protect multi-worker deployments"
+                )
         if self.database_url.strip().lower().startswith("sqlite"):
             warnings.append(
                 "DATABASE_URL uses SQLite: use PostgreSQL for multi-worker "

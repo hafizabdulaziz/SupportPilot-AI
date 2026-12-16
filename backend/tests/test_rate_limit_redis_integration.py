@@ -14,8 +14,11 @@ from __future__ import annotations
 import logging
 import os
 import socket
+import subprocess
+import sys
 import time
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, Request
@@ -153,6 +156,72 @@ def test_unavailable_redis_fails_closed_without_leaking_configuration(caplog):
     assert "super-secret" not in response.text
     assert "super-secret" not in caplog.text
     assert dead_url not in caplog.text
+
+
+def _run_independent_worker(key: str) -> int:
+    """Run one limiter request in a fresh Python process (its own memory)."""
+    backend_root = Path(__file__).resolve().parents[1]
+    script = """
+import os
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from app.limiter import build_limiter
+
+def key_func(request):
+    return request.headers.get("x-test-rate-limit-key", "unknown")
+
+limiter = build_limiter(
+    storage_uri=os.environ["TEST_REDIS_URI"], key_func=key_func
+)
+app = FastAPI()
+app.state.limiter = limiter
+
+@app.get("/probe")
+@limiter.limit("2/minute")
+def probe(request: Request):
+    return {"ok": True}
+
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+client = TestClient(app)
+response = client.get(
+    "/probe", headers={"x-test-rate-limit-key": os.environ["TEST_RATE_LIMIT_KEY"]}
+)
+print(response.status_code)
+"""
+    env = os.environ.copy()
+    env["TEST_REDIS_URI"] = REDIS_URL
+    env["TEST_RATE_LIMIT_KEY"] = key
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = (
+        str(backend_root) + (os.pathsep + existing if existing else "")
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(backend_root),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr[-500:]
+    return int(completed.stdout.strip().splitlines()[-1])
+
+
+def test_shared_counter_is_enforced_across_separate_python_processes():
+    client = _redis_client()
+    unique = f"audit-process-{uuid.uuid4().hex}"
+    try:
+        statuses = [_run_independent_worker(unique) for _ in range(3)]
+        assert statuses == [200, 200, 429]
+
+        keys = _test_keys(client, unique)
+        assert keys
+        assert all(client.ttl(key) > 0 for key in keys)
+    finally:
+        _cleanup(client, unique)
+        client.close()
 
 
 def test_development_fallback_is_explicit_and_bounded():
