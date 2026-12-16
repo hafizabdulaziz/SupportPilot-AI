@@ -1,67 +1,111 @@
 # SupportPilot-AI — Frontend Application
 
-The frontend application for **SupportPilot-AI** is a modern, responsive single-page web application built with **React 18**, **TypeScript**, **Vite**, and **Tailwind CSS**.
+The SupportPilot frontend is a React 18 + TypeScript single-page application
+built with Vite and Tailwind CSS. It is the browser client for the FastAPI
+SupportPilot backend and never talks directly to n8n, Ollama, PostgreSQL or
+Redis.
 
----
+## Features
 
-## Key Features
+- **Authentication lifecycle:** login, silent refresh with an HttpOnly cookie,
+  protected routes, company switching and logout. Access tokens are kept in
+  memory only; no refresh token is stored in JavaScript storage.
+- **Support chat workspace:** authenticated support messages through the
+  backend gateway, per-company local conversation history, citations and
+  honest status/error states.
+- **Agent platform:** company-scoped agent list, execution and configuration
+  for authorized roles.
+- **Knowledge base:** tenant-scoped knowledge base/document management,
+  uploads and retrieval testing for authorized roles.
+- **Automation & integrations:** integration configuration/connectivity tests,
+  workflow validation/execution, approvals and execution history, and webhook
+  endpoint management without exposing encrypted secrets.
+- **Company administration & dashboard:** company profile, team/membership
+  management, pending invitations, operations summary, analytics and unified
+  activity view with role-based UI restrictions.
+- **Logout privacy:** signing out (or session expiry) removes every
+  SupportPilot conversation key for all companies from `localStorage` and
+  leaves unrelated application keys untouched.
 
-- **Interactive Chat Interface:** Real-time customer support chat supporting markdown rendering, timestamps, and category badges.
-- **Automatic Order ID Extraction:** Parses user input to detect order references (`ORD-XXXX`) and injects them into webhook payloads.
-- **Session Management:** Create, switch, and clear chat history conversations locally.
-- **Typing Indicator & Loading States:** Temporary UI loading states during asynchronous webhook communication.
-- **Webhook Integration:** Direct connectivity with n8n workflow automation endpoints.
+The browser only references the public build-time `VITE_API_BASE_URL` variable.
+Production builds default to same-origin `/api` (empty value) and never fall
+back implicitly to `localhost`.
 
----
-
-## Component Structure
+## Component structure
 
 ```
 frontend/src/
-├── components/
-│   ├── ChatArea.tsx         # Main chat message container & scrolling
-│   ├── ChatInput.tsx        # Message input form & order reference handling
-│   ├── MessageBubble.tsx    # Individual message formatting & category tags
-│   ├── Sidebar.tsx          # Conversation history & system status ("Webhook Connected")
-│   ├── TypingIndicator.tsx  # Animated loading indicator
-│   └── WelcomeScreen.tsx    # Initial welcome cards & category prompts
-├── services/
-│   └── n8nService.ts        # API communication layer with n8n webhook
-├── App.tsx                  # Application state & layout controller
-├── index.css                # Tailwind CSS imports & global styles
-├── main.tsx                 # React entry point
-└── types.ts                 # TypeScript interfaces and type definitions
+├── auth/                 # AuthContext, session controller, API client, guards
+├── components/           # Chat, agent, knowledge, automation, dashboard,
+│                         # team/company/admin views, navigation and auth bar
+├── pages/                # Login page
+├── services/             # Typed API/service clients, permissions, storage
+├── App.tsx               # Application state and workspace routing
+├── main.tsx              # React entry point
+├── index.css             # Tailwind imports and global styles
+└── types.ts              # Shared types
 ```
 
----
+## Prerequisites
 
-## Installation & Setup
+- Node.js **22.22.2+** (CI and the production Dockerfile pin `22.22.3`).
+- npm.
+- A running SupportPilot backend for local development.
 
-1. Navigate to frontend directory:
-   ```bash
-   cd frontend
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Configure environment variables (`.env`):
-   ```bash
-   cp .env.example .env
-   ```
-   Set `VITE_API_BASE_URL` to your FastAPI backend origin (for example
-   `http://localhost:8000`). The browser never receives n8n URLs or
-   credentials; the backend owns that integration.
-4. Run development server:
-   ```bash
-   npm run dev
-   ```
+## Local development
 
----
-
-## Production Build
-
-Build for production:
 ```bash
+cd frontend
+npm ci
+cp .env.example .env
+npm run dev
+```
+
+`frontend/.env.example` sets `VITE_API_BASE_URL=http://localhost:8000` for
+development. The Vite dev server listens on port 3000 by default; ensure that
+origin is listed in the backend `CORS_ORIGINS`. The backend must also be
+reachable with credentials enabled for refresh-cookie requests.
+
+Never put backend secrets (JWT secret, API key, n8n credentials, encryption
+keys) in `VITE_*` values: they are embedded in the public browser bundle.
+
+## Production build
+
+```bash
+npm ci
 npm run build
 ```
+
+The production bundle is written to `dist/`. Serve it with nginx or another
+static host:
+
+- Same-origin topology: leave `VITE_API_BASE_URL` empty so the browser calls
+  `/api` on the same origin and the proxy forwards `/api` to FastAPI.
+- Separate frontend/backend topology: set `VITE_API_BASE_URL` at build time to
+  the absolute HTTPS API origin and list the frontend origin in backend
+  `CORS_ORIGINS`.
+
+The repository's `frontend/Dockerfile` builds with `node:22.22.3-alpine` and
+serves the result from unprivileged nginx on port 8080, proxying `/api/` to the
+Compose `backend` service.
+
+## Tests
+
+See [TESTING.md](TESTING.md) for full details. Quick reference:
+
+```bash
+npm test                 # service-level node:test suite
+npm run test:components  # Vitest + jsdom + React Testing Library
+npm run test:all         # both suites
+npm run build            # TypeScript check + production Vite build
+npm audit                # dependency audit
+npm audit --omit=dev     # production dependency audit
+```
+
+## Related documentation
+
+- [Root README](../README.md) — project overview, architecture and setup.
+- [Deployment Guide](../docs/DEPLOYMENT.md) — production deployment and proxy
+  configuration.
+- [Release Checklist](../docs/RELEASE_CHECKLIST.md) — verification evidence,
+  troubleshooting and operator handover.

@@ -21,18 +21,31 @@ security responsibilities and rollback runbook, see
 COOKIE_SECURE=true, explicit HTTPS CORS origin, trusted proxy CIDR). For a plain
 HTTP localhost stack use `deploy/.env.development.example` instead.
 
+For a plain-HTTP local stack:
+
 ```bash
-cp deploy/.env.example deploy/.env     # fill placeholders; never commit it
+cp deploy/.env.development.example deploy/.env
 docker compose --env-file deploy/.env up --build
 # frontend: http://127.0.0.1:8080    backend: http://127.0.0.1:8000
 ```
 
-Compose interpolates `POSTGRES_PASSWORD` into `DATABASE_URL`; generate a
-URL-safe value (for example hex) or percent-encode reserved characters, and
-generate fresh secrets rather than using example placeholders. n8n and Ollama
-are external service boundaries, not services in this Compose file; make their
-configured URLs reachable from the backend container (see the operator steps
-in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)).
+For a real deployment, terminate TLS at a reverse proxy in front of the stack,
+copy the production example, fill in real secrets and the public HTTPS origin,
+then build/start (use the Redis profile when enabling shared rate limiting):
+
+```bash
+cp deploy/.env.example deploy/.env     # fill every placeholder; never commit it
+docker compose --env-file deploy/.env --profile shared-rate-limit up -d --build --wait
+```
+
+The production example sets `APP_ENV=production`, `COOKIE_SECURE=true` and an
+explicit HTTPS `CORS_ORIGINS`, so startup validation fails closed until those
+values are valid. Compose interpolates `POSTGRES_PASSWORD` into `DATABASE_URL`;
+generate a URL-safe value (for example hex) or percent-encode reserved
+characters, and generate fresh secrets rather than using example placeholders.
+n8n and Ollama are external service boundaries, not services in this Compose
+file; make their configured URLs reachable from the backend container (see the
+operator steps in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)).
 
 Startup sequence: `db` becomes healthy -> the one-shot `migrate` service runs
 `alembic upgrade head` -> the backend starts -> the frontend starts. A failed

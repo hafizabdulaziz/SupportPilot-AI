@@ -1,6 +1,6 @@
 # SupportPilot-AI Release Checklist & Operator Handover
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 This is the single consolidated checklist for releasing and operating
 SupportPilot-AI. It describes what is verified locally, what requires operator
@@ -341,23 +341,27 @@ error responses.
 - [ ] **[Operator]** Document on-call/rollback authority, maintenance window
   and communication plan before production rollout.
 
-## 14. Final local verification evidence (2026-12-16)
+## 14. Final local verification evidence (reverified 2026-12-17)
 
-- Backend default SQLite suite: **279 passed, 9 skipped** (646.59s).
+- Backend default SQLite suite: **279 passed, 9 skipped** (460.74s).
 - Backend disposable PostgreSQL 16 suite: **278 passed, 10 skipped**
-  (770.63s; extra skip is the SQLite-only PRAGMA test).
-- Redis audit/integration tests: **12 passed** against disposable
+  (573.15s; extra skip is the SQLite-only PRAGMA test).
+- Redis audit/integration tests: **12 passed** (21.31s) against disposable
   `redis:7-alpine`.
-- Live integration tests: **9 passed** (7.49s) using loopback signed webhook
+- Live integration tests: **9 passed** (7.42s) using loopback signed webhook
   receiver + disposable n8n + local Ollama `/api/tags`; no model downloads.
 - Frontend service tests: **54 passed**; component tests: **29 passed**;
   production build passed with Node `22.22.3`; `npm audit` and
   `npm audit --omit=dev` both reported **0 vulnerabilities**.
-- Compose config, build, isolated stack, first-run migration, health/proxy/
-  auth/refresh/logout knowledge workflow, npm/API dependency failure handling,
-  Redis outage/recovery and cleanup: passed as detailed above.
-- Backup/restore rehearsals: SQLite, PostgreSQL dump/restore and knowledge
-  archive all passed as detailed above.
+- 2026-12-16 isolated Compose rehearsal: config, image build, `up -d --wait`,
+  first-run migration, health/proxy/auth/refresh/logout knowledge workflow,
+  n8n/API dependency failure handling, Redis outage/recovery and cleanup
+  passed as detailed above. 2026-12-17 revalidation: production and
+  development Compose config validation both exited `0`.
+- 2026-12-17 backup/restore rehearsals: SQLite backup/restore (explicit
+  confirmation, pre-restore snapshot, restored data), PostgreSQL dump/restore
+  into a scratch database and knowledge archive round-trip all passed as
+  detailed above.
 - GitHub Actions workflow was reviewed locally (Node `22.22.3`, Python `3.12`,
   read-only permissions, no deployment job); YAML parsed successfully. Remote
   execution is **[Authorization]** and has not been performed.
