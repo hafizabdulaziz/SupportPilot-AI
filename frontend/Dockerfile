@@ -1,6 +1,6 @@
 # SupportPilot frontend - production image (static SPA served by nginx)
 # Build context: ./frontend
-FROM node:20-alpine AS build
+FROM node:22.22.3-alpine AS build
 
 WORKDIR /app
 
