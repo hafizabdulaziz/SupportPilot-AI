@@ -11,6 +11,10 @@ with `CORS_ORIGINS` containing the frontend origin.
 
 In both cases terminate TLS at a reverse proxy in front of the stack.
 
+For the consolidated release checklist, operator handover, troubleshooting,
+security responsibilities and rollback runbook, see
+[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+
 ## Docker Compose
 
 `deploy/.env.example` is a **production-oriented** example (APP_ENV=production,
@@ -22,6 +26,13 @@ cp deploy/.env.example deploy/.env     # fill placeholders; never commit it
 docker compose --env-file deploy/.env up --build
 # frontend: http://127.0.0.1:8080    backend: http://127.0.0.1:8000
 ```
+
+Compose interpolates `POSTGRES_PASSWORD` into `DATABASE_URL`; generate a
+URL-safe value (for example hex) or percent-encode reserved characters, and
+generate fresh secrets rather than using example placeholders. n8n and Ollama
+are external service boundaries, not services in this Compose file; make their
+configured URLs reachable from the backend container (see the operator steps
+in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)).
 
 Startup sequence: `db` becomes healthy -> the one-shot `migrate` service runs
 `alembic upgrade head` -> the backend starts -> the frontend starts. A failed
@@ -99,6 +110,56 @@ See `backend/docs/DATABASE_MIGRATIONS.md`.
 Moving existing SQLite data into PostgreSQL is an operator data migration
 (dump/transform/restore); it is not automated by the app.
 
+### First-run owner bootstrap
+
+The Compose stack creates the migrated schema only; it does not create a user
+or company, and `backend/seed.py` is development/demo data only. On a fresh
+database create the first company plus an active `owner` membership with an
+Argon2id-hashed password in one transaction. The script refuses if any user
+already exists, so it cannot be used to add an owner to an existing deployment
+(use the application's invitation/admin flow there).
+
+PowerShell (password is read without echoing and is not stored in shell
+history; remove the temp env vars afterwards):
+
+```powershell
+$env:COMPANY_NAME = "Example Support"
+$env:COMPANY_SLUG = "example-support"
+$env:OWNER_EMAIL = "owner@example.com"
+$env:OWNER_PASSWORD = Read-Host "Initial owner password"
+@'
+import os
+from app.database import SessionLocal
+from app.models import Company, User, CompanyMembership
+from app.security import hash_password
+
+db = SessionLocal()
+try:
+    if db.query(User).count():
+        raise SystemExit("Refusing bootstrap: users already exist.")
+    company = Company(name=os.environ["COMPANY_NAME"], slug=os.environ["COMPANY_SLUG"].strip().lower(), status="active")
+    user = User(email=os.environ["OWNER_EMAIL"].strip().lower(), hashed_password=hash_password(os.environ["OWNER_PASSWORD"]), is_active=True)
+    db.add_all([company, user]); db.flush()
+    db.add(CompanyMembership(user_id=user.id, company_id=company.id, role="owner", status="active"))
+    db.commit()
+    print(f"Created company_id={company.id} owner_user_id={user.id}")
+except Exception:
+    db.rollback(); raise
+finally:
+    db.close()
+'@ | docker compose --env-file deploy/.env run --rm -T --no-deps -e COMPANY_NAME -e COMPANY_SLUG -e OWNER_EMAIL -e OWNER_PASSWORD backend python -
+Remove-Item Env:COMPANY_NAME,Env:COMPANY_SLUG,Env:OWNER_EMAIL,Env:OWNER_PASSWORD
+```
+
+Bash uses the same Python block; `read -rsp "Initial owner password: " OWNER_PASSWORD; echo`,
+`export` the four variables instead of setting `$env:...`, then `unset OWNER_PASSWORD`
+after the command. The procedure was verified locally against a disposable
+database (owner created once; a second run refused; password stored as Argon2id).
+
+After bootstrap, sign in through the frontend and verify `/api/auth/me` shows
+the intended company and `owner` role. Store the initial password in a password
+manager and rotate it according to your onboarding policy.
+
 ## Manual deployment
 
 Backend:
@@ -130,6 +191,10 @@ VITE_API_BASE_URL=https://api.example.com npm run build
 `https://` URL for a separate backend, or omitted/empty when the SPA and API
 share an origin through a proxy. Never put backend secrets in `VITE_*` values:
 they are public in the bundle.
+
+The production frontend Dockerfile builds with `node:22.22.3-alpine`, matching
+CI and the Vite/Vitest/jsdom toolchain requirements. Node `22.22.2+` is required
+for a manual/local install of the current frontend dependencies.
 
 ## HTTPS and reverse proxy
 
@@ -187,14 +252,44 @@ See `backend/docs/BACKUP_AND_RECOVERY.md`. Back up PostgreSQL and
 4. Schema rollback: prefer restoring the pre-deploy backup; `alembic downgrade`
    only for the latest additive migration (see migration docs).
 
+## Local release rehearsal evidence (2026-12-16)
+
+A production-like isolated Compose project was built and exercised against
+fresh disposable `postgres:16-alpine`, `redis:7-alpine` and local volumes, then
+removed without touching user data or the existing local n8n container:
+
+- `docker compose --env-file deploy/.env --profile shared-rate-limit config
+  --quiet` passed; backend/frontend images built with Node `22.22.3-alpine`.
+- `up -d --wait` completed healthy; `migrate` exited `0` applying baseline
+  `db205ce4fdf1`; `/health/live` and `/health/ready` were `200` directly and
+  through nginx `/api`, and the SPA returned `200` with security headers.
+- Unauthenticated `/api/auth/me` returned `401`; disposable owner login
+  returned `200` with `__Host-refresh_token` (`HttpOnly`, `Secure`, `Path=/`,
+  `SameSite=Lax`), `/api/auth/me` returned the owner/company, and a
+  knowledge-base create/list workflow passed through the frontend proxy.
+- Refresh rotated the token; logout cleared the cookie and invalidated old and
+  new access tokens (`401`).
+- Unreachable n8n returned generic `502`; Redis shared keys were present, a
+  Redis outage returned generic `503` for auth, and login recovered after
+  Redis restart. Compose logs contained no tested secrets/Redis URI.
+- SQLite online backup/restore and PostgreSQL `pg_dump`/`pg_restore` into a
+  scratch database were rehearsed on disposable databases; a disposable
+  knowledge-file tar archive/restore matched SHA-256.
+
+See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for the complete checklist,
+troubleshooting table and remaining operator/authorization items.
+
 ## Known limitations
 
 - No automatic deployment, TLS provisioning or backup scheduling is included;
   those remain operator actions.
 - The compose stack is production-like for local use; a real deployment needs
   a TLS proxy, off-host backups and a pinned image registry strategy.
-- Local Phase 3 verification covers disposable PostgreSQL 16, Redis 7,
+- n8n and Ollama are external service boundaries (not Compose services in this
+  repository); attach them to the Compose network with the expected hostnames
+  or configure real reachable URLs.
+- Local final-phase verification covers disposable PostgreSQL 16, Redis 7,
   loopback signed webhooks, a disposable n8n container and local Ollama
   `/api/tags` connectivity. External production services, real webhook
-  destinations and remote GitHub Actions execution must be verified by the
-  operator after authorization.
+  destinations, live Ollama embedding generation and remote GitHub Actions
+  execution must be verified by the operator after authorization.

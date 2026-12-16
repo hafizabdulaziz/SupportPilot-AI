@@ -89,11 +89,14 @@ the existing boundary; the browser never receives n8n/Ollama URLs or secrets.
   vulnerabilities) were run on this machine; remote GitHub Actions execution
   is pending explicit authorization. **[Operator]**
 
-Release-readiness status: **release ready with conditions**. Code-level checks
-and local disposable-infrastructure verification passed; conditions are
-operator verification of external production n8n/Ollama/webhook destinations
-and managed PostgreSQL/Redis operations, plus explicit authorization before
-remote GitHub Actions execution.
+Release-readiness status: **RELEASE READY WITH CONDITIONS**. Code-level checks,
+local disposable-infrastructure verification and a production-like Compose
+rehearsal passed. Conditions are operator verification/configuration of
+external production PostgreSQL/Redis/TLS/n8n/Ollama/webhook destinations,
+first-run owner bootstrap, off-host backups/monitoring, and explicit
+authorization before remote GitHub Actions execution. The consolidated
+checklist and handover are in
+[`docs/RELEASE_CHECKLIST.md`](../../docs/RELEASE_CHECKLIST.md).
 
 ## Configuration
 
@@ -244,6 +247,23 @@ and component tests plus production build, `permissions: contents: read`, no
 deployment job). Remote GitHub Actions execution is pending explicit
 authorization and has not been marked as executed here.
 
+The production frontend Dockerfile is pinned to `node:22.22.3-alpine`,
+matching CI and the frontend toolchain requirement (`22.22.2+`). The final
+local release rehearsal built backend/migrate/frontend images, started a fresh
+production-like Compose project with disposable PostgreSQL 16 and Redis 7,
+applied Alembic baseline `db205ce4fdf1`, verified health/readiness, SPA
+delivery and `/api` proxy, unauthenticated rejection, first-owner login,
+tenant-scoped knowledge create/list, refresh rotation, logout revocation,
+n8n-unavailable `502`, Redis outage `503` and recovery, then removed only the
+temporary project resources. Backup/restore rehearsals covered SQLite,
+PostgreSQL `pg_dump`/`pg_restore` and knowledge-file archives. Final 2026-12-16
+reruns: SQLite **279 passed, 9 skipped**; disposable PostgreSQL 16 **278
+passed, 10 skipped**; Redis **12 passed**; live integrations **9 passed**;
+frontend **54 service + 29 component tests passed**, build passed and both npm
+audits reported **0 vulnerabilities**. See
+[`docs/RELEASE_CHECKLIST.md`](../../docs/RELEASE_CHECKLIST.md) for full
+evidence and operator steps.
+
 ## n8n / Ollama readiness
 
 Preserve the existing boundaries: n8n is called server-side with a header-auth
@@ -264,8 +284,11 @@ live Ollama embedding generation was not exercised here (no download was
 performed). External production n8n/Ollama/webhook endpoints remain operator
 verification. Operator verification checklist:
 
+- [ ] Fresh production database: run the first-run owner bootstrap in
+      `docs/DEPLOYMENT.md` (Compose migrations create schema only; no users).
 - [ ] n8n workflow `AI Customer Support Agent - v1` imported and webhook path
-      `support` reachable from the backend host.
+      `support` reachable from the backend host (n8n is external to the Compose
+      file; attach network alias `n8n` or set a reachable URL).
 - [ ] Header Auth credential matches `N8N_WEBHOOK_HEADER_NAME`/`N8N_WEBHOOK_SECRET`.
 - [ ] `POST /api/integrations/n8n_support/test` returns connected.
 - [ ] Ollama running with the configured embedding model (`ollama pull ...`).
@@ -275,14 +298,24 @@ verification. Operator verification checklist:
 
 ## Verification checklist
 
+Full checklist: [`docs/RELEASE_CHECKLIST.md`](../../docs/RELEASE_CHECKLIST.md).
+
 - [ ] `APP_ENV=production` starts only with validated configuration.
+- [ ] `deploy/.env` is generated from the example with real secrets and ignored
+      by Git; `POSTGRES_PASSWORD` is URL-safe or percent-encoded for Compose's
+      `DATABASE_URL` interpolation.
+- [ ] `docker compose --env-file deploy/.env --profile shared-rate-limit config
+      --quiet` succeeds.
+- [ ] `docker compose --env-file deploy/.env --profile shared-rate-limit up -d
+      --wait` succeeds; `migrate` exits `0`.
+- [ ] Fresh database owner/company bootstrap completed and login verified.
 - [ ] `curl -i https://host/health/live` -> 200; `/health/ready` -> 200.
 - [ ] `X-Request-ID` present in responses.
 - [ ] Logs are JSON and contain no secrets.
 - [ ] Login/refresh/logout work over HTTPS with `__Host-` cookie.
 - [ ] Rate limits return 429 under load; Redis configured for multi-worker.
 - [ ] `alembic current` shows the baseline and backups restore into a scratch DB.
-- [ ] CI is green on the repository.
+- [ ] CI is green on the repository (remote run requires explicit authorization).
 
 ## Known limitations
 

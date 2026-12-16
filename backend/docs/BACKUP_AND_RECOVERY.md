@@ -77,6 +77,24 @@ the backup cannot be decrypted.
 - [ ] Restore has been rehearsed into a disposable database/target.
 - [ ] Secrets are stored separately from backups (encrypted).
 
+## Local rehearsal evidence (2026-12-16)
+
+- SQLite: created a disposable database, ran `scripts.backup_sqlite`
+  (`PRAGMA integrity_check=ok`), mutated the source, confirmed restore refusal
+  without `--confirm-restore`, then ran `scripts.restore_sqlite
+  --confirm-restore`. A pre-restore snapshot was created, original data was
+  restored and integrity re-checked `ok`.
+- PostgreSQL: on a disposable `postgres:16-alpine`, `pg_dump --format=custom`,
+  `pg_restore --list`, restore into a new scratch database and row verification
+  all succeeded.
+- Knowledge files: a disposable directory archived with `tar -czf`, listed and
+  extracted with `tar -xzf`; restored file SHA-256 matched.
+
+These rehearsals do not replace operator off-host backups, retention tests,
+PostgreSQL WAL/PITR planning or restore rehearsals against real backup
+artifacts. See `docs/RELEASE_CHECKLIST.md` for the consolidated release
+checklist and operator handover.
+
 ## Limitations
 
 - Backups on the same disk as the database do not protect against disk loss:

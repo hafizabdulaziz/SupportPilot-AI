@@ -138,7 +138,8 @@ guards are unchanged.
   (ok/missing/outdated/unexpected), production readiness gating, disabling
   automatic schema creation in production, and opt-in full-suite execution
   against disposable PostgreSQL 16 using Alembic migrations.
-- Operator action: stamping a real deployment, PostgreSQL migration execution,
-  backups and approvals.
+- Operator action: first-run owner bootstrap (see `docs/DEPLOYMENT.md`; schema
+  migrations create no users), stamping a real existing deployment, PostgreSQL
+  migration execution, backups and approvals.
 - Future enhancement: provisioning PostgreSQL services in CI so the
   PostgreSQL-gated test path runs remotely as well as locally.
