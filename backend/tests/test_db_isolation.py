@@ -16,17 +16,28 @@ from db_utils import (
     assert_safe_test_path,
     create_test_database,
     drop_test_database,
+    is_postgres_test_mode,
     reset_test_database,
 )
 
 
 def test_engine_points_at_isolated_test_database():
+    if is_postgres_test_mode():
+        assert engine.url.get_backend_name() == "postgresql"
+        assert engine.url.host in {"127.0.0.1", "localhost", "::1"}
+        assert engine.url.database.startswith("supportpilot_test_")
+        assert engine.url.database != "support"
+        return
     path = assert_safe_test_engine(engine)
     assert path.name.startswith("supportpilot_test_")
     assert path.name != "support.db"
 
 
 def test_engine_is_not_an_application_database():
+    if is_postgres_test_mode():
+        assert engine.url.database.startswith("supportpilot_test_")
+        assert engine.url.database not in {"support", "postgres"}
+        return
     configured = Path(os.environ["SUPPORTPILOT_TEST_DB_DIR"]).resolve()
     engine_db = Path(engine.url.database).resolve()
 

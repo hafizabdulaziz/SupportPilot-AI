@@ -1,11 +1,16 @@
 import pytest
 from datetime import datetime, timezone
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from app.database import engine, SessionLocal, Base
 from app.models import User, CompanyMembership, Company
 from app.security import hash_password, verify_password, check_needs_rehash
 from app.migration import migrate_legacy_sqlite_database, backup_database
-from db_utils import assert_safe_test_engine, drop_test_database, reset_test_database
+from db_utils import (
+    assert_safe_test_engine,
+    drop_test_database,
+    is_postgres_test_mode,
+    reset_test_database,
+)
 
 @pytest.fixture(autouse=True)
 def setup_teardown():
@@ -126,15 +131,16 @@ def test_migration_and_existing_data_preservation():
         db.add(comp)
         db.commit()
         
-        # Test table creation for new models (guarded: refuses app DBs)
+        # Table creation is guarded: SQLite tests exercise create_all, while
+        # PostgreSQL test mode relies exclusively on the migrated schema.
         assert_safe_test_engine(engine)
-        Base.metadata.create_all(bind=engine)
-        
+        if not is_postgres_test_mode():
+            Base.metadata.create_all(bind=engine)
+
         # Check users and company_memberships tables exist
-        res = db.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name='users';")).fetchone()
-        assert res is not None
-        res_mem = db.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name='company_memberships';")).fetchone()
-        assert res_mem is not None
+        table_names = set(inspect(engine).get_table_names())
+        assert "users" in table_names
+        assert "company_memberships" in table_names
         
         # Verify legacy company still exists
         assert db.query(Company).filter(Company.slug == "legacy").first() is not None

@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     app_name: str = "AI Customer Support System Backend"
     app_env: str = "development"
     debug: bool = False
+    # Development/test convenience table creation. Production always uses
+    # Alembic and never creates tables implicitly; PostgreSQL tests disable
+    # this too so their schema comes exclusively from Alembic migrations.
+    schema_auto_create: bool = True
     # Observability
     log_level: str = "INFO"
     log_format: str = "text"  # text (readable dev) | json (structured production)

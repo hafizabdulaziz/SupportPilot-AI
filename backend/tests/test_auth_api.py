@@ -26,6 +26,7 @@ def clean_db(monkeypatch):
     monkeypatch.setattr(settings, "cookie_same_site", "Lax")
     reset_test_database(engine, Base)
     auth_routes.auth_limiter.reset()
+    auth_routes.reset_login_throttle()
     yield
     drop_test_database(engine, Base)
 

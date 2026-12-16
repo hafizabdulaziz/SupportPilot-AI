@@ -73,7 +73,7 @@ from app.schema_revision import (  # noqa: E402 - schema decision is startup-onl
     schema_auto_creation_allowed,
 )
 
-if schema_auto_creation_allowed(settings.app_env):
+if schema_auto_creation_allowed(settings.app_env) and settings.schema_auto_create:
     Base.metadata.create_all(bind=engine)
 else:
     from app.database import SessionLocal

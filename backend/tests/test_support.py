@@ -7,7 +7,7 @@ from app.database import engine, SessionLocal, Base
 from app.main import app
 from app.config import settings
 from app.models import Customer, Product, Order, OrderItem, SupportFAQ, Company
-from db_utils import drop_test_database, reset_test_database
+from db_utils import drop_test_database, is_postgres_test_mode, reset_test_database
 
 @pytest.fixture(autouse=True)
 def test_setup():
@@ -420,6 +420,9 @@ def test_migration_repeatability_and_preservation():
     finally:
         db.close()
 
+@pytest.mark.skipif(
+    is_postgres_test_mode(), reason="SQLite-specific PRAGMA foreign_keys check"
+)
 def test_sqlite_foreign_keys_enabled():
     db = SessionLocal()
     try:
