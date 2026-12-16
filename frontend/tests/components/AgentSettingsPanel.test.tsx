@@ -1,6 +1,6 @@
 import React from 'react';
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AgentSettingsPanel } from '../../src/components/AgentSettingsPanel.tsx';
 import type { AuthorizedRequest } from '../../src/services/n8nService.ts';
 import type { AgentOut } from '../../src/types.ts';
@@ -83,6 +83,43 @@ describe('AgentSettingsPanel', () => {
       />,
     );
     expect(screen.getByText('No agents are registered yet.')).toBeTruthy();
+  });
+
+  it('saves changed company-scoped configuration and reports the updated agent', async () => {
+    const calls: { path: string; method?: string; body?: unknown }[] = [];
+    const updatedAgent: AgentOut = {
+      ...AGENT,
+      enabled: false,
+      available: false,
+      settings: { handoff_enabled: true, knowledge_enabled: true },
+    };
+    const request = (async (path: string, init?: RequestInit) => {
+      calls.push({
+        path,
+        method: init?.method,
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      return updatedAgent;
+    }) as AuthorizedRequest;
+    const onAgentUpdated = vi.fn();
+
+    renderPanel({ request, onAgentUpdated });
+    const saveButton = screen.getByRole('button', { name: /Save changes/ }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(true);
+
+    fireEvent.click(screen.getByLabelText('Enable Order Support Agent'));
+    expect(saveButton.disabled).toBe(false);
+    fireEvent.click(saveButton);
+
+    expect(await screen.findByText('Configuration saved.')).toBeTruthy();
+    await waitFor(() => expect(onAgentUpdated).toHaveBeenCalledWith(updatedAgent));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].path).toBe('/api/agents/order_support/config');
+    expect(calls[0].method).toBe('PUT');
+    expect(calls[0].body).toEqual({
+      enabled: false,
+      settings: { handoff_enabled: true, knowledge_enabled: true },
+    });
   });
 
   it('renders nothing when closed', () => {

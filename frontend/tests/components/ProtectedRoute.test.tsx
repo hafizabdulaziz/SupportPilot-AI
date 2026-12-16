@@ -60,6 +60,23 @@ describe('ProtectedRoute', () => {
     expect(screen.queryByText(WORKSPACE)).toBeNull();
   });
 
+  it('renders the login page without leaking workspace data after session expiry', () => {
+    stateRef.current = {
+      status: 'unauthenticated',
+      accessToken: null,
+      user: null,
+      error: 'Your session has expired. Please sign in again.',
+      isBusy: false,
+    };
+    render(
+      <ProtectedRoute>
+        <div>{WORKSPACE}</div>
+      </ProtectedRoute>,
+    );
+    expect(screen.getByRole('heading', { name: 'Sign in to your workspace' })).toBeTruthy();
+    expect(screen.queryByText(WORKSPACE)).toBeNull();
+  });
+
   it('renders the workspace only for an authenticated session', () => {
     stateRef.current = {
       status: 'authenticated',

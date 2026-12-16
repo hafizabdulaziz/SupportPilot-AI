@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { TeamView } from '../../src/components/TeamView.tsx';
 import type { AuthorizedRequest } from '../../src/services/n8nService.ts';
 import type { CompanyInvitation, CompanyMember } from '../../src/types.ts';
@@ -99,5 +99,38 @@ describe('TeamView', () => {
   it('shows the empty state when the company has no members', async () => {
     render(<TeamView request={requestWith([], [])} currentRole="owner" currentUserId={1} />);
     expect(await screen.findByText(/No memberships recorded/)).toBeTruthy();
+  });
+
+  it('renders a loading state while members are fetched', async () => {
+    let resolveMembers: (value: unknown) => void = () => {};
+    const request = (async (path: string) => {
+      if (path === '/api/company/invitations') return { invitations: [] };
+      if (path === '/api/company/members') {
+        return new Promise((resolve) => {
+          resolveMembers = resolve;
+        });
+      }
+      return {};
+    }) as AuthorizedRequest;
+
+    render(<TeamView request={request} currentRole="owner" currentUserId={1} />);
+    expect(screen.getByText('Loading team…')).toBeTruthy();
+
+    await act(async () => {
+      resolveMembers({ members: MEMBERS });
+    });
+    expect(await screen.findByText('owner@example.com')).toBeTruthy();
+  });
+
+  it('surfaces a member load failure with a retry action', async () => {
+    const request = (async (path: string) => {
+      if (path === '/api/company/invitations') return { invitations: [] };
+      throw new Error('members backend offline');
+    }) as AuthorizedRequest;
+
+    render(<TeamView request={request} currentRole="owner" currentUserId={1} />);
+    expect(await screen.findByText('members backend offline')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Send invitation/ })).toBeTruthy();
   });
 });

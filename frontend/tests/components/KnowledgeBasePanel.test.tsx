@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { KnowledgeBasePanel } from '../../src/components/KnowledgeBasePanel.tsx';
 import type { AuthorizedRequest } from '../../src/services/n8nService.ts';
 import type { KnowledgeBaseOut, KnowledgeDocumentOut } from '../../src/types.ts';
@@ -53,7 +53,23 @@ describe('KnowledgeBasePanel', () => {
     expect(await screen.findByRole('button', { name: /New knowledge base/ })).toBeTruthy();
   });
 
-  it('renders documents with their processing status', async () => {
+  it('renders a loading state while knowledge bases are fetched', async () => {
+    let resolveRequest: (value: unknown) => void = () => {};
+    const request = (() =>
+      new Promise((resolve) => {
+        resolveRequest = resolve;
+      })) as AuthorizedRequest;
+
+    render(<KnowledgeBasePanel open canManage request={request} onClose={() => {}} />);
+    expect(screen.getByText('Loading knowledge bases...')).toBeTruthy();
+
+    await act(async () => {
+      resolveRequest({ knowledge_bases: [] });
+    });
+    expect(await screen.findByText('No knowledge bases yet.')).toBeTruthy();
+  });
+
+  it('renders documents with their processing status but no management actions for read-only roles', async () => {
     const request = requestFrom((path) =>
       path.includes('documents')
         ? { documents: [DOCUMENT] }
@@ -66,6 +82,11 @@ describe('KnowledgeBasePanel', () => {
     expect(await screen.findByText('policy.txt')).toBeTruthy();
     expect(screen.getAllByText('completed').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Policies').length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText('Select knowledge document')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reprocess' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
   });
 
   it('surfaces load failures safely', async () => {

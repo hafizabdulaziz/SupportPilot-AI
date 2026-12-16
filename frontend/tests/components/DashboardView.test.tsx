@@ -121,6 +121,18 @@ describe('DashboardView', () => {
     expect(screen.queryByText('Support conversations')).toBeNull();
   });
 
+  it('keeps real summary data visible when analytics fails and shows the empty activity state', async () => {
+    const { request } = requestFrom((path) => {
+      if (path.includes('/summary')) return SUMMARY;
+      throw new Error('analytics unavailable');
+    });
+    render(<DashboardView request={request} />);
+
+    expect(await screen.findByText('137')).toBeTruthy();
+    expect(await screen.findByText('analytics unavailable')).toBeTruthy();
+    expect(screen.getByText('No operational activity in this window.')).toBeTruthy();
+  });
+
   it('reloads with the selected date window', async () => {
     const { request, paths } = requestFrom((path) =>
       path.includes('/summary') ? SUMMARY : ANALYTICS,
