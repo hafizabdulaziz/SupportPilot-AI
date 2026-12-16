@@ -10,7 +10,7 @@ What it does:
   state, runs the live n8n boundary test, and removes only that container on
   exit. No existing container, workflow or volume is read or modified.
 
-Usage (from backend/):::
+Usage (from backend/)::
 
     python scripts/run_live_integration_tests.py -q
 
@@ -200,9 +200,19 @@ def _start_disposable_n8n() -> tuple[str, str, str]:
         while time.monotonic() < deadline:
             if _http_status(health_url, timeout=2.0) == 200:
                 break
+            state = _docker(
+                ["inspect", "-f", "{{.State.Running}}", container_name],
+                check=False,
+            )
+            if state.returncode != 0 or state.stdout.strip() != "true":
+                logs = _docker(["logs", "--tail", "80", container_name], check=False)
+                raise RuntimeError(
+                    "Disposable n8n exited before becoming healthy."
+                    + (f"\n{logs.stdout}\n{logs.stderr}" if logs else "")
+                )
             time.sleep(1.0)
         else:
-            logs = _docker(["logs", "--tail", "50", container_name], check=False)
+            logs = _docker(["logs", "--tail", "80", container_name], check=False)
             raise RuntimeError(
                 "Disposable n8n did not become healthy."
                 + (f"\n{logs.stdout}\n{logs.stderr}" if logs else "")
