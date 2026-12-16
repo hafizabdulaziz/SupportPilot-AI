@@ -34,7 +34,47 @@ PostgreSQL and Redis are not published; only the frontend and backend bind to
 
 ```bash
 docker compose --env-file deploy/.env --profile shared-rate-limit up -d redis
-# then set RATE_LIMIT_STORAGE_URI=redis://redis:6379/0 in deploy/.env and restart backend
+# then in deploy/.env:
+#   RATE_LIMIT_STORAGE_URI=redis://redis:6379/0
+#   RATE_LIMIT_REQUIRE_SHARED_STORAGE=true   # recommended for production
+# restart backend
+```
+
+For multiple workers or production, use Redis/Valkey and set
+`RATE_LIMIT_REQUIRE_SHARED_STORAGE=true` so startup fails closed if the shared
+store is missing. When a shared store is configured in production, in-memory
+fallback is disabled automatically and Redis outages return a generic `503`;
+URI credentials are never logged. `RATE_LIMIT_IN_MEMORY_FALLBACK` is a
+development/test-only fallback and does not weaken production policy.
+
+### Backend verification commands
+
+```bash
+cd backend
+python -m pytest -q                              # default disposable SQLite suite
+python scripts/run_postgres_tests.py -q          # disposable PostgreSQL 16 + Alembic
+# disposable local Redis for the shared-rate-limit verification:
+#   docker run -d --rm --name supportpilot-test-redis -p 127.0.0.1::6379 \
+#     redis:7-alpine redis-server --save "" --appendonly no
+#   docker port supportpilot-test-redis 6379/tcp   # take the mapped port
+SUPPORTPILOT_TEST_REDIS_URL=redis://127.0.0.1:<port>/0 \
+  python -m pytest tests/test_rate_limit_redis_integration.py \
+    tests/test_rate_limit_redis_audit.py -q
+python scripts/run_live_integration_tests.py -q  # local webhooks + disposable n8n + local Ollama
+```
+
+`run_postgres_tests.py` uses the local `postgres:16-alpine` image (never pulls
+implicitly), creates a uniquely named container/database, applies Alembic
+migrations, and removes only its own container on exit. Live tests use
+disposable/loopback services and never contact real external destinations.
+Remove the disposable Redis container after verification.
+
+Frontend verification from `frontend/`:
+
+```bash
+npm test
+npm run test:components
+npm run build
 ```
 
 ### First-run database
@@ -71,7 +111,11 @@ alembic upgrade head
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
-Increase `--workers` only when `RATE_LIMIT_STORAGE_URI` points at Redis.
+Increase `--workers` only when `RATE_LIMIT_STORAGE_URI` points at a shared
+Redis/Valkey store; set `RATE_LIMIT_REQUIRE_SHARED_STORAGE=true` in production
+so a missing shared store prevents startup rather than silently using
+per-process limits. Production with a configured shared store disables
+in-memory fallback and fails closed with `503` if the store is unreachable.
 
 Frontend:
 
@@ -149,3 +193,8 @@ See `backend/docs/BACKUP_AND_RECOVERY.md`. Back up PostgreSQL and
   those remain operator actions.
 - The compose stack is production-like for local use; a real deployment needs
   a TLS proxy, off-host backups and a pinned image registry strategy.
+- Local Phase 3 verification covers disposable PostgreSQL 16, Redis 7,
+  loopback signed webhooks, a disposable n8n container and local Ollama
+  `/api/tags` connectivity. External production services, real webhook
+  destinations and remote GitHub Actions execution must be verified by the
+  operator after authorization.

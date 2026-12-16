@@ -110,12 +110,35 @@ The same commands work with `postgresql+psycopg2://...`. Use a transaction-
 capable database for production; run migrations before starting new app
 workers and keep a backup of the pre-migration state.
 
+### Disposable PostgreSQL test verification
+
+The backend test suite supports an explicit, safe PostgreSQL mode:
+
+```bash
+cd backend
+python scripts/run_postgres_tests.py -q
+```
+
+The script requires the local `postgres:16-alpine` image (no implicit pull),
+creates a uniquely named disposable container and `supportpilot_test_*`
+database, then removes only that container. The pytest bootstrap accepts only
+local PostgreSQL URLs whose database name starts with `supportpilot_test_`, and
+destructive helpers require the engine host/port/database to match that
+opted-in URL. It runs `alembic upgrade head` before collection and sets
+`SCHEMA_AUTO_CREATE=false` so PostgreSQL tests never use `create_all` as a
+schema substitute. Test resets use `TRUNCATE ... RESTART IDENTITY CASCADE`
+across application tables, preserving the Alembic-managed schema and
+`alembic_version`. SQLite remains the default test path and its destructive-path
+guards are unchanged.
+
 ## Status
 
 - Implemented and tested: baseline upgrade on a fresh SQLite database, stamping
   an existing populated database without data loss, revision classification
-  (ok/missing/outdated/unexpected), production readiness gating, and disabling
-  automatic schema creation in production.
+  (ok/missing/outdated/unexpected), production readiness gating, disabling
+  automatic schema creation in production, and opt-in full-suite execution
+  against disposable PostgreSQL 16 using Alembic migrations.
 - Operator action: stamping a real deployment, PostgreSQL migration execution,
   backups and approvals.
-- Future enhancement: automated migration checks in CI against PostgreSQL.
+- Future enhancement: provisioning PostgreSQL services in CI so the
+  PostgreSQL-gated test path runs remotely as well as locally.

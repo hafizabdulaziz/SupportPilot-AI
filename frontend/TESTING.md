@@ -55,6 +55,9 @@ As of Release Remediation Phase 2 (`npm audit`, 2026-12):
   `vitest@5.1.2`, `jsdom` and Testing Library for component tests.
 - Compatibility was verified by running both test suites and the production
   build after the upgrade. Re-run `npm audit` after future dependency changes.
+- Re-verified in Release Remediation Phase 3: `npm test` (54 tests),
+  `npm run test:components` (29 tests), `npm run build`, `npm audit` and
+  `npm audit --omit=dev` all passed with 0 vulnerabilities.
 
 ## CI
 

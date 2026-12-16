@@ -61,6 +61,18 @@ webhook secret is missing. In development the gateway returns `503` instead.
 * Never put `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET` or `API_KEY` in Vite
   environment variables (`VITE_*` values are embedded in the browser bundle).
 
+## Verification
+
+The boundary rejects any non-2xx upstream response (including redirects;
+redirects are never followed), maps failures to safe errors, and writes only
+request ids/error classes to logs without URLs or secrets. Local Phase 3 live
+verification runs `python scripts/run_live_integration_tests.py -q`: it starts
+a fresh disposable local n8n container with an isolated test workflow, checks
+trusted-context forwarding and header-secret rejection, and exercises a
+missing-path error plus a real socket timeout without secret leakage. It does
+not modify existing n8n containers/workflows. Real deployed n8n workflow
+configuration remains an operator check.
+
 ## Rotation
 
 Rotate the webhook secret by updating `N8N_WEBHOOK_SECRET` in the backend and
