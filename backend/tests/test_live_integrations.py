@@ -60,6 +60,9 @@ class _ReceiverServer(ThreadingHTTPServer):
         self.response_status = 202
         self.redirect_to = ""
         self.sleep_seconds = 0.0
+        self.get_sleep_seconds = 0.0
+        self.get_status = 200
+        self.drop_connections = False
 
 
 class _ReceiverHandler(BaseHTTPRequestHandler):
@@ -75,6 +78,9 @@ class _ReceiverHandler(BaseHTTPRequestHandler):
                 "body": body,
             }
         )
+        if self.server.drop_connections:
+            self.close_connection = True
+            return
         if self.server.sleep_seconds:
             time.sleep(self.server.sleep_seconds)
         if self.server.redirect_to:
@@ -83,11 +89,38 @@ class _ReceiverHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         payload = b'{"ok":true}'
-        self.send_response(self.server.response_status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+        try:
+            self.send_response(self.server.response_status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            return
+
+    def do_GET(self):  # noqa: N802 - stdlib naming
+        self.server.received.append(
+            {
+                "method": "GET",
+                "path": self.path,
+                "headers": {k.lower(): v for k, v in self.headers.items()},
+                "body": b"",
+            }
+        )
+        if self.server.drop_connections:
+            self.close_connection = True
+            return
+        if self.server.get_sleep_seconds:
+            time.sleep(self.server.get_sleep_seconds)
+        payload = b'{"models":[]}'
+        try:
+            self.send_response(self.server.get_status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            return
 
     def log_message(self, format, *args):  # noqa: A002 - silence test server
         return
@@ -306,3 +339,133 @@ def test_n8n_live_webhook_boundary_and_secret_rejection(monkeypatch, caplog):
             request_id="live-n8n-wrong-secret",
         )
     assert "wrong-live-secret" not in str(excinfo.value)
+
+
+@pytest.mark.skipif(
+    not (N8N_URL and N8N_SECRET),
+    reason="set SUPPORTPILOT_TEST_N8N_WEBHOOK_URL/SECRET for live n8n check",
+)
+def test_n8n_live_error_handling_and_timeout_do_not_leak_secret(
+    monkeypatch, receiver, caplog
+):
+    monkeypatch.setattr(settings, "n8n_webhook_header_name", N8N_HEADER)
+    monkeypatch.setattr(settings, "n8n_webhook_secret", N8N_SECRET)
+    payload = {"customer_message": "Live error handling check."}
+
+    # A missing path on the real disposable n8n workflow must fail safely.
+    missing_url = N8N_URL.rsplit("/", 1)[0] + "/supportpilot-live-test-missing"
+    monkeypatch.setattr(settings, "n8n_webhook_url", missing_url)
+    monkeypatch.setattr(settings, "n8n_timeout_seconds", 15)
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(n8n_client.N8NUnavailableError) as excinfo:
+            n8n_client.invoke_support_workflow(
+                payload,
+                company_id=42,
+                user_id=7,
+                request_id="live-n8n-missing-path",
+            )
+    assert N8N_SECRET not in str(excinfo.value)
+    assert N8N_SECRET not in caplog.text
+
+    # Real socket timeout through the same n8n boundary (slow local receiver).
+    caplog.clear()
+    monkeypatch.setattr(settings, "n8n_webhook_url", _receiver_url(receiver))
+    monkeypatch.setattr(settings, "n8n_timeout_seconds", 1)
+    receiver.sleep_seconds = 1.35
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(n8n_client.N8NTimeoutError) as excinfo:
+            n8n_client.invoke_support_workflow(
+                payload,
+                company_id=42,
+                user_id=7,
+                request_id="live-n8n-timeout",
+            )
+    assert N8N_SECRET not in str(excinfo.value)
+    assert N8N_SECRET not in caplog.text
+    assert receiver.received[-1]["headers"][N8N_HEADER.lower()] == N8N_SECRET
+
+
+@pytest.mark.skipif(
+    not OLLAMA_URL, reason="set SUPPORTPILOT_TEST_OLLAMA_URL for live Ollama check"
+)
+def test_ollama_live_fixed_url_and_failure_handling(monkeypatch, receiver):
+    # Extra user-supplied config cannot override the fixed server-side URL.
+    with pytest.raises(ValidationError):
+        OllamaLocalConfig(
+            model="llama3.2:3b", base_url="http://127.0.0.1:9/api/tags"
+        )
+
+    provider = OllamaLocalProvider()
+    context = IntegrationContext(
+        company_id=1,
+        user_id=2,
+        request_id="live-ollama-failure",
+        config=OllamaLocalConfig(model="llama3.2:3b"),
+    )
+
+    # A slow real loopback HTTP server exercises the provider timeout mapping.
+    receiver_port = receiver.server_address[1]
+    monkeypatch.setattr(
+        settings, "ollama_base_url", f"http://127.0.0.1:{receiver_port}"
+    )
+    monkeypatch.setattr(settings, "embedding_timeout_seconds", 1.0)
+    receiver.get_sleep_seconds = 1.35
+    timed = provider.test_connection(context)
+    assert timed.connected is False
+    assert timed.error_code == "ollama_timeout"
+    assert receiver.received[-1]["method"] == "GET"
+    assert receiver.received[-1]["path"] == "/api/tags"
+
+    # A non-success HTTP status from a reachable local runtime maps to
+    # ollama_unavailable (no credentials or URL contents are exposed).
+    receiver.get_sleep_seconds = 0.0
+    receiver.get_status = 503
+    unavailable = provider.test_connection(context)
+    assert unavailable.connected is False
+    assert unavailable.error_code == "ollama_unavailable"
+    assert "127.0.0.1" not in unavailable.message
+
+
+def test_outbound_webhook_live_unavailable_and_no_hidden_retry(
+    monkeypatch, receiver, caplog
+):
+    secret = "live-test-signing-secret-0123456789"
+    url = _receiver_url(receiver)
+    host = f"127.0.0.1:{receiver.server_address[1]}"
+    monkeypatch.setattr(settings, "integration_webhook_allowed_hosts", host)
+    monkeypatch.setattr(settings, "integration_webhook_timeout_seconds", 2.0)
+    provider = OutboundWebhookProvider()
+
+    # A dropped connection is classified as unavailable without leaking details.
+    receiver.drop_connections = True
+    with caplog.at_level(logging.WARNING):
+        unavailable = provider.test_connection(
+            IntegrationContext(
+                company_id=1,
+                user_id=2,
+                request_id="live-unavailable",
+                config=OutboundWebhookConfig(endpoint_url=url),
+                secret=secret,
+            )
+        )
+    assert unavailable.connected is False
+    assert unavailable.error_code == "webhook_unavailable"
+    assert secret not in caplog.text
+    assert host not in caplog.text
+    receiver.drop_connections = False
+
+    # A rejected delivery is attempted exactly once (no implicit transport retry).
+    receiver.response_status = 500
+    before = len(receiver.received)
+    rejected = provider.test_connection(
+        IntegrationContext(
+            company_id=1,
+            user_id=2,
+            request_id="live-single-attempt",
+            config=OutboundWebhookConfig(endpoint_url=url),
+            secret=secret,
+        )
+    )
+    assert rejected.connected is False
+    assert rejected.error_code == "webhook_rejected"
+    assert len(receiver.received) - before == 1

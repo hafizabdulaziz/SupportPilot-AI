@@ -196,7 +196,8 @@ def _start_disposable_n8n() -> tuple[str, str, str]:
         )
         port = _mapped_port(container_name)
         health_url = f"http://127.0.0.1:{port}/healthz"
-        deadline = time.monotonic() + 120.0
+        # First-run n8n import/startup can be slow on loaded machines.
+        deadline = time.monotonic() + 240.0
         while time.monotonic() < deadline:
             if _http_status(health_url, timeout=2.0) == 200:
                 break
