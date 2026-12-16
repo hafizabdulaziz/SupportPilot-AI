@@ -130,7 +130,7 @@ def invoke_support_workflow(
         )
         raise N8NUnavailableError("n8n request failed.") from exc
 
-    if not response.ok:
+    if not (200 <= int(response.status_code) < 300):
         logger.warning(
             "n8n.request.rejected request_id=%s status=%s",
             request_id,

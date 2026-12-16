@@ -502,7 +502,7 @@ def send_signed_webhook(
             "Webhook destination is unreachable.",
             error_code="webhook_unavailable",
         ) from exc
-    if not response.ok:
+    if not (200 <= int(response.status_code) < 300):
         logger.warning(
             "integration.webhook.rejected correlation_id=%s status=%s",
             correlation_id,

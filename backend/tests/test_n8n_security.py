@@ -252,6 +252,24 @@ def test_support_message_upstream_failure_maps_to_502_without_leaking(monkeypatc
     assert WEBHOOK_SECRET not in response.text
 
 
+def test_support_message_redirect_response_maps_to_502(monkeypatch):
+    seed_user_and_company()
+    token = login()
+
+    def fake_post(*args, **kwargs):
+        return FakeResponse(status_code=302, body={"response": "redirect"})
+
+    monkeypatch.setattr(n8n_client.requests, "post", fake_post)
+
+    response = client.post(
+        "/api/support/message",
+        headers=auth_headers(token),
+        json={"customer_message": "Hello"},
+    )
+    assert response.status_code == 502
+    assert WEBHOOK_SECRET not in response.text
+
+
 def test_support_message_malformed_upstream_json_maps_to_502(monkeypatch):
     seed_user_and_company()
     token = login()
