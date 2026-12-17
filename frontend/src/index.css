@@ -3,15 +3,124 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
   body {
-    @apply bg-slate-950 text-slate-100 font-sans antialiased;
+    @apply bg-ink-950 font-sans text-ink-100 antialiased;
+  }
+
+  ::selection {
+    @apply bg-brand-500/30 text-white;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand-500/70 ring-offset-2 ring-offset-ink-950;
+  }
+
+  option {
+    @apply bg-ink-900 text-ink-100;
   }
 }
 
-/* Custom scrollbar styling for modern dark UI */
+@layer components {
+  .sp-card {
+    @apply rounded-2xl border border-ink-800 bg-surface/80 shadow-card;
+  }
+
+  .sp-card-raised {
+    @apply rounded-2xl border border-ink-750 bg-surface-raised/90 shadow-card;
+  }
+
+  .sp-input {
+    @apply w-full rounded-xl border border-ink-700 bg-ink-950/70 px-3 py-2.5 text-sm text-ink-100 placeholder:text-ink-500 transition-colors focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .sp-select {
+    @apply rounded-xl border border-ink-700 bg-ink-950/80 px-3 py-2 text-sm text-ink-100 transition-colors focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .sp-label {
+    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-ink-400;
+  }
+
+  .sp-btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .sp-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-500 px-3.5 py-2 text-sm font-medium text-ink-950 shadow-glow transition-all hover:bg-brand-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .sp-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-ink-700 bg-ink-900/60 px-3.5 py-2 text-sm font-medium text-ink-200 transition-all hover:border-ink-600 hover:bg-ink-800/70 hover:text-ink-100 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .sp-btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium text-ink-400 transition-all hover:bg-ink-800/60 hover:text-ink-100 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .sp-btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2 text-sm font-medium text-rose-200 transition-all hover:bg-danger/20 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .sp-badge {
+    @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium;
+  }
+
+  .sp-kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-ink-700 bg-ink-900 px-1 font-mono text-[10px] text-ink-400;
+  }
+
+  .sp-divider {
+    @apply border-t border-ink-800;
+  }
+
+  .sp-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(113, 139, 132, 0.35) transparent;
+  }
+
+  .sp-tab {
+    @apply inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors;
+  }
+
+  .sp-tab-active {
+    @apply border-brand-500 text-brand-300;
+  }
+
+  .sp-tab-idle {
+    @apply border-transparent text-ink-400 hover:text-ink-100;
+  }
+
+  .sp-link {
+    @apply text-brand-300 underline-offset-2 hover:text-brand-200 hover:underline;
+  }
+}
+
+@layer utilities {
+  .sp-bg-ambient {
+    background-image:
+      radial-gradient(60rem 40rem at 15% -10%, rgba(0, 214, 160, 0.08), transparent 60%),
+      radial-gradient(50rem 35rem at 110% 10%, rgba(144, 101, 255, 0.06), transparent 55%);
+  }
+
+  .sp-text-gradient {
+    @apply bg-gradient-to-r from-ink-100 via-brand-200 to-brand-400 bg-clip-text text-transparent;
+  }
+}
+
+/* Slim, theme-matched scrollbars for every scroll surface. */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -19,10 +128,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.2);
-  border-radius: 3px;
+  background: rgba(113, 139, 132, 0.25);
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.4);
+  background: rgba(0, 214, 160, 0.4);
 }

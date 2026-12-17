@@ -75,8 +75,8 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-base font-semibold text-slate-100">Activity</h1>
-          <p className="mt-0.5 text-[11px] text-slate-400">
+          <h1 className="text-base font-semibold text-ink-100">Activity</h1>
+          <p className="mt-0.5 text-[11px] text-ink-400">
             Unified tenant-scoped audit trail from company, agent, knowledge and
             automation records. Secrets and raw payloads are never shown.
           </p>
@@ -85,7 +85,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
           type="button"
           onClick={() => void load()}
           disabled={state.status === 'loading'}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:border-slate-600 hover:text-slate-100 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[11px] font-medium text-ink-300 hover:border-ink-600 hover:text-ink-100 disabled:opacity-50"
         >
           {state.status === 'loading' ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -97,7 +97,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+        <label className="flex items-center gap-1.5 text-[11px] text-ink-400">
           Type
           <select
             value={type}
@@ -105,7 +105,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
               setOffset(0);
               setType(event.target.value as ActivityType);
             }}
-            className="rounded-lg border border-slate-700 bg-slate-950/70 px-2 py-1.5 text-xs text-slate-100"
+            className="rounded-lg border border-ink-700 bg-ink-950/70 px-2 py-1.5 text-xs text-ink-100"
           >
             {availableTypes.map((value) => (
               <option key={value} value={value}>
@@ -114,7 +114,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
             ))}
           </select>
         </label>
-        <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/70 p-0.5">
+        <div className="flex items-center gap-1 rounded-lg border border-ink-700 bg-ink-950/70 p-0.5">
           {WINDOWS.map((window) => (
             <button
               key={window}
@@ -125,8 +125,8 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
               }}
               className={`rounded-md px-2 py-1 text-[11px] font-medium ${
                 days === window
-                  ? 'bg-indigo-600/30 text-indigo-200'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-brand-500/30 text-brand-100'
+                  : 'text-ink-400 hover:text-ink-200'
               }`}
             >
               {window}d
@@ -134,7 +134,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
           ))}
         </div>
         {!canViewSensitiveActivity(role) && (
-          <span className="text-[10px] text-slate-500">
+          <span className="text-[10px] text-ink-500">
             Company/membership events are restricted to owner/admin.
           </span>
         )}
@@ -156,19 +156,19 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
           </button>
         </div>
       ) : state.status === 'loading' && !data ? (
-        <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/40 px-3 py-6 text-xs text-slate-400">
+        <div className="flex items-center gap-2 rounded-xl border border-ink-800 bg-ink-900/40 px-3 py-6 text-xs text-ink-400">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading activity…
         </div>
       ) : events.length === 0 ? (
-        <p className="rounded-xl border border-slate-800 bg-slate-900/40 px-3 py-6 text-center text-xs text-slate-400">
-          <Activity className="mx-auto mb-1 h-4 w-4 text-slate-500" />
+        <p className="rounded-xl border border-ink-800 bg-ink-900/40 px-3 py-6 text-center text-xs text-ink-400">
+          <Activity className="mx-auto mb-1 h-4 w-4 text-ink-500" />
           No activity matches these filters.
         </p>
       ) : (
         <ActivityFeed events={events} />
       )}
 
-      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-ink-400">
         <span>
           {events.length === 0
             ? 'No results'
@@ -179,7 +179,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
             type="button"
             onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}
             disabled={offset === 0 || state.status === 'loading'}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-medium text-slate-300 hover:text-slate-100 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-lg border border-ink-700 bg-ink-900 px-2 py-1 font-medium text-ink-300 hover:text-ink-100 disabled:opacity-40"
           >
             <ChevronLeft className="h-3.5 w-3.5" /> Previous
           </button>
@@ -187,7 +187,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
             type="button"
             onClick={() => setOffset((value) => value + PAGE_SIZE)}
             disabled={!data?.has_more || state.status === 'loading'}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-medium text-slate-300 hover:text-slate-100 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-lg border border-ink-700 bg-ink-900 px-2 py-1 font-medium text-ink-300 hover:text-ink-100 disabled:opacity-40"
           >
             Next <ChevronRight className="h-3.5 w-3.5" />
           </button>

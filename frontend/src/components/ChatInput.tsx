@@ -35,10 +35,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, isLoading, 
   };
 
   return (
-    <div className="border-t border-slate-800 bg-slate-950/80 backdrop-blur-md p-4">
+    <div className="border-t border-ink-800 bg-ink-950/80 backdrop-blur-md p-4">
       <div className="mx-auto max-w-4xl space-y-3">
         {/* Input Form Box */}
-        <div className="relative flex items-end rounded-2xl border border-slate-700/80 bg-slate-900/90 shadow-lg focus-within:border-indigo-500/80 focus-within:ring-2 focus-within:ring-indigo-500/20 transition-all">
+        <div className="relative flex items-end rounded-2xl border border-ink-700/80 bg-ink-900/90 shadow-lg focus-within:border-brand-400/80 focus-within:ring-2 focus-within:ring-brand-400/20 transition-all">
           <textarea
             ref={textareaRef}
             rows={1}
@@ -50,7 +50,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, isLoading, 
                 ? 'Read-only access: agent execution is disabled for your role.'
                 : 'Type your support inquiry (e.g., Where is my order #ORD-1001?)...'
             }
-            className="w-full resize-none bg-transparent px-4 py-3.5 text-sm text-slate-100 placeholder-slate-400 focus:outline-none max-h-40 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full resize-none bg-transparent px-4 py-3.5 text-sm text-ink-100 placeholder-ink-400 focus:outline-none max-h-40 disabled:cursor-not-allowed disabled:opacity-60"
             disabled={disabled}
           />
           <div className="p-2 shrink-0">
@@ -59,8 +59,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, isLoading, 
               disabled={!input.trim() || isLoading || disabled}
               className={`flex h-10 w-10 items-center justify-center rounded-xl transition-all ${
                 input.trim() && !isLoading && !disabled
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30 hover:bg-indigo-500 active:scale-95'
-                  : 'bg-slate-800 text-slate-600 cursor-not-allowed'
+                  ? 'bg-brand-500 text-white shadow-md shadow-brand-500/30 hover:bg-brand-400 active:scale-95'
+                  : 'bg-ink-800 text-ink-600 cursor-not-allowed'
               }`}
               title="Send message (Enter)"
             >
@@ -69,8 +69,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, isLoading, 
           </div>
         </div>
 
-        <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
-          <span>Press <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-slate-300">Enter</kbd> to send, <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-slate-300">Shift + Enter</kbd> for new line.</span>
+        <div className="flex items-center justify-between px-1 text-[11px] text-ink-400">
+          <span>Press <kbd className="rounded bg-ink-800 px-1.5 py-0.5 font-mono text-ink-300">Enter</kbd> to send, <kbd className="rounded bg-ink-800 px-1.5 py-0.5 font-mono text-ink-300">Shift + Enter</kbd> for new line.</span>
           <span>SupportPilot AI Agent Platform</span>
         </div>
       </div>

@@ -71,7 +71,7 @@ export const WorkspaceNav: React.FC<WorkspaceNavProps> = ({
   return (
     <nav
       aria-label="Workspace sections"
-      className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-slate-800 bg-slate-950/80 px-2 py-1 backdrop-blur-md sm:px-4"
+      className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-ink-800 bg-ink-950/80 px-2 py-1 backdrop-blur-md sm:px-4"
     >
       {items.map((item) => {
         const Icon = item.icon;
@@ -84,8 +84,8 @@ export const WorkspaceNav: React.FC<WorkspaceNavProps> = ({
             aria-current={isActive ? 'page' : undefined}
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
               isActive
-                ? 'bg-indigo-600/20 text-indigo-200'
-                : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
+                ? 'bg-brand-500/20 text-brand-100'
+                : 'text-ink-400 hover:bg-ink-900 hover:text-ink-200'
             }`}
           >
             <Icon className="h-3.5 w-3.5" />

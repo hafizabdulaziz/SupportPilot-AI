@@ -247,8 +247,8 @@ export const TeamView: React.FC<TeamViewProps> = ({
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-base font-semibold text-slate-100">Team</h1>
-          <p className="mt-0.5 text-[11px] text-slate-400">
+          <h1 className="text-base font-semibold text-ink-100">Team</h1>
+          <p className="mt-0.5 text-[11px] text-ink-400">
             Company memberships, roles and invitation lifecycle. Roles are enforced by the
             backend from your verified session.
           </p>
@@ -257,7 +257,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
           type="button"
           onClick={() => void loadMembers()}
           disabled={membersState.status === 'loading'}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:border-slate-600 hover:text-slate-100 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[11px] font-medium text-ink-300 hover:border-ink-600 hover:text-ink-100 disabled:opacity-50"
         >
           {membersState.status === 'loading' ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -287,11 +287,11 @@ export const TeamView: React.FC<TeamViewProps> = ({
       )}
 
       {invitations.length > 0 && (
-        <section className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3">
-          <h2 className="flex items-center gap-1.5 text-xs font-semibold text-indigo-200">
+        <section className="rounded-xl border border-brand-400/30 bg-brand-400/5 p-3">
+          <h2 className="flex items-center gap-1.5 text-xs font-semibold text-brand-100">
             <Mail className="h-3.5 w-3.5" /> Your pending invitations
           </h2>
-          <p className="mt-0.5 text-[10px] text-slate-400">
+          <p className="mt-0.5 text-[10px] text-ink-400">
             No email is sent in this deployment; invitations appear here for the matching
             account.
           </p>
@@ -299,13 +299,13 @@ export const TeamView: React.FC<TeamViewProps> = ({
             {invitations.map((invitation) => (
               <li
                 key={invitation.membership_id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-2"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink-800 bg-ink-950/60 px-2.5 py-2"
               >
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-slate-200">
+                  <div className="text-xs font-medium text-ink-200">
                     {invitation.company_name}
                   </div>
-                  <div className="text-[10px] text-slate-500">
+                  <div className="text-[10px] text-ink-500">
                     {invitation.role} · invited {formatDateTime(invitation.invited_at)}
                   </div>
                 </div>
@@ -322,7 +322,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                     type="button"
                     onClick={() => void handleInvitation(invitation, false)}
                     disabled={busyKey === `invite-${invitation.membership_id}`}
-                    className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-medium text-slate-300 hover:text-slate-100 disabled:opacity-50"
+                    className="rounded-lg border border-ink-700 bg-ink-900 px-2 py-1 text-[10px] font-medium text-ink-300 hover:text-ink-100 disabled:opacity-50"
                   >
                     Decline
                   </button>
@@ -341,12 +341,12 @@ export const TeamView: React.FC<TeamViewProps> = ({
       {canManage && (
         <form
           onSubmit={(event) => void handleInvite(event)}
-          className="rounded-xl border border-slate-800 bg-slate-900/50 p-3"
+          className="rounded-xl border border-ink-800 bg-ink-900/50 p-3"
         >
-          <h2 className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+          <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
             <Plus className="h-3.5 w-3.5" /> Invite an existing SupportPilot user
           </h2>
-          <p className="mt-0.5 text-[10px] text-slate-500">
+          <p className="mt-0.5 text-[10px] text-ink-500">
             The user must already have an account. The invitation is pending until the user
             accepts it.
           </p>
@@ -357,7 +357,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
               onChange={(event) => setInviteEmail(event.target.value)}
               placeholder="user@example.com"
               required
-              className="min-w-48 flex-1 rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-2 text-xs text-slate-100 outline-none placeholder:text-slate-500 focus:border-indigo-500"
+              className="min-w-48 flex-1 rounded-lg border border-ink-700 bg-ink-950/70 px-3 py-2 text-xs text-ink-100 outline-none placeholder:text-ink-500 focus:border-brand-400"
             />
             <select
               value={inviteRole}
@@ -365,7 +365,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                 setInviteRole(event.target.value as 'admin' | 'agent' | 'analyst')
               }
               aria-label="Invitation role"
-              className="rounded-lg border border-slate-700 bg-slate-950/70 px-2 py-2 text-xs text-slate-100"
+              className="rounded-lg border border-ink-700 bg-ink-950/70 px-2 py-2 text-xs text-ink-100"
             >
               <option value="agent">agent</option>
               <option value="analyst">analyst</option>
@@ -374,7 +374,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
             <button
               type="submit"
               disabled={busyKey === 'invite' || !inviteEmail.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-3 py-2 text-[11px] font-medium text-indigo-200 hover:bg-indigo-600/30 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-brand-400/40 bg-brand-500/20 px-3 py-2 text-[11px] font-medium text-brand-100 hover:bg-brand-500/30 disabled:opacity-50"
             >
               {busyKey === 'invite' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -403,23 +403,23 @@ export const TeamView: React.FC<TeamViewProps> = ({
           </button>
         </div>
       ) : membersState.status === 'loading' && members.length === 0 ? (
-        <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/40 px-3 py-6 text-xs text-slate-400">
+        <div className="flex items-center gap-2 rounded-xl border border-ink-800 bg-ink-900/40 px-3 py-6 text-xs text-ink-400">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading team…
         </div>
       ) : isAsyncEmpty(membersState) ? (
-        <p className="rounded-xl border border-slate-800 bg-slate-900/40 px-3 py-4 text-xs text-slate-400">
+        <p className="rounded-xl border border-ink-800 bg-ink-900/40 px-3 py-4 text-xs text-ink-400">
           No memberships recorded for this company.
         </p>
       ) : (
         <section className="space-y-2">
-          <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-400">
-            <span className="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5">
+          <div className="flex flex-wrap gap-1.5 text-[10px] text-ink-400">
+            <span className="rounded-full border border-ink-700 bg-ink-900 px-2 py-0.5">
               {members.length} members
             </span>
-            <span className="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5">
+            <span className="rounded-full border border-ink-700 bg-ink-900 px-2 py-0.5">
               {activeOwners} active owner(s)
             </span>
-            <span className="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5">
+            <span className="rounded-full border border-ink-700 bg-ink-900 px-2 py-0.5">
               {members.filter((member) => member.status === 'pending_invite').length} pending
               invite(s)
             </span>
@@ -436,26 +436,26 @@ export const TeamView: React.FC<TeamViewProps> = ({
             return (
               <article
                 key={member.membership_id}
-                className="rounded-xl border border-slate-800 bg-slate-900/50 p-3"
+                className="rounded-xl border border-ink-800 bg-ink-900/50 p-3"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 items-start gap-2.5">
-                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-700 bg-slate-950/60 text-slate-400">
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-ink-700 bg-ink-950/60 text-ink-400">
                       <User className="h-3.5 w-3.5" />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-xs font-medium text-slate-200">
+                        <span className="truncate text-xs font-medium text-ink-200">
                           {member.email}
                         </span>
                         {member.is_self && (
-                          <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[9px] text-indigo-300">
+                          <span className="rounded-full border border-brand-400/30 bg-brand-400/10 px-1.5 py-0.5 text-[9px] text-brand-200">
                             you
                           </span>
                         )}
                         <StatusPill status={member.status} />
                       </div>
-                      <div className="mt-0.5 text-[10px] text-slate-500">
+                      <div className="mt-0.5 text-[10px] text-ink-500">
                         user #{member.user_id} · joined {formatDateTime(member.created_at)} ·
                         updated {formatDateTime(member.updated_at)}
                       </div>
@@ -475,7 +475,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                           void handleRoleChange(member, event.target.value)
                         }
                         aria-label={`Role for ${member.email}`}
-                        className="rounded-lg border border-slate-700 bg-slate-950/70 px-2 py-1 text-[10px] text-slate-100 disabled:opacity-50"
+                        className="rounded-lg border border-ink-700 bg-ink-950/70 px-2 py-1 text-[10px] text-ink-100 disabled:opacity-50"
                       >
                         {[member.role, ...roleOptions.filter((role) => role !== member.role)].map(
                           (role) => (
@@ -486,7 +486,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                         )}
                       </select>
                     ) : (
-                      <span className="rounded-full border border-slate-700 bg-slate-950/60 px-2 py-0.5 text-[10px] text-slate-300">
+                      <span className="rounded-full border border-ink-700 bg-ink-950/60 px-2 py-0.5 text-[10px] text-ink-300">
                         {member.role}
                       </span>
                     )}
@@ -520,11 +520,11 @@ export const TeamView: React.FC<TeamViewProps> = ({
                         <Trash2 className="h-3 w-3" /> Revoke
                       </button>
                     )}
-                    {rowBusy && <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />}
+                    {rowBusy && <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-300" />}
                   </div>
                 </div>
                 {member.is_self && currentUserId === member.user_id && (
-                  <p className="mt-1.5 text-[10px] text-slate-500">
+                  <p className="mt-1.5 text-[10px] text-ink-500">
                     You cannot change your own role or status.
                   </p>
                 )}
@@ -540,7 +540,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
       )}
 
       {!canManage && (
-        <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/50 px-3 py-2 text-[11px] text-slate-400">
+        <div className="flex items-center gap-2 rounded-xl border border-ink-800 bg-ink-900/50 px-3 py-2 text-[11px] text-ink-400">
           <Users className="h-3.5 w-3.5" /> Read-only view: only owners and admins can invite or
           change members.
         </div>

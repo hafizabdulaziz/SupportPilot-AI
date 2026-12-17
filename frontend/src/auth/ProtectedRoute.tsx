@@ -15,9 +15,9 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
 
   if (view === 'loading') {
     return (
-      <div className="flex min-h-screen w-full items-center justify-center bg-slate-950 text-slate-100">
-        <div className="flex flex-col items-center gap-3 text-sm text-slate-400">
-          <Loader2 className="h-6 w-6 animate-spin text-indigo-400" />
+      <div className="flex min-h-screen w-full items-center justify-center bg-ink-950 text-ink-100">
+        <div className="flex flex-col items-center gap-3 text-sm text-ink-400">
+          <Loader2 className="h-6 w-6 animate-spin text-brand-300" />
           <span>Preparing your secure workspace…</span>
         </div>
       </div>

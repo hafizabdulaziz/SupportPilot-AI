@@ -86,28 +86,28 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
   };
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+    <div className="rounded-2xl border border-ink-800 bg-ink-900/70 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-600/20 text-indigo-400">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-400/30 bg-brand-500/20 text-brand-300">
             <Bot className="h-4 w-4" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-slate-100">{agent.name}</h3>
-              <span className="rounded-md bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+              <h3 className="text-sm font-semibold text-ink-100">{agent.name}</h3>
+              <span className="rounded-md bg-ink-800 px-1.5 py-0.5 font-mono text-[10px] text-ink-400">
                 {agent.id} · v{agent.version}
               </span>
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-slate-400">{agent.description}</p>
+            <p className="mt-1 text-xs leading-relaxed text-ink-400">{agent.description}</p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {agent.tools.map((tool) => (
                 <span
                   key={tool.name}
                   title={tool.description}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/60 px-2 py-0.5 text-[10px] text-slate-300"
+                  className="inline-flex items-center gap-1 rounded-lg border border-ink-700 bg-ink-950/60 px-2 py-0.5 text-[10px] text-ink-300"
                 >
-                  <Wrench className="h-2.5 w-2.5 text-indigo-400" />
+                  <Wrench className="h-2.5 w-2.5 text-brand-300" />
                   {tool.name}
                 </span>
               ))}
@@ -118,7 +118,7 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-medium ${
             agent.available
               ? 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-400'
-              : 'border border-slate-700 bg-slate-800/70 text-slate-400'
+              : 'border border-ink-700 bg-ink-800/70 text-ink-400'
           }`}
         >
           <ShieldCheck className="h-3 w-3" />
@@ -127,10 +127,10 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
-          <span className="text-xs text-slate-300">
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2.5">
+          <span className="text-xs text-ink-300">
             Enable for this company
-            <span className="block text-[10px] text-slate-500">
+            <span className="block text-[10px] text-ink-500">
               Only affects the currently selected company.
             </span>
           </span>
@@ -142,14 +142,14 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
               setEnabled(event.target.checked);
               setSaved(false);
             }}
-            className="h-4 w-4 accent-indigo-600"
+            className="h-4 w-4 accent-brand-500"
             aria-label={`Enable ${agent.name}`}
           />
         </label>
-        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
-          <span className="text-xs text-slate-300">
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2.5">
+          <span className="text-xs text-ink-300">
             Allow controlled fallback
-            <span className="block text-[10px] text-slate-500">
+            <span className="block text-[10px] text-ink-500">
               Hand off to Customer Support if this agent fails.
             </span>
           </span>
@@ -161,14 +161,14 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
               setHandoffEnabled(event.target.checked);
               setSaved(false);
             }}
-            className="h-4 w-4 accent-indigo-600"
+            className="h-4 w-4 accent-brand-500"
             aria-label={`Allow fallback for ${agent.name}`}
           />
         </label>
-        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3 py-2.5">
-          <span className="text-xs text-slate-300">
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2.5">
+          <span className="text-xs text-ink-300">
             Use company knowledge base
-            <span className="block text-[10px] text-slate-500">
+            <span className="block text-[10px] text-ink-500">
               Append cited guidance from tenant documents; live tools stay authoritative.
             </span>
           </span>
@@ -180,7 +180,7 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
               setKnowledgeEnabled(event.target.checked);
               setSaved(false);
             }}
-            className="h-4 w-4 accent-indigo-600"
+            className="h-4 w-4 accent-brand-500"
             aria-label={`Use knowledge base for ${agent.name}`}
           />
         </label>
@@ -205,7 +205,7 @@ const AgentSettingsRow: React.FC<AgentSettingsRowProps> = ({ agent, request, onU
           type="button"
           onClick={() => void handleSave()}
           disabled={isSaving || !dirty}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-3 py-1.5 text-xs font-medium text-indigo-200 transition-colors hover:bg-indigo-600/30 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-brand-400/40 bg-brand-500/20 px-3 py-1.5 text-xs font-medium text-brand-100 transition-colors hover:bg-brand-500/30 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isSaving ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -233,23 +233,23 @@ export const AgentSettingsPanel: React.FC<AgentSettingsPanelProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Agent configuration"
     >
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-5 py-4">
+      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-ink-800 bg-ink-950 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-ink-800 bg-ink-900/80 px-5 py-4">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">Agent Configuration</h2>
-            <p className="mt-0.5 text-[11px] text-slate-400">
+            <h2 className="text-sm font-semibold text-ink-100">Agent Configuration</h2>
+            <p className="mt-0.5 text-[11px] text-ink-400">
               Enable or disable agents for the current company. Changes are audited and tenant-scoped.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200"
+            className="rounded-lg p-2 text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-200"
             title="Close agent configuration"
             aria-label="Close agent configuration"
           >
@@ -259,8 +259,8 @@ export const AgentSettingsPanel: React.FC<AgentSettingsPanelProps> = ({
 
         <div className="flex-1 space-y-3 overflow-y-auto p-5">
           {isLoading && (
-            <div className="flex flex-col items-center justify-center gap-2 py-12 text-slate-400">
-              <Loader2 className="h-5 w-5 animate-spin text-indigo-400" />
+            <div className="flex flex-col items-center justify-center gap-2 py-12 text-ink-400">
+              <Loader2 className="h-5 w-5 animate-spin text-brand-300" />
               <span className="text-xs">Loading agents...</span>
             </div>
           )}
@@ -281,9 +281,9 @@ export const AgentSettingsPanel: React.FC<AgentSettingsPanelProps> = ({
           )}
 
           {!isLoading && !loadError && agents.length === 0 && (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center">
-              <Bot className="mx-auto mb-2 h-6 w-6 text-slate-500" />
-              <p className="text-xs text-slate-400">No agents are registered yet.</p>
+            <div className="rounded-xl border border-ink-800 bg-ink-900/60 p-8 text-center">
+              <Bot className="mx-auto mb-2 h-6 w-6 text-ink-500" />
+              <p className="text-xs text-ink-400">No agents are registered yet.</p>
             </div>
           )}
 

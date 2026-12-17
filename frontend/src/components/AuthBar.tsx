@@ -34,14 +34,14 @@ export function AuthBar() {
   };
 
   return (
-    <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-800 bg-slate-900/80 px-4 py-2 backdrop-blur-md lg:px-6">
+    <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-ink-800 bg-ink-900/80 px-4 py-2 backdrop-blur-md lg:px-6">
       <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-600/20 text-indigo-400">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-brand-400/30 bg-brand-500/20 text-brand-300">
           <Building2 className="h-4 w-4" />
         </div>
         <div className="min-w-0">
-          <div className="truncate text-xs font-semibold text-slate-100">{user.company_name}</div>
-          <div className="truncate text-[11px] text-slate-400">
+          <div className="truncate text-xs font-semibold text-ink-100">{user.company_name}</div>
+          <div className="truncate text-[11px] text-ink-400">
             {user.role} · {user.email}
           </div>
         </div>
@@ -49,14 +49,14 @@ export function AuthBar() {
 
       <div className="flex items-center gap-2">
         {options.length > 1 && (
-          <label className="flex items-center gap-2 text-[11px] text-slate-400">
+          <label className="flex items-center gap-2 text-[11px] text-ink-400">
             <span className="hidden sm:inline">Company</span>
             <select
               value={user.company_id}
               disabled={isSwitching || state.isBusy}
               onChange={handleSwitch}
               aria-label="Switch company"
-              className="max-w-44 rounded-lg border border-slate-700 bg-slate-950/70 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-60"
+              className="max-w-44 rounded-lg border border-ink-700 bg-ink-950/70 px-2 py-1.5 text-xs text-ink-100 outline-none focus:border-brand-400 disabled:opacity-60"
             >
               {options.map((membership) => (
                 <option key={membership.id} value={membership.company_id}>
@@ -73,12 +73,12 @@ export function AuthBar() {
             {switchError || state.error}
           </span>
         )}
-        {isSwitching && <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />}
+        {isSwitching && <Loader2 className="h-4 w-4 animate-spin text-brand-300" />}
         <button
           type="button"
           onClick={handleLogout}
           disabled={state.isBusy}
-          className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/40 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-rose-500/30 hover:text-rose-300 disabled:opacity-60"
+          className="flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-800/40 px-2.5 py-1.5 text-xs font-medium text-ink-300 transition-colors hover:border-rose-500/30 hover:text-rose-300 disabled:opacity-60"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Sign out</span>

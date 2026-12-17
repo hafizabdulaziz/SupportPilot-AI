@@ -46,15 +46,15 @@ const MetricCard: React.FC<{
   hint: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = ({ label, value, hint, icon: Icon }) => (
-  <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3.5">
+  <div className="rounded-xl border border-ink-800 bg-ink-900/50 p-3.5">
     <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] font-medium text-slate-400">{label}</span>
-      <Icon className="h-3.5 w-3.5 text-indigo-400" />
+      <span className="text-[11px] font-medium text-ink-400">{label}</span>
+      <Icon className="h-3.5 w-3.5 text-brand-300" />
     </div>
-    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-100">
+    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-ink-100">
       {formatNumber(value)}
     </div>
-    <div className="mt-0.5 text-[10px] text-slate-500">{hint}</div>
+    <div className="mt-0.5 text-[10px] text-ink-500">{hint}</div>
   </div>
 );
 
@@ -64,19 +64,19 @@ const Breakdown: React.FC<{
 }> = ({ title, entries }) => {
   const total = entries.reduce((sum, entry) => sum + entry.value, 0);
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-      <h4 className="text-xs font-semibold text-slate-200">{title}</h4>
+    <div className="rounded-xl border border-ink-800 bg-ink-900/50 p-3">
+      <h4 className="text-xs font-semibold text-ink-200">{title}</h4>
       {total === 0 ? (
-        <p className="mt-2 text-[11px] text-slate-500">No executions in this window.</p>
+        <p className="mt-2 text-[11px] text-ink-500">No executions in this window.</p>
       ) : (
         <div className="mt-2 space-y-1.5">
           {entries.map((entry) => (
             <div key={entry.label} className="space-y-0.5">
-              <div className="flex items-center justify-between text-[10px] text-slate-400">
+              <div className="flex items-center justify-between text-[10px] text-ink-400">
                 <span>{entry.label}</span>
                 <span className="font-mono">{entry.value}</span>
               </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+              <div className="h-1.5 overflow-hidden rounded-full bg-ink-800">
                 <div
                   className={`h-full rounded-full ${entry.className}`}
                   style={{ width: `${Math.round((entry.value / total) * 100)}%` }}
@@ -98,14 +98,14 @@ const AnalyticsChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analytics
   );
   const labelEvery = points.length <= 14 ? 1 : 5;
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+    <div className="rounded-xl border border-ink-800 bg-ink-900/50 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-xs font-semibold text-slate-200">
+        <h4 className="text-xs font-semibold text-ink-200">
           Daily activity ({analytics.window_days} days)
         </h4>
-        <div className="flex items-center gap-3 text-[10px] text-slate-400">
+        <div className="flex items-center gap-3 text-[10px] text-ink-400">
           <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-sm bg-indigo-500/70" /> Agent
+            <span className="h-2 w-2 rounded-sm bg-brand-400/70" /> Agent
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-sm bg-emerald-500/70" /> Workflow
@@ -121,7 +121,7 @@ const AnalyticsChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analytics
           >
             <div className="flex h-20 w-full items-end justify-center gap-px">
               <div
-                className="w-1/2 rounded-t bg-indigo-500/70"
+                className="w-1/2 rounded-t bg-brand-400/70"
                 style={{ height: `${(point.agent_executions / maxValue) * 100}%` }}
               />
               <div
@@ -129,7 +129,7 @@ const AnalyticsChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analytics
                 style={{ height: `${(point.workflow_executions / maxValue) * 100}%` }}
               />
             </div>
-            <span className="h-3 truncate text-[8px] text-slate-500">
+            <span className="h-3 truncate text-[8px] text-ink-500">
               {index % labelEvery === 0 ? point.date.slice(5) : ''}
             </span>
           </div>
@@ -181,13 +181,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-base font-semibold text-slate-100">Operations Dashboard</h1>
-          <p className="mt-0.5 text-[11px] text-slate-400">
+          <h1 className="text-base font-semibold text-ink-100">Operations Dashboard</h1>
+          <p className="mt-0.5 text-[11px] text-ink-400">
             Real tenant-scoped metrics from your company&apos;s persisted support data.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950/70 p-0.5">
+          <div className="flex items-center gap-1 rounded-lg border border-ink-700 bg-ink-950/70 p-0.5">
             {WINDOWS.map((window) => (
               <button
                 key={window}
@@ -195,8 +195,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
                 onClick={() => setDays(window)}
                 className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
                   days === window
-                    ? 'bg-indigo-600/30 text-indigo-200'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-brand-500/30 text-brand-100'
+                    : 'text-ink-400 hover:text-ink-200'
                 }`}
               >
                 {window}d
@@ -207,7 +207,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
             type="button"
             onClick={() => void load(days)}
             disabled={summaryState.status === 'loading'}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:border-slate-600 hover:text-slate-100 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[11px] font-medium text-ink-300 hover:border-ink-600 hover:text-ink-100 disabled:opacity-50"
           >
             {summaryState.status === 'loading' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -237,7 +237,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/40 px-3 py-6 text-xs text-slate-400">
+        <div className="flex items-center gap-2 rounded-xl border border-ink-800 bg-ink-900/40 px-3 py-6 text-xs text-ink-400">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading dashboard…
         </div>
       ) : summary ? (
@@ -300,7 +300,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
                 { label: 'Completed', value: summary.agents.completed, className: 'bg-emerald-500/70' },
                 { label: 'Failed', value: summary.agents.failed, className: 'bg-rose-500/70' },
                 { label: 'Timed out', value: summary.agents.timed_out, className: 'bg-amber-500/70' },
-                { label: 'Running', value: summary.agents.running, className: 'bg-indigo-500/70' },
+                { label: 'Running', value: summary.agents.running, className: 'bg-brand-400/70' },
               ]}
             />
             <Breakdown
@@ -310,19 +310,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
                 { label: 'Requires approval', value: summary.workflows.requires_approval, className: 'bg-amber-500/70' },
                 { label: 'Failed', value: summary.workflows.failed, className: 'bg-rose-500/70' },
                 { label: 'Timed out', value: summary.workflows.timed_out, className: 'bg-orange-500/70' },
-                { label: 'Rejected', value: summary.workflows.rejected, className: 'bg-slate-500/70' },
+                { label: 'Rejected', value: summary.workflows.rejected, className: 'bg-ink-500/70' },
               ]}
             />
-            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-              <h4 className="text-xs font-semibold text-slate-200">Integration health</h4>
+            <div className="rounded-xl border border-ink-800 bg-ink-900/50 p-3">
+              <h4 className="text-xs font-semibold text-ink-200">Integration health</h4>
               <ul className="mt-2 space-y-1.5">
                 {summary.integrations.map((integration) => (
                   <li
                     key={integration.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/50 px-2 py-1.5"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-ink-800 bg-ink-950/50 px-2 py-1.5"
                   >
-                    <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-300">
-                      <Wrench className="h-3 w-3 shrink-0 text-slate-500" />
+                    <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-ink-300">
+                      <Wrench className="h-3 w-3 shrink-0 text-ink-500" />
                       <span className="truncate">{integration.name}</span>
                     </span>
                     <StatusPill status={integration.status} />
@@ -330,7 +330,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
                 ))}
               </ul>
               {summary.integrations.some((item) => item.last_test_error_code) && (
-                <p className="mt-2 text-[10px] text-slate-500">
+                <p className="mt-2 text-[10px] text-ink-500">
                   Last error:{' '}
                   {
                     summary.integrations.find((item) => item.last_test_error_code)
@@ -339,20 +339,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
                 </p>
               )}
             </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-              <h4 className="text-xs font-semibold text-slate-200">Window</h4>
+            <div className="rounded-xl border border-ink-800 bg-ink-900/50 p-3">
+              <h4 className="text-xs font-semibold text-ink-200">Window</h4>
               <dl className="mt-2 space-y-1.5 text-[11px]">
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Generated</dt>
-                  <dd className="text-slate-300">{formatDateTime(summary.generated_at)}</dd>
+                  <dt className="text-ink-400">Generated</dt>
+                  <dd className="text-ink-300">{formatDateTime(summary.generated_at)}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Window</dt>
-                  <dd className="text-slate-300">{summary.window_days} days</dd>
+                  <dt className="text-ink-400">Window</dt>
+                  <dd className="text-ink-300">{summary.window_days} days</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-slate-400">Last agent run</dt>
-                  <dd className="text-slate-300">
+                  <dt className="text-ink-400">Last agent run</dt>
+                  <dd className="text-ink-300">
                     {formatDateTime(summary.agents.last_execution_at)}
                   </dd>
                 </div>
@@ -361,12 +361,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
                 {summary.unavailable_metrics.map((metric) => (
                   <div
                     key={metric.key}
-                    className="rounded-lg border border-slate-800 bg-slate-950/50 px-2 py-1.5"
+                    className="rounded-lg border border-ink-800 bg-ink-950/50 px-2 py-1.5"
                   >
-                    <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-400">
+                    <div className="flex items-center gap-1.5 text-[10px] font-medium text-ink-400">
                       <Clock className="h-3 w-3" /> {metric.key} · not tracked
                     </div>
-                    <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500">
+                    <p className="mt-0.5 text-[10px] leading-relaxed text-ink-500">
                       {metric.reason}
                     </p>
                   </div>
@@ -381,12 +381,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ request }) => {
             <p className="text-[11px] text-rose-300">{analyticsState.error}</p>
           ) : null}
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+          <div className="rounded-xl border border-ink-800 bg-ink-900/50 p-3">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                <Activity className="h-3.5 w-3.5 text-indigo-400" /> Recent activity
+              <h4 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
+                <Activity className="h-3.5 w-3.5 text-brand-300" /> Recent activity
               </h4>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-[10px] text-ink-500">
                 Membership/company events visible to owner/admin only
               </span>
             </div>

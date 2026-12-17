@@ -11,14 +11,14 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
   const isUser = message.sender === 'user';
 
   return (
-    <div className={`flex w-full gap-4 px-4 py-6 ${isUser ? 'bg-slate-900/40' : 'bg-slate-900/80'} border-b border-slate-800/60`}>
+    <div className={`flex w-full gap-4 px-4 py-6 ${isUser ? 'bg-ink-900/40' : 'bg-ink-900/80'} border-b border-ink-800/60`}>
       <div className="mx-auto flex max-w-4xl w-full gap-4 items-start">
         {/* Avatar */}
         <div
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-md ${
             isUser
-              ? 'bg-gradient-to-br from-indigo-500 to-indigo-700 text-white'
-              : 'bg-gradient-to-br from-slate-800 to-slate-900 border border-indigo-500/30 text-indigo-400'
+              ? 'bg-gradient-to-br from-brand-400 to-brand-600 text-white'
+              : 'bg-gradient-to-br from-ink-800 to-ink-900 border border-brand-400/30 text-brand-300'
           }`}
         >
           {isUser ? <User className="h-4 w-4" /> : <Bot className="h-5 w-5" />}
@@ -27,10 +27,10 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
         {/* Message Content */}
         <div className="flex-1 space-y-2 overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-300">
+            <span className="text-xs font-semibold text-ink-300">
               {isUser ? 'You' : 'SupportPilot AI'}
             </span>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-ink-400">
               {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           </div>
@@ -39,8 +39,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
           <div
             className={`text-sm leading-relaxed rounded-2xl p-4 ${
               isUser
-                ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/10'
-                : 'bg-slate-800/80 border border-slate-700/60 text-slate-100 shadow-sm'
+                ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/10'
+                : 'bg-ink-800/80 border border-ink-700/60 text-ink-100 shadow-sm'
             }`}
           >
             <div className="whitespace-pre-wrap break-words">{message.text}</div>
@@ -56,27 +56,27 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {message.agentId && (
                   <span
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 border border-slate-700/70 px-2.5 py-1 text-[11px] font-medium text-slate-300"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-ink-800/80 border border-ink-700/70 px-2.5 py-1 text-[11px] font-medium text-ink-300"
                     title={message.executionId ? `Execution ${message.executionId}` : undefined}
                   >
-                    <Bot className="h-3.5 w-3.5 text-indigo-400" />
+                    <Bot className="h-3.5 w-3.5 text-brand-300" />
                     Agent: {message.agentName || message.agentId}
                   </span>
                 )}
                 {message.category && (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-1 text-[11px] font-medium text-indigo-300">
-                    <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-brand-400/10 border border-brand-400/20 px-2.5 py-1 text-[11px] font-medium text-brand-200">
+                    <span className="h-1.5 w-1.5 rounded-full bg-brand-300" />
                     Category: {message.category}
                   </span>
                 )}
                 {message.toolsUsed && message.toolsUsed.length > 0 && (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 border border-slate-700/70 px-2.5 py-1 text-[11px] font-medium text-slate-400">
-                    <Wrench className="h-3 w-3 text-indigo-400" />
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-ink-800/80 border border-ink-700/70 px-2.5 py-1 text-[11px] font-medium text-ink-400">
+                    <Wrench className="h-3 w-3 text-brand-300" />
                     Tools: {message.toolsUsed.join(', ')}
                   </span>
                 )}
                 {message.fallbackUsed && (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 border border-slate-700/70 px-2.5 py-1 text-[11px] font-medium text-slate-400">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-ink-800/80 border border-ink-700/70 px-2.5 py-1 text-[11px] font-medium text-ink-400">
                     Fallback routing used
                   </span>
                 )}
@@ -91,13 +91,13 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
 
           {/* Cited knowledge sources (untrusted reference guidance) */}
           {!isUser && message.sources && message.sources.length > 0 && (
-            <div className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3">
+            <div className="rounded-xl border border-brand-400/20 bg-brand-400/5 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-200">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand-100">
                   <FileText className="h-3.5 w-3.5" />
                   Knowledge sources
                 </span>
-                <span className="text-[10px] text-slate-400">
+                <span className="text-[10px] text-ink-400">
                   Company guidance, not live order or account data
                 </span>
               </div>
@@ -105,23 +105,23 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
                 {message.sources.map((source, index) => (
                   <div
                     key={`${source.document_id}-${source.chunk_index}-${index}`}
-                    className="rounded-lg border border-slate-700/60 bg-slate-900/60 px-2.5 py-2"
+                    className="rounded-lg border border-ink-700/60 bg-ink-900/60 px-2.5 py-2"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-slate-200">
+                      <span className="text-[11px] font-medium text-ink-200">
                         Source {index + 1}: {source.filename}
                       </span>
-                      <span className="rounded-full border border-slate-700 bg-slate-950/60 px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
+                      <span className="rounded-full border border-ink-700 bg-ink-950/60 px-1.5 py-0.5 font-mono text-[9px] text-ink-400">
                         score {Number(source.score).toFixed(3)}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-[10px] text-slate-500">
+                    <p className="mt-0.5 text-[10px] text-ink-500">
                       {source.knowledge_base_name}
                       {source.page_number ? ` · page ${source.page_number}` : ''}
                       {source.section ? ` · section ${source.section}` : ''}
                       {` · chunk ${source.chunk_index}`}
                     </p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
+                    <p className="mt-1 text-[11px] leading-relaxed text-ink-300">
                       {source.snippet}
                     </p>
                   </div>
@@ -132,8 +132,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
 
           {/* Status & Error Handling */}
           {message.status === 'sending' && (
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 pt-1">
-              <Clock className="h-3.5 w-3.5 animate-spin text-indigo-400" />
+            <div className="flex items-center gap-1.5 text-xs text-ink-400 pt-1">
+              <Clock className="h-3.5 w-3.5 animate-spin text-brand-300" />
               <span>Processing with support agent...</span>
             </div>
           )}

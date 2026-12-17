@@ -12,7 +12,7 @@ export function statusPillClass(status?: string | null): string {
   if (['pending', 'pending_invite', 'requires_approval', 'running', 'needs_configuration'].includes(value)) {
     return 'border-amber-500/25 bg-amber-500/10 text-amber-300';
   }
-  return 'border-slate-700 bg-slate-900 text-slate-300';
+  return 'border-ink-700 bg-ink-900 text-ink-300';
 }
 
 export const StatusPill: React.FC<{ status?: string | null }> = ({ status }) => {
