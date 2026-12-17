@@ -428,11 +428,8 @@ def handle_general_support(
 
     if not matched_faqs:
 
-        matched_faqs = faqs[:3]
-
         search_note = (
-            "No specific FAQ keyword match found. "
-            "Providing general FAQs for reference."
+            "No matching FAQ was found in this company's support FAQ. "
         )
 
         requires_human = True
@@ -457,6 +454,9 @@ def handle_general_support(
     context = {
         "search_query": message,
         "search_note": search_note,
+        "faq_matched": bool(matched_faqs),
+        "faq_count": len(matched_faqs),
+        "available_faq_count": len(faqs),
         "faqs": faq_list
     }
 

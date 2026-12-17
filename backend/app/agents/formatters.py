@@ -179,10 +179,12 @@ def format_faq_response(output: ToolOutput) -> str:
     note = ctx.get("search_note") or ""
     faqs = ctx.get("faqs") or []
     if not faqs:
-        return _clip(
-            "I do not have a matching support FAQ for that question. "
-            "Please contact official support for assistance."
+        base = note or (
+            "I could not find a matching FAQ in this company's support knowledge."
         )
+        if output.requires_human_review:
+            base += " A human support follow-up may be needed."
+        return _clip(base)
     lines = []
     for faq in faqs[:3]:
         question = faq.get("question") or ""

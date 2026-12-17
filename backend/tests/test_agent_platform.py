@@ -355,6 +355,52 @@ def test_specialized_agents_execute_through_real_orchestration():
     assert "cannot make changes directly" in order_response["response"].lower()
 
 
+def test_conversational_messages_skip_faq_fallback_and_human_handoff():
+    tenant = seed_tenant()
+    token = login(tenant["email"])
+
+    for message in (
+        "Hi",
+        "Hello there",
+        "My name is Abdul Aziz",
+        "I have a question, can I share?",
+        "What can you do?",
+        "Thanks!",
+    ):
+        response = execute(token, message=message)
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["status"] == "completed"
+        assert data["success"] is True
+        assert data["agent_id"] == "customer_support"
+        assert data["context_type"] == "conversation"
+        assert data["requires_human_review"] is False
+        assert data["handoff_count"] == 0
+        assert data["fallback_used"] is False
+        assert data["tools_used"] == []
+        assert data["response"]
+        # The unrelated seeded FAQ is never injected into small talk.
+        assert "return items within 30 days" not in data["response"].lower()
+
+
+def test_general_support_without_faq_match_does_not_dump_unrelated_faqs():
+    tenant = seed_tenant()
+    token = login(tenant["email"])
+
+    response = execute(token, message="How do I update my billing address?")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["agent_id"] == "customer_support"
+    assert data["context_type"] == "faq_results"
+    assert data["tools_used"] == ["search_faqs"]
+    assert data["handoff_count"] == 0
+    # No keyword match: the seeded return-policy FAQ must not be presented as
+    # if it answered an unrelated billing question.
+    assert "return items within 30 days" not in data["response"].lower()
+    assert "no matching faq" in data["response"].lower()
+    assert data["requires_human_review"] is True
+
+
 def test_execution_status_and_tool_audit_are_tenant_scoped():
     tenant_a = seed_tenant()
     tenant_b = seed_tenant(

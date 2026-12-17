@@ -116,10 +116,14 @@ def synthesize_with_knowledge(
     if not references:
         return _clean_text(base_response, _MAX_RESPONSE_CHARS), (), "tool_only", False
 
+    faq_matched = tool_output.context.get("faq_matched")
     replaced_base = (
         task.agent_id == "customer_support"
         and tool_output.context_type == "faq_results"
-        and bool(tool_output.requires_human_review)
+        and (
+            faq_matched is False
+            or (faq_matched is None and bool(tool_output.requires_human_review))
+        )
     )
     if replaced_base:
         prefix = "Based on the company knowledge base:"

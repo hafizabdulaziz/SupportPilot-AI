@@ -21,6 +21,7 @@ from app.agents.contracts import (
     ToolTimeoutError,
 )
 from app.agents.formatters import FORMATTERS
+from app.agents.conversation import conversational_reply
 from app.agents.rag import synthesize_with_knowledge
 from app.agents.registry import AgentDefinition, AgentRegistry, AgentStatus, BaseAgent
 from app.agents.tools import ToolContext, ToolOutput, ToolRegistry
@@ -205,6 +206,34 @@ class ToolAgent(BaseAgent):
         )
 
 
+class CustomerSupportAgent(ToolAgent):
+    """General support agent with deterministic conversational handling.
+
+    Greetings, introductions and meta questions never enter the FAQ tool and
+    never trigger a human handoff. Real support questions keep the existing
+    FAQ + tenant knowledge path unchanged.
+    """
+
+    def execute(self, task: AgentTask, tools: ToolRegistry) -> AgentResult:
+        reply = conversational_reply(task.message)
+        if reply is not None:
+            return AgentResult(
+                agent_id=self.definition.agent_id,
+                status="completed",
+                success=True,
+                category=task.category,
+                response=reply,
+                context_type="conversation",
+                requires_human_review=False,
+                actions_performed=False,
+                tools_used=(),
+                tool_invocations=(),
+                sources=(),
+                grounding_status="not_applicable",
+            )
+        return super().execute(task, tools)
+
+
 def _definition(
     agent_id: str,
     name: str,
@@ -273,14 +302,17 @@ def build_builtin_agents() -> list[ToolAgent]:
             "search_products",
         ),
     ]
-    return [
-        ToolAgent(
-            definition=spec,
-            tool_name=spec.tools[0],
-            formatter=FORMATTERS[spec.tools[0]],
+    built: list[ToolAgent] = []
+    for spec in specs:
+        agent_class = CustomerSupportAgent if spec.agent_id == "customer_support" else ToolAgent
+        built.append(
+            agent_class(
+                definition=spec,
+                tool_name=spec.tools[0],
+                formatter=FORMATTERS[spec.tools[0]],
+            )
         )
-        for spec in specs
-    ]
+    return built
 
 
 def register_builtin_agents(registry: AgentRegistry) -> None:

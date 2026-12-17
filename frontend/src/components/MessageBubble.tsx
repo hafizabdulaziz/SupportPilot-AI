@@ -81,9 +81,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
                   </span>
                 )}
                 {message.requiresHumanReview && (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-300">
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/20 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300"
+                    title="The automated response may be incomplete; human follow-up is recommended."
+                  >
                     <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                    Forwarded to Human Support Team
+                    Human review recommended
                   </span>
                 )}
               </div>
