@@ -28,7 +28,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
         <div className="flex-1 space-y-2 overflow-hidden">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-ink-300">
-              {isUser ? 'You' : 'SupportPilot AI'}
+              {isUser ? 'You' : 'SupportPilot Agent'}
             </span>
             <span className="text-[11px] text-ink-400">
               {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -39,7 +39,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
           <div
             className={`text-sm leading-relaxed rounded-2xl p-4 ${
               isUser
-                ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/10'
+                ? 'bg-brand-500 text-ink-950 shadow-lg shadow-brand-500/10'
                 : 'bg-ink-800/80 border border-ink-700/60 text-ink-100 shadow-sm'
             }`}
           >

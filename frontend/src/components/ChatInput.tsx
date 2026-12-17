@@ -59,7 +59,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, isLoading, 
               disabled={!input.trim() || isLoading || disabled}
               className={`flex h-10 w-10 items-center justify-center rounded-xl transition-all ${
                 input.trim() && !isLoading && !disabled
-                  ? 'bg-brand-500 text-white shadow-md shadow-brand-500/30 hover:bg-brand-400 active:scale-95'
+                  ? 'bg-brand-500 text-ink-950 shadow-md shadow-brand-500/30 hover:bg-brand-400 active:scale-95'
                   : 'bg-ink-800 text-ink-600 cursor-not-allowed'
               }`}
               title="Send message (Enter)"

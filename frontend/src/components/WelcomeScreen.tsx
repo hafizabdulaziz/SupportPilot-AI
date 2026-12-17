@@ -1,5 +1,5 @@
 import React from 'react';
-import { Package, Truck, RotateCcw, HelpCircle, Sparkles, ArrowRight } from 'lucide-react';
+import { ArrowRight, BookOpen, Package, RotateCcw, Sparkles, Truck } from 'lucide-react';
 
 interface WelcomeScreenProps {
   onSelectPrompt: (promptText: string) => void;
@@ -17,76 +17,73 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onSelectPrompt }) 
   const suggestedPrompts: SuggestedPrompt[] = [
     {
       icon: Package,
-      title: 'Order Status & Tracking',
-      description: 'Check where your order is or inspect item details.',
-      prompt: 'Where is my order #ORD-1001? Can you check its status and shipping details?',
-      badgeColor: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+      title: 'Order help',
+      description: 'Check order status, items or modification eligibility. Have your Order ID ready.',
+      prompt: 'Please check my order status.',
+      badgeColor: 'border-brand-500/25 bg-brand-500/10 text-brand-300',
     },
     {
       icon: Truck,
-      title: 'Delivery Delay',
-      description: 'Inquire about delayed shipments or courier issues.',
-      prompt: 'My delivery for order #ORD-1002 is delayed. Can you check what happened with the courier?',
-      badgeColor: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+      title: 'Delivery question',
+      description: 'Inspect tenant-scoped tracking details and confirmed delivery estimates.',
+      prompt: 'Can you help me with a delivery issue?',
+      badgeColor: 'border-cyan-400/25 bg-cyan-400/10 text-cyan-300',
     },
     {
       icon: RotateCcw,
-      title: 'Returns & Refunds',
-      description: 'Initiate a return request or check refund status.',
-      prompt: 'I want to request a return and refund for order #ORD-1003 because the item was damaged.',
-      badgeColor: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+      title: 'Refund eligibility',
+      description: 'Evaluate the current policy outcome. No refund is issued automatically.',
+      prompt: 'I want to check refund eligibility for my order.',
+      badgeColor: 'border-gold-400/25 bg-gold-400/10 text-gold-300',
     },
     {
-      icon: HelpCircle,
-      title: 'Product Inquiries',
-      description: 'Ask questions about product specifications or compatibility.',
-      prompt: 'Can you help me understand the warranty and compatibility specifications for your smart home hub?',
-      badgeColor: 'bg-purple-500/10 text-purple-400 border-purple-500/20',
+      icon: BookOpen,
+      title: 'Company knowledge',
+      description: 'Search your company FAQ and indexed documents for a policy answer.',
+      prompt: 'What is your return policy?',
+      badgeColor: 'border-violet-500/25 bg-violet-500/10 text-violet-300',
     },
   ];
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center p-6 max-w-4xl mx-auto w-full">
-      {/* Hero Icon */}
-      <div className="relative mb-6">
-        <div className="absolute -inset-1 rounded-3xl bg-gradient-to-r from-brand-400 to-purple-600 opacity-30 blur-xl animate-pulse" />
-        <div className="relative flex h-20 w-20 items-center justify-center rounded-2xl border border-brand-400/30 bg-ink-900 text-brand-300 shadow-2xl">
-          <Sparkles className="h-10 w-10 text-brand-300" />
+    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center p-6">
+      <div className="relative mb-5">
+        <div className="absolute -inset-1 animate-pulse rounded-3xl bg-gradient-to-r from-brand-400 to-violet-500 opacity-25 blur-xl motion-reduce:animate-none" />
+        <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl border border-brand-500/25 bg-ink-900 text-brand-300 shadow-2xl">
+          <Sparkles className="h-8 w-8" />
         </div>
       </div>
 
-      {/* Title & Description */}
-      <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-ink-100 text-center mb-3">
-        How can I help you today?
+      <h2 className="mb-2 text-center text-xl font-semibold tracking-tight text-ink-100 md:text-2xl">
+        How can I help today?
       </h2>
-      <p className="text-sm md:text-base text-ink-400 text-center max-w-lg mb-10 leading-relaxed">
-        Welcome to <span className="text-brand-300 font-medium">SupportPilot AI</span>. I am your automated customer support assistant, ready to assist with orders, delivery tracking, refunds, and product inquiries.
+      <p className="mb-8 max-w-lg text-center text-xs leading-relaxed text-ink-400 md:text-sm">
+        Ask about orders, delivery, refunds, products or your company&apos;s support knowledge.
+        Include an Order ID when you have one so the agent can verify the right records.
       </p>
 
-      {/* Suggested Prompts Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
-        {suggestedPrompts.map((item, index) => {
+      <div className="grid w-full grid-cols-1 gap-3 md:grid-cols-2">
+        {suggestedPrompts.map((item) => {
           const IconComponent = item.icon;
           return (
             <button
-              key={index}
+              key={item.title}
+              type="button"
               onClick={() => onSelectPrompt(item.prompt)}
-              className="group relative flex flex-col text-left p-5 rounded-2xl border border-ink-800 bg-ink-900/60 hover:bg-ink-900 hover:border-brand-400/40 transition-all duration-200 shadow-sm hover:shadow-xl hover:shadow-brand-400/5"
+              className="group relative flex flex-col rounded-2xl border border-ink-800 bg-ink-900/60 p-4 text-left shadow-sm transition-all duration-200 hover:border-brand-500/30 hover:bg-ink-900 hover:shadow-lg hover:shadow-brand-500/5"
             >
-              <div className="flex items-center justify-between mb-3">
-                <div className={`p-2.5 rounded-xl border ${item.badgeColor}`}>
-                  <IconComponent className="h-5 w-5" />
+              <div className="mb-3 flex items-center justify-between">
+                <div className={`rounded-xl border p-2 ${item.badgeColor}`}>
+                  <IconComponent className="h-4 w-4" />
                 </div>
-                <div className="rounded-full bg-ink-800 p-1.5 text-ink-400 group-hover:bg-brand-500 group-hover:text-white transition-all">
+                <div className="rounded-full bg-ink-800 p-1.5 text-ink-400 transition-all group-hover:bg-brand-500 group-hover:text-ink-950">
                   <ArrowRight className="h-3.5 w-3.5" />
                 </div>
               </div>
-              <h3 className="text-sm font-semibold text-ink-200 group-hover:text-brand-200 transition-colors mb-1">
+              <h3 className="mb-1 text-xs font-semibold text-ink-200 transition-colors group-hover:text-brand-200">
                 {item.title}
               </h3>
-              <p className="text-xs text-ink-400 leading-relaxed">
-                {item.description}
-              </p>
+              <p className="text-[10px] leading-relaxed text-ink-400">{item.description}</p>
             </button>
           );
         })}
