@@ -36,7 +36,6 @@ import { listAgentExecutions } from '../services/agentService';
 import { asyncReducer, initialAsyncState } from '../services/asyncState';
 import { useSystemHealth } from '../hooks/useSystemHealth';
 import {
-  displayNameFromEmail,
   formatDateTime,
   formatDurationMs,
   formatNumber,
@@ -476,7 +475,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const loading = summaryState.status === 'loading' && summary === null;
   const enabledWorkflows = workflows.filter((workflow) => workflow.enabled && workflow.available);
   const availableAgents = agents.filter((agent) => agent.available);
-  const name = displayNameFromEmail(user.email);
 
   const lastExecutionFor = (agentId: string): AgentExecutionOut | undefined =>
     executions?.find(
@@ -505,7 +503,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Sparkles className="h-3 w-3" /> Operations overview
             </p>
             <h1 className="mt-3 text-2xl font-semibold tracking-tight text-ink-100 sm:text-3xl">
-              Welcome back, {name}!
+              Welcome back!
             </h1>
             <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-ink-400 sm:text-sm">
               Your AI support operations at a glance. Every metric below is derived from

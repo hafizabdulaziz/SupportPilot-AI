@@ -17,7 +17,6 @@ import type { AgentOut } from '../../types.ts';
 import type { MeResponse } from '../../auth/types.ts';
 import type { NavItemDefinition, ViewId } from '../../navigation.ts';
 import { useSystemHealth } from '../../hooks/useSystemHealth.ts';
-import { displayNameFromEmail, initialsFromEmail } from '../../utils/format.ts';
 import { CommandPalette, type CommandItem } from './CommandPalette.tsx';
 
 interface TopBarProps {
@@ -121,8 +120,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, [agents, navItems, onNavigate]);
 
   const memberships = user.memberships.filter((membership) => membership.status === 'active');
-  const name = displayNameFromEmail(user.email);
-  const initials = initialsFromEmail(user.email);
 
   const toggleFullscreen = async () => {
     try {
@@ -234,11 +231,11 @@ export const TopBar: React.FC<TopBarProps> = ({
               aria-expanded={userMenuOpen}
               className="flex items-center gap-2 rounded-xl border border-ink-800 bg-ink-900/60 py-1 pl-1 pr-1.5 transition-colors hover:border-ink-700 sm:pr-2"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-500/15 text-[10px] font-semibold text-brand-200">
-                {initials}
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-500/15 text-brand-200">
+                <CircleUserRound className="h-4 w-4" />
               </span>
               <span className="hidden max-w-28 min-w-0 text-left md:block">
-                <span className="block truncate text-[11px] font-medium text-ink-200">{name}</span>
+                <span className="block truncate text-[11px] font-medium text-ink-200">Account</span>
                 <span className="block truncate text-[9px] capitalize text-ink-500">
                   {user.role}
                 </span>
@@ -254,12 +251,16 @@ export const TopBar: React.FC<TopBarProps> = ({
               >
                 <div className="border-b border-ink-800 p-3">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500/15 text-xs font-semibold text-brand-200">
-                      {initials}
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500/15 text-brand-200">
+                      <CircleUserRound className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-medium text-ink-100">{name}</div>
-                      <div className="truncate text-[10px] text-ink-500">{user.email}</div>
+                      <div className="truncate text-xs font-medium text-ink-100">
+                        {user.email}
+                      </div>
+                      <div className="truncate text-[10px] capitalize text-ink-500">
+                        {user.role} account
+                      </div>
                     </div>
                   </div>
                   <div className="mt-2 flex items-center gap-1.5 text-[10px] text-ink-500">

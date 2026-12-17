@@ -64,7 +64,7 @@ describe('AppSidebar', () => {
       />,
     );
 
-    expect(screen.getByText('Abdul Aziz')).toBeTruthy();
+    expect(screen.getByText('abdul.aziz@example.com')).toBeTruthy();
     expect(screen.getByText(/owner · SupportPilot Demo/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close navigation' }));

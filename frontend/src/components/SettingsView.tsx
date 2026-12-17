@@ -15,6 +15,7 @@ import {
   Settings2,
   ShieldCheck,
   Trash2,
+  UserRound,
   Users,
   Workflow,
 } from 'lucide-react';
@@ -26,7 +27,6 @@ import { getCompanyProfile } from '../services/companyService';
 import { clearConversations } from '../services/conversationStorage';
 import { asyncReducer, initialAsyncState } from '../services/asyncState';
 import { canManageCompany } from '../services/permissions';
-import { displayNameFromEmail } from '../utils/format';
 import { StatusPill } from './StatusPill';
 import {
   ErrorBanner,
@@ -161,16 +161,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             description="Read-only identity from your authenticated session."
           >
             <div className="flex items-center gap-3">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-brand-500/25 bg-brand-500/10 text-sm font-semibold text-brand-200">
-                {displayNameFromEmail(user.email)
-                  .split(' ')
-                  .slice(0, 2)
-                  .map((part) => part.charAt(0).toUpperCase())
-                  .join('')}
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-brand-500/25 bg-brand-500/10 text-brand-200">
+                <UserRound className="h-5 w-5" />
               </span>
               <div className="min-w-0">
                 <div className="truncate text-sm font-medium text-ink-100">
-                  {displayNameFromEmail(user.email)}
+                  Signed-in account
                 </div>
                 <div className="truncate text-[11px] text-ink-500">{user.email}</div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">

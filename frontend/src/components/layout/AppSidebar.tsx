@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, ShieldCheck, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ShieldCheck, UserRound, X } from 'lucide-react';
 import type { MeResponse } from '../../auth/types.ts';
 import {
   NAV_GROUP_LABELS,
@@ -7,7 +7,6 @@ import {
   type NavItemDefinition,
   type ViewId,
 } from '../../navigation.ts';
-import { initialsFromEmail, displayNameFromEmail } from '../../utils/format.ts';
 import { SupportPilotLogo } from '../ui/Logo.tsx';
 
 interface AppSidebarProps {
@@ -33,9 +32,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   mobileOpen,
   onCloseMobile,
 }) => {
-  const name = displayNameFromEmail(user.email);
-  const initials = initialsFromEmail(user.email);
-
   const handleNavigate = (view: ViewId) => {
     onNavigate(view);
     onCloseMobile();
@@ -194,14 +190,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             }`}
           >
             <span
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-brand-500/25 bg-brand-500/10 text-[11px] font-semibold text-brand-200"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-brand-500/25 bg-brand-500/10 text-brand-200"
               aria-hidden="true"
             >
-              {initials}
+              <UserRound className="h-4 w-4" />
             </span>
             <div className={`min-w-0 flex-1 ${collapsed ? 'lg:hidden' : ''}`}>
               <div className="truncate text-[11px] font-medium text-ink-200" title={user.email}>
-                {name}
+                {user.email}
               </div>
               <div className="truncate text-[10px] capitalize text-ink-500">
                 {user.role} · {user.company_name}
