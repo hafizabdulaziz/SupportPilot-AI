@@ -750,6 +750,7 @@ class DashboardAgentMetrics(BaseModel):
     timed_out: int
     running: int
     requires_human_review: int
+    average_duration_ms: Optional[float] = None
     last_execution_at: Optional[datetime] = None
 
 

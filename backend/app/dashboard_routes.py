@@ -350,6 +350,15 @@ def _agent_metrics(db: Session, company_id: int, since: datetime) -> DashboardAg
         .filter(AgentExecution.company_id == company_id)
         .scalar()
     )
+    average_duration_ms = (
+        db.query(func.avg(AgentExecution.duration_ms))
+        .filter(
+            AgentExecution.company_id == company_id,
+            AgentExecution.created_at >= since,
+            AgentExecution.duration_ms.isnot(None),
+        )
+        .scalar()
+    )
     return DashboardAgentMetrics(
         total_executions=sum(counts.values()),
         completed=counts.get("completed", 0),
@@ -362,6 +371,9 @@ def _agent_metrics(db: Session, company_id: int, since: datetime) -> DashboardAg
             company_id,
             AgentExecution.requires_human_review.is_(True),
             since=since,
+        ),
+        average_duration_ms=(
+            float(average_duration_ms) if average_duration_ms is not None else None
         ),
         last_execution_at=last_execution_at,
     )

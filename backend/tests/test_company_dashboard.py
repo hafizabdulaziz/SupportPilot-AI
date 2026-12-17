@@ -573,6 +573,7 @@ def seed_operational_data(tenant: dict, other_company_id: int) -> None:
                     agent_id="customer_support",
                     status=status_value,
                     requires_human_review=status_value == "completed",
+                    duration_ms=1000 + index * 500,
                     created_at=now - timedelta(days=1),
                     completed_at=now - timedelta(days=1),
                 )
@@ -586,6 +587,7 @@ def seed_operational_data(tenant: dict, other_company_id: int) -> None:
                 user_id=tenant["user_id"],
                 agent_id="order_support",
                 status="failed",
+                duration_ms=999,
                 created_at=now,
             )
         )
@@ -711,6 +713,7 @@ def test_dashboard_summary_is_tenant_scoped_and_accurate():
     assert body["agents"]["failed"] == 1
     assert body["agents"]["timed_out"] == 1
     assert body["agents"]["requires_human_review"] == 2
+    assert body["agents"]["average_duration_ms"] == 1750.0
     assert body["agents"]["last_execution_at"] is not None
     assert body["workflows"]["total_executions"] == 2
     assert body["workflows"]["completed"] == 1
@@ -741,6 +744,7 @@ def test_dashboard_summary_is_tenant_scoped_and_accurate():
     ).json()
     assert other_body["agents"]["total_executions"] == 1
     assert other_body["agents"]["failed"] == 1
+    assert other_body["agents"]["average_duration_ms"] == 999.0
     assert other_body["workflows"]["total_executions"] == 0
     assert other_body["knowledge"]["documents"] == 0
 
