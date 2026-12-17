@@ -1,5 +1,5 @@
-import React from 'react';
-import { Plus, MessageSquare, Trash2, X, Headphones, ShieldCheck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { MessageSquare, Plus, Search, Trash2, X } from 'lucide-react';
 import { Conversation } from '../types';
 
 interface SidebarProps {
@@ -13,6 +13,7 @@ interface SidebarProps {
   onClose: () => void;
 }
 
+/** Secondary conversation rail inside the Support Workspace. */
 export const Sidebar: React.FC<SidebarProps> = ({
   conversations,
   activeConversationId,
@@ -23,130 +24,137 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   onClose,
 }) => {
+  const [query, setQuery] = useState('');
+  const filtered = useMemo(() => {
+    const value = query.trim().toLowerCase();
+    if (!value) return conversations;
+    return conversations.filter((conversation) =>
+      conversation.title.toLowerCase().includes(value),
+    );
+  }, [conversations, query]);
+
   return (
     <>
-      {/* Mobile backdrop */}
       {isOpen && (
         <div
           onClick={onClose}
-          className="fixed inset-0 z-45 bg-ink-950/80 backdrop-blur-sm lg:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-ink-950/80 backdrop-blur-sm xl:hidden"
           aria-hidden="true"
         />
       )}
 
-      {/* Sidebar container */}
       <aside
-        aria-label="Conversation History"
-        className={`fixed inset-y-0 left-0 z-50 flex w-80 flex-col border-r border-ink-800 bg-ink-900 transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
+        aria-label="Conversation history"
+        className={`fixed inset-y-0 left-0 z-50 flex w-[290px] flex-col border-r border-ink-800/80 bg-ink-900 transition-transform duration-300 ease-in-out xl:static xl:z-auto xl:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        {/* Header */}
-        <div className="flex h-16 items-center justify-between border-b border-ink-800 px-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500/20 border border-brand-400/30 text-brand-300 shadow-inner">
-              <Headphones className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-sm font-semibold text-ink-100">SupportPilot AI</h1>
-              <div className="flex items-center gap-1.5 text-xs text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Agent Platform Active</span>
-              </div>
-            </div>
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-ink-800/70 px-3.5">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-brand-400" />
+            <h2 className="text-xs font-semibold text-ink-100">Conversations</h2>
+            <span className="rounded-full border border-ink-700 bg-ink-950 px-1.5 py-0.5 font-mono text-[9px] text-ink-500">
+              {conversations.length}
+            </span>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-200 lg:hidden"
-            title="Close sidebar"
+            className="rounded-lg p-1.5 text-ink-400 hover:bg-ink-800 hover:text-ink-100 xl:hidden"
+            title="Close conversations"
+            aria-label="Close conversations"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* New Chat Button */}
-        <div className="p-4">
+        <div className="space-y-2 p-3">
           <button
             onClick={() => {
               onNewConversation();
               onClose();
             }}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-medium text-white shadow-lg shadow-brand-500/20 transition-all hover:bg-brand-400 active:scale-[0.98]"
+            className="sp-btn-primary w-full py-2 text-xs"
           >
-            <Plus className="h-4 w-4" />
-            <span>New Conversation</span>
+            <Plus className="h-3.5 w-3.5" />
+            New conversation
           </button>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-ink-500" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter conversations…"
+              aria-label="Filter conversations"
+              className="sp-input py-1.5 pl-8 text-[11px]"
+            />
+          </div>
         </div>
 
-        {/* Conversation List */}
-        <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
-          <div className="px-3 py-1.5 text-xs font-medium uppercase tracking-wider text-ink-400">
-            Recent Support Sessions
-          </div>
-
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 sp-scroll">
           {conversations.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-              <div className="rounded-full bg-ink-800/50 p-3 text-ink-500 mb-3">
-                <MessageSquare className="h-6 w-6" />
+            <div className="flex flex-col items-center justify-center px-4 py-10 text-center">
+              <div className="mb-2 rounded-full bg-ink-800/60 p-2.5 text-ink-500">
+                <MessageSquare className="h-5 w-5" />
               </div>
-              <p className="text-sm font-medium text-ink-400">No conversations yet</p>
-              <p className="text-xs text-ink-400 mt-1">Start a new chat to inquire about orders, deliveries, or refunds.</p>
+              <p className="text-xs font-medium text-ink-400">No conversations yet</p>
+              <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
+                Start a conversation to ask about orders, deliveries, refunds or product questions.
+              </p>
             </div>
+          ) : filtered.length === 0 ? (
+            <p className="px-3 py-6 text-center text-[10px] text-ink-500">
+              No conversation matches “{query}”.
+            </p>
           ) : (
-            conversations.map((conv) => {
-              const isActive = conv.id === activeConversationId;
-              return (
-                <div
-                  key={conv.id}
-                  onClick={() => {
-                    onSelectConversation(conv.id);
-                    onClose();
-                  }}
-                  className={`group relative flex cursor-pointer items-center justify-between rounded-xl px-3 py-3 text-sm transition-all ${
-                    isActive
-                      .toString() === 'true'
-                      ? 'bg-brand-500/15 border border-brand-400/30 text-ink-100 font-medium'
-                      : 'text-ink-300 hover:bg-ink-800/60 hover:text-ink-100'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 truncate pr-8">
-                    <MessageSquare className={`h-4 w-4 shrink-0 ${isActive ? 'text-brand-300' : 'text-ink-400'}`} />
-                    <span className="truncate">{conv.title}</span>
-                  </div>
-                  <button
-                    onClick={(e) => onDeleteConversation(conv.id, e)}
-                    className="absolute right-2.5 rounded-lg p-1 text-ink-400 opacity-0 hover:bg-ink-700 hover:text-rose-400 group-hover:opacity-100 transition-all"
-                    title="Delete conversation"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              );
-            })
+            <ul className="space-y-0.5">
+              {filtered.map((conv) => {
+                const isActive = conv.id === activeConversationId;
+                return (
+                  <li key={conv.id}>
+                    <div
+                      onClick={() => {
+                        onSelectConversation(conv.id);
+                        onClose();
+                      }}
+                      className={`group relative flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs transition-colors ${
+                        isActive
+                          ? 'border border-brand-500/25 bg-brand-500/10 font-medium text-ink-100'
+                          : 'border border-transparent text-ink-300 hover:bg-ink-800/60 hover:text-ink-100'
+                      }`}
+                    >
+                      <MessageSquare
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isActive ? 'text-brand-400' : 'text-ink-500'
+                        }`}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{conv.title}</span>
+                      <button
+                        onClick={(event) => onDeleteConversation(conv.id, event)}
+                        className="shrink-0 rounded-lg p-1 text-ink-500 opacity-0 transition-all hover:bg-ink-700 hover:text-rose-300 group-hover:opacity-100 focus:opacity-100"
+                        title="Delete conversation"
+                        aria-label={`Delete ${conv.title}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
 
-        {/* Footer info & Clear All */}
         {conversations.length > 0 && (
-          <div className="border-t border-ink-800 p-4">
+          <div className="shrink-0 border-t border-ink-800/70 p-3">
             <button
               onClick={onClearAll}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-ink-700/60 bg-ink-800/30 px-3 py-2 text-xs font-medium text-ink-400 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-400 transition-all"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-ink-800 bg-ink-950/40 px-3 py-1.5 text-[10px] font-medium text-ink-400 transition-colors hover:border-danger/30 hover:bg-danger/10 hover:text-rose-300"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Clear History</span>
+              <Trash2 className="h-3 w-3" />
+              Clear conversation history
             </button>
           </div>
         )}
-
-        {/* System security badge */}
-        <div className="border-t border-ink-800/60 px-4 py-3 bg-ink-950/40 flex items-center justify-between text-[11px] text-ink-400">
-          <span className="flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Webhook Connected</span>
-          </span>
-          <span className="font-mono text-ink-500">v1.0.0</span>
-        </div>
       </aside>
     </>
   );

@@ -59,9 +59,13 @@ interface AutomationPanelProps {
   canExecute: boolean;
   request: AuthorizedRequest;
   onClose: () => void;
+  /** Render as an in-shell module page instead of a modal overlay. */
+  inline?: boolean;
+  /** Tab to open first (e.g. Workflows or Integrations from the sidebar). */
+  initialTab?: TabId;
 }
 
-type TabId = 'integrations' | 'workflows' | 'approvals' | 'executions' | 'webhooks';
+export type TabId = 'integrations' | 'workflows' | 'approvals' | 'executions' | 'webhooks';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'integrations', label: 'Integrations' },
@@ -112,8 +116,10 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({
   canExecute,
   request,
   onClose,
+  inline = false,
+  initialTab = 'integrations',
 }) => {
-  const [activeTab, setActiveTab] = useState<TabId>('integrations');
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -237,14 +243,20 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setActiveTab('integrations');
+    const tab = initialTab;
+    setActiveTab(tab);
     setMessage(null);
     setError(null);
     setExecutionDetail(null);
-    void refreshIntegrations();
-    // Intentionally reload only when the panel opens; request is session-scoped.
+    if (tab === 'integrations') void refreshIntegrations();
+    else if (tab === 'workflows') void refreshWorkflows();
+    else if (tab === 'approvals') void refreshApprovals();
+    else if (tab === 'executions') void refreshExecutions();
+    else if (tab === 'webhooks') void refreshWebhooks();
+    // Intentionally reload only when the panel opens or its target tab changes;
+    // request is session-scoped and the refresh helpers are re-created locally.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, initialTab]);
 
   if (!open) return null;
 
@@ -569,46 +581,59 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-3 backdrop-blur-sm sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Automation and integrations"
+      className={
+        inline
+          ? 'flex h-full min-h-0 w-full flex-col'
+          : 'fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-3 backdrop-blur-sm sm:p-4'
+      }
+      role={inline ? undefined : 'dialog'}
+      aria-modal={inline ? undefined : true}
+      aria-label={inline ? undefined : 'Automation and integrations'}
     >
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-ink-800 bg-ink-950 shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-ink-800 bg-ink-900/80 px-5 py-4">
+      <div
+        className={
+          inline
+            ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden'
+            : 'flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-ink-800 bg-ink-950 shadow-2xl'
+        }
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-ink-800 bg-ink-900/50 px-4 py-4 sm:px-5">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-400/30 bg-brand-500/20 text-brand-300">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-500/30 bg-brand-500/10 text-brand-300">
               <Wrench className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-ink-100">Automation &amp; Integrations</h2>
-              <p className="mt-0.5 text-[11px] text-ink-400">
+              <h2 className="text-base font-semibold tracking-tight text-ink-100">
+                Automation &amp; Integrations
+              </h2>
+              <p className="mt-0.5 max-w-3xl text-[11px] leading-relaxed text-ink-400">
                 Company-scoped integrations, workflows, approvals and execution history. Secrets are stored encrypted server-side and never displayed.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-2 text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-200"
-            title="Close automation panel"
-            aria-label="Close automation panel"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!inline && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-2 text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-200"
+              title="Close automation panel"
+              aria-label="Close automation panel"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 border-b border-ink-800 bg-ink-950/80 px-4">
+        <div className="flex flex-wrap items-center gap-1 border-b border-ink-800 bg-ink-950/60 px-2 sm:px-4">
           {TABS.filter((tab) => tab.id !== 'webhooks' || canManage).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => openTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors ${
-                activeTab === tab.id
-                  ? 'border-brand-400 text-brand-200'
-                  : 'border-transparent text-ink-400 hover:text-ink-200'
+              className={`sp-tab ${
+                activeTab === tab.id ? 'sp-tab-active' : 'sp-tab-idle'
               }`}
+              aria-current={activeTab === tab.id ? 'page' : undefined}
             >
               {tab.label}
             </button>
@@ -629,7 +654,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sp-scroll sm:p-5">
           {error && (
             <div
               role="alert"

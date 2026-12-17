@@ -2,8 +2,37 @@ import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { DashboardView } from '../../src/components/DashboardView.tsx';
+import type { MeResponse } from '../../src/auth/types.ts';
 import type { AuthorizedRequest } from '../../src/services/n8nService.ts';
-import type { DashboardAnalytics, DashboardSummary } from '../../src/types.ts';
+import type { AgentOut, DashboardAnalytics, DashboardSummary } from '../../src/types.ts';
+
+const USER: MeResponse = {
+  user_id: 1,
+  email: 'abdul.aziz@example.com',
+  company_id: 2,
+  company_name: 'Acme',
+  role: 'owner',
+  memberships: [{ id: 1, user_id: 1, company_id: 2, role: 'owner', status: 'active' }],
+};
+
+const AGENTS: AgentOut[] = [
+  {
+    id: 'customer_support',
+    name: 'Customer Support Agent',
+    description: 'Handles general support questions.',
+    version: '1.0.0',
+    status: 'active',
+    capabilities: ['general_support'],
+    supported_categories: ['general'],
+    tools: [{ name: 'order_lookup', description: 'Looks up an order.', version: '1.0.0' }],
+    input_contract: { message: 'string' },
+    output_contract: { response: 'string' },
+    enabled: true,
+    available: true,
+    settings: { knowledge_enabled: true, handoff_enabled: true },
+    updated_at: null,
+  },
+];
 
 const SUMMARY: DashboardSummary = {
   generated_at: '2026-02-01T10:00:00',
@@ -16,6 +45,7 @@ const SUMMARY: DashboardSummary = {
     timed_out: 3,
     running: 2,
     requires_human_review: 7,
+    average_duration_ms: 1250,
     last_execution_at: '2026-02-01T09:00:00',
   },
   workflows: {
@@ -84,40 +114,54 @@ function requestFrom(
   return { request, paths };
 }
 
+function renderDashboard(request: AuthorizedRequest) {
+  return render(
+    <DashboardView
+      request={request}
+      user={USER}
+      agents={AGENTS}
+      onNavigate={() => {}}
+    />,
+  );
+}
+
 describe('DashboardView', () => {
   it('renders real summary metrics, integration health and analytics', async () => {
     const { request } = requestFrom((path) =>
       path.includes('/summary') ? SUMMARY : ANALYTICS,
     );
-    render(<DashboardView request={request} />);
+    renderDashboard(request);
 
-    expect(await screen.findByText('Agent executions')).toBeTruthy();
-    expect(screen.getByText('137')).toBeTruthy();
+    expect(await screen.findByText('Tasks completed')).toBeTruthy();
+    expect(screen.getByText('153')).toBeTruthy();
     expect(screen.getByText('Pending approvals')).toBeTruthy();
+    expect(screen.getByText('1.3 s')).toBeTruthy();
     expect(screen.getByText('Local Ollama Runtime')).toBeTruthy();
     expect(screen.getByText('configured')).toBeTruthy();
-    expect(await screen.findByText('Daily activity (30 days)')).toBeTruthy();
+    expect(screen.getByText('Agent executions')).toBeTruthy();
+    expect(screen.getAllByText('Customer Support Agent').length).toBeGreaterThan(0);
   });
 
-  it('shows loading first and a safe error state with retry', async () => {
+  it('keeps the shell visible and shows a safe error state with retry', async () => {
     const { request } = requestFrom(() => {
       throw new Error('backend offline');
     });
-    render(<DashboardView request={request} />);
+    renderDashboard(request);
 
-    expect(screen.getByText(/Loading dashboard/)).toBeTruthy();
+    expect(screen.getByText(/Welcome back/)).toBeTruthy();
     expect((await screen.findAllByText('backend offline')).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: /Retry/ })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Retry/ }).length).toBeGreaterThan(0);
   });
 
   it('presents unavailable metrics as not tracked instead of fabricated zeros', async () => {
     const { request } = requestFrom((path) =>
       path.includes('/summary') ? SUMMARY : ANALYTICS,
     );
-    render(<DashboardView request={request} />);
+    renderDashboard(request);
 
-    expect(await screen.findByText(/support_conversations · not tracked/)).toBeTruthy();
+    expect(await screen.findByText('support_conversations')).toBeTruthy();
     expect(screen.getByText(/Chat conversations are stored in the browser/)).toBeTruthy();
+    expect(screen.getByText('Not tracked by the backend')).toBeTruthy();
     expect(screen.queryByText('Support conversations')).toBeNull();
   });
 
@@ -126,9 +170,9 @@ describe('DashboardView', () => {
       if (path.includes('/summary')) return SUMMARY;
       throw new Error('analytics unavailable');
     });
-    render(<DashboardView request={request} />);
+    renderDashboard(request);
 
-    expect(await screen.findByText('137')).toBeTruthy();
+    expect(await screen.findByText('Local Ollama Runtime')).toBeTruthy();
     expect(await screen.findByText('analytics unavailable')).toBeTruthy();
     expect(screen.getByText('No operational activity in this window.')).toBeTruthy();
   });
@@ -137,12 +181,10 @@ describe('DashboardView', () => {
     const { request, paths } = requestFrom((path) =>
       path.includes('/summary') ? SUMMARY : ANALYTICS,
     );
-    render(<DashboardView request={request} />);
-    await screen.findByText('Agent executions');
+    renderDashboard(request);
+    await screen.findByText('Tasks completed');
 
     fireEvent.click(screen.getByRole('button', { name: '7d' }));
-    await waitFor(() =>
-      expect(paths).toContain('/api/dashboard/summary?days=7'),
-    );
+    await waitFor(() => expect(paths).toContain('/api/dashboard/summary?days=7'));
   });
 });

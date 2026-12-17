@@ -40,6 +40,8 @@ interface KnowledgeBasePanelProps {
   canManage: boolean;
   request: AuthorizedRequest;
   onClose: () => void;
+  /** Render as an in-shell module page instead of a modal overlay. */
+  inline?: boolean;
 }
 
 function formatBytes(bytes: number): string {
@@ -86,6 +88,7 @@ export const KnowledgeBasePanel: React.FC<KnowledgeBasePanelProps> = ({
   canManage,
   request,
   onClose,
+  inline = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'bases' | 'search'>('bases');
   const [bases, setBases] = useState<KnowledgeBaseOut[]>([]);
@@ -408,44 +411,53 @@ export const KnowledgeBasePanel: React.FC<KnowledgeBasePanelProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-3 backdrop-blur-sm sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Knowledge base"
+      className={
+        inline
+          ? 'flex h-full min-h-0 w-full flex-col'
+          : 'fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-3 backdrop-blur-sm sm:p-4'
+      }
+      role={inline ? undefined : 'dialog'}
+      aria-modal={inline ? undefined : true}
+      aria-label={inline ? undefined : 'Knowledge base'}
     >
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-ink-800 bg-ink-950 shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-ink-800 bg-ink-900/80 px-5 py-4">
+      <div
+        className={
+          inline
+            ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden'
+            : 'flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-ink-800 bg-ink-950 shadow-2xl'
+        }
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-ink-800 bg-ink-900/50 px-4 py-4 sm:px-5">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-400/30 bg-brand-500/20 text-brand-300">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-500/30 bg-brand-500/10 text-brand-300">
               <BookOpen className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-ink-100">Knowledge Base</h2>
-              <p className="mt-0.5 text-[11px] text-ink-400">
+              <h2 className="text-base font-semibold tracking-tight text-ink-100">Knowledge Base</h2>
+              <p className="mt-0.5 max-w-3xl text-[11px] leading-relaxed text-ink-400">
                 Tenant-scoped documents and retrieval for the current company. Retrieved content is guidance only.
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-2 text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-200"
-            title="Close knowledge base"
-            aria-label="Close knowledge base"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!inline && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-2 text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-200"
+              title="Close knowledge base"
+              aria-label="Close knowledge base"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-1 border-b border-ink-800 bg-ink-950/80 px-4">
+        <div className="flex items-center gap-1 border-b border-ink-800 bg-ink-950/60 px-2 sm:px-4">
           <button
             type="button"
             onClick={() => setActiveTab('bases')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors ${
-              activeTab === 'bases'
-                ? 'border-brand-400 text-brand-200'
-                : 'border-transparent text-ink-400 hover:text-ink-200'
-            }`}
+            className={`sp-tab ${activeTab === 'bases' ? 'sp-tab-active' : 'sp-tab-idle'}`}
+            aria-current={activeTab === 'bases' ? 'page' : undefined}
           >
             <Database className="h-3.5 w-3.5" />
             Bases & documents
@@ -453,11 +465,8 @@ export const KnowledgeBasePanel: React.FC<KnowledgeBasePanelProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('search')}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors ${
-              activeTab === 'search'
-                ? 'border-brand-400 text-brand-200'
-                : 'border-transparent text-ink-400 hover:text-ink-200'
-            }`}
+            className={`sp-tab ${activeTab === 'search' ? 'sp-tab-active' : 'sp-tab-idle'}`}
+            aria-current={activeTab === 'search' ? 'page' : undefined}
           >
             <Search className="h-3.5 w-3.5" />
             Retrieval test
@@ -469,7 +478,7 @@ export const KnowledgeBasePanel: React.FC<KnowledgeBasePanelProps> = ({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sp-scroll sm:p-5">
           {activeTab === 'bases' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">

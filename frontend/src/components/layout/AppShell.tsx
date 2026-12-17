@@ -15,10 +15,22 @@ export const AppShell: React.FC<AppShellProps> = ({
   mainClassName = 'overflow-y-auto',
 }) => (
   <div className="flex h-screen w-screen overflow-hidden bg-ink-950 text-ink-100">
+    <a
+      href="#main-content"
+      className="sr-only z-[80] rounded-xl bg-brand-500 px-3 py-2 text-xs font-semibold text-ink-950 focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+    >
+      Skip to main content
+    </a>
     {sidebar}
     <div className="flex min-w-0 flex-1 flex-col">
       {topbar}
-      <main className={`min-h-0 flex-1 sp-bg-ambient ${mainClassName}`}>{children}</main>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={`min-h-0 flex-1 sp-bg-ambient ${mainClassName}`}
+      >
+        {children}
+      </main>
     </div>
   </div>
 );

@@ -59,23 +59,24 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const availableAgents = agents.filter((agent) => agent.available);
 
   return (
-    <div className="flex flex-1 flex-col h-full bg-ink-950 overflow-hidden relative">
-      {/* Top Header */}
-      <header className="flex min-h-16 items-center justify-between gap-2 border-b border-ink-800 bg-ink-900/80 backdrop-blur-md px-4 py-2 lg:px-6 z-10 shrink-0 flex-wrap">
-        <div className="flex items-center gap-3 truncate">
+    <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-ink-950/40">
+      {/* Module toolbar */}
+      <header className="z-10 flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-ink-800/80 bg-ink-900/50 px-3 py-2 backdrop-blur-md sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             onClick={onOpenSidebar}
-            className="rounded-lg p-2 text-ink-400 hover:bg-ink-800 hover:text-ink-200 lg:hidden"
-            title="Open sidebar"
+            className="rounded-lg p-2 text-ink-400 hover:bg-ink-800 hover:text-ink-100 xl:hidden"
+            title="Open conversations"
+            aria-label="Open conversations"
           >
             <Menu className="h-5 w-5" />
           </button>
-          <div className="truncate">
-            <h2 className="text-sm font-semibold text-ink-100 truncate">
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-semibold text-ink-100">
               {activeConversation ? activeConversation.title : 'New Support Chat'}
             </h2>
-            <p className="text-xs text-ink-400">
-              SupportPilot AI Assistant • v1.0
+            <p className="truncate text-[10px] text-ink-500">
+              Support Workspace · authenticated agent runtime
             </p>
           </div>
         </div>

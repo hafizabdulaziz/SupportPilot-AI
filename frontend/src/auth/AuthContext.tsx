@@ -3,7 +3,7 @@ import { createAuthApi } from './api.ts';
 import { AuthSession } from './session.ts';
 import type { AuthState } from './types.ts';
 
-const AuthContext = createContext<AuthSession | null>(null);
+export const AuthContext = createContext<AuthSession | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const session = useMemo(() => new AuthSession(createAuthApi()), []);

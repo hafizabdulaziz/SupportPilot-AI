@@ -103,7 +103,7 @@ describe('AuthBar', () => {
       </>,
     );
 
-    expect(screen.getByRole('heading', { name: 'Sign in to your workspace' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeTruthy();
     expect(screen.queryByText(WORKSPACE)).toBeNull();
     expect(screen.queryByText('owner@example.com')).toBeNull();
   });

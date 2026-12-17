@@ -56,7 +56,7 @@ describe('ProtectedRoute', () => {
         <div>{WORKSPACE}</div>
       </ProtectedRoute>,
     );
-    expect(screen.getByRole('heading', { name: 'Sign in to your workspace' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeTruthy();
     expect(screen.queryByText(WORKSPACE)).toBeNull();
   });
 
@@ -73,7 +73,7 @@ describe('ProtectedRoute', () => {
         <div>{WORKSPACE}</div>
       </ProtectedRoute>,
     );
-    expect(screen.getByRole('heading', { name: 'Sign in to your workspace' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeTruthy();
     expect(screen.queryByText(WORKSPACE)).toBeNull();
   });
 
@@ -98,6 +98,6 @@ describe('ProtectedRoute', () => {
       </ProtectedRoute>,
     );
     expect(screen.getByText(WORKSPACE)).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Sign in to your workspace' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Welcome back' })).toBeNull();
   });
 });
