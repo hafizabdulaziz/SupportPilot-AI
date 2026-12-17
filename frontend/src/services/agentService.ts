@@ -2,6 +2,7 @@ import type {
   AgentConfigUpdateRequest,
   AgentExecuteRequest,
   AgentExecuteResponse,
+  AgentExecutionOut,
   AgentListResponse,
   AgentOut,
 } from '../types.ts';
@@ -120,5 +121,25 @@ export async function updateAgentConfig(
     );
   } catch (error: unknown) {
     throw toServiceError(error, 'Could not update agent configuration.');
+  }
+}
+
+/**
+ * Recent agent executions for the authenticated company. The backend scopes
+ * rows to the session company; the browser never sends a company id.
+ */
+export async function listAgentExecutions(
+  request: AuthorizedRequest,
+  limit = 20,
+): Promise<AgentExecutionOut[]> {
+  const bounded = Math.min(100, Math.max(1, Math.trunc(limit)));
+  try {
+    const data = await request<AgentExecutionOut[]>(
+      `/api/agents/executions?limit=${bounded}`,
+      { method: 'GET' },
+    );
+    return Array.isArray(data) ? data : [];
+  } catch (error: unknown) {
+    throw toServiceError(error, 'Could not load agent execution history.');
   }
 }

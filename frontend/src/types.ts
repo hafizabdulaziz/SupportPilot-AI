@@ -100,6 +100,26 @@ export interface AgentAutomationActionOut {
   error_code?: string | null;
 }
 
+export interface AgentExecutionOut {
+  execution_id: string;
+  request_id: string;
+  status: string;
+  success?: boolean | null;
+  agent_id?: string | null;
+  requested_agent_id?: string | null;
+  category?: string | null;
+  context_type?: string | null;
+  requires_human_review: boolean;
+  actions_performed: boolean;
+  fallback_used: boolean;
+  handoff_count: number;
+  tools_used: string[];
+  error_code?: string | null;
+  duration_ms?: number | null;
+  created_at?: string | null;
+  completed_at?: string | null;
+}
+
 export interface AgentExecuteRequest {
   message: string;
   category?: string;
@@ -122,8 +142,7 @@ export interface KnowledgeSource {
   snippet: string;
 }
 
-export interface AgentExecuteResponse {
-  success: boolean;
+export interface AgentExecuteResponse {  success: boolean;
   status: string;
   execution_id: string;
   request_id: string;
@@ -478,6 +497,8 @@ export interface DashboardAgentMetrics {
   timed_out: number;
   running: number;
   requires_human_review: number;
+  /** Mean duration of completed executions in the window, when recorded. */
+  average_duration_ms?: number | null;
   last_execution_at?: string | null;
 }
 
