@@ -94,10 +94,10 @@ export function LoginPage() {
             <div className="relative mx-auto max-w-sm">
               <AiCoreIllustration className="animate-fade-in" />
             </div>
-            <h1 className="mt-2 max-w-md text-3xl font-semibold leading-tight tracking-tight text-ink-100 xl:text-4xl">
+            <p className="mt-2 max-w-md text-3xl font-semibold leading-tight tracking-tight text-ink-100 xl:text-4xl">
               Support operations,
               <span className="sp-text-gradient"> orchestrated.</span>
-            </h1>
+            </p>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-ink-400">
               One workspace for agents, workflows, knowledge and the humans who keep them
               accountable.
@@ -154,9 +154,9 @@ export function LoginPage() {
                 <div className="mb-4 hidden h-10 w-10 items-center justify-center rounded-2xl border border-brand-500/25 bg-brand-500/10 text-brand-300 lg:flex">
                   <Fingerprint className="h-5 w-5" />
                 </div>
-                <h2 className="text-2xl font-semibold tracking-tight text-ink-100">
+                <h1 className="text-2xl font-semibold tracking-tight text-ink-100">
                   Welcome back
-                </h2>
+                </h1>
                 <p className="mt-1 text-sm text-ink-400">Sign in to your workspace.</p>
               </div>
 
