@@ -68,7 +68,7 @@ def handle_order_issue(
                 f"{verification['error']} Ask them to provide the correct Order ID "
                 "and Customer ID."
             ),
-            "requires_human_review": True
+            "requires_human_review": bool(order_id and customer_id)
         }
 
     order = verification["order"]
@@ -144,7 +144,7 @@ def handle_refund_request(
                 f"Inform the customer that their order could not be verified "
                 f"for refund evaluation: {verification['error']}"
             ),
-            "requires_human_review": True
+            "requires_human_review": bool(order_id and customer_id)
         }
 
     order = verification["order"]
@@ -333,7 +333,7 @@ def handle_delivery_issue(
                 f"Inform the customer that their delivery details could not "
                 f"be verified: {verification['error']}"
             ),
-            "requires_human_review": True
+            "requires_human_review": bool(order_id and customer_id)
         }
 
     order = verification["order"]

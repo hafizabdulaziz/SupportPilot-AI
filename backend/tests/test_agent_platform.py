@@ -401,6 +401,19 @@ def test_general_support_without_faq_match_does_not_dump_unrelated_faqs():
     assert data["requires_human_review"] is True
 
 
+def test_order_request_without_identifiers_asks_for_clarification_without_handoff():
+    tenant = seed_tenant()
+    token = login(tenant["email"])
+
+    response = execute(token, message="My order does not match my requirement")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["agent_id"] == "order_support"
+    assert data["requires_human_review"] is False
+    assert "order id" in data["response"].lower()
+    assert "customer id" in data["response"].lower()
+
+
 def test_execution_status_and_tool_audit_are_tenant_scoped():
     tenant_a = seed_tenant()
     tenant_b = seed_tenant(
