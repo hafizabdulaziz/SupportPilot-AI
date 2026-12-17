@@ -15,13 +15,16 @@ export function statusPillClass(status?: string | null): string {
   return 'border-ink-700 bg-ink-900 text-ink-300';
 }
 
-export const StatusPill: React.FC<{ status?: string | null }> = ({ status }) => {
+export const StatusPill: React.FC<{ status?: string | null; label?: string }> = ({
+  status,
+  label,
+}) => {
   if (!status) return null;
   return (
     <span
       className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${statusPillClass(status)}`}
     >
-      {status}
+      {label ?? status}
     </span>
   );
 };

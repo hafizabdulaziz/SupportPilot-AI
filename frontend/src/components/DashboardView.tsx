@@ -59,6 +59,14 @@ interface DashboardViewProps {
 
 const WINDOWS = [7, 30, 90] as const;
 
+const INTEGRATION_STATUS_LABELS: Record<string, string> = {
+  connected: 'Connected',
+  configured: 'Configured',
+  needs_configuration: 'Needs configuration',
+  disabled: 'Disabled',
+  error: 'Connection error',
+};
+
 type SeriesKey = 'agent_executions' | 'workflow_executions' | 'knowledge_retrievals';
 
 const SERIES: {
@@ -161,6 +169,14 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
   const failures = totals.agentFailures + totals.workflowFailures;
   const failureRate = executions > 0 ? (failures / executions) * 100 : null;
   const labelEvery = Math.max(1, Math.ceil(points.length / 6));
+  const dailyTotals = points.map((point) =>
+    active.reduce((sum, series) => sum + point[series.key], 0),
+  );
+  const totalActivity = dailyTotals.reduce((sum, value) => sum + value, 0);
+  const activeDays = dailyTotals.filter((value) => value > 0).length;
+  const peakValue = dailyTotals.length > 0 ? Math.max(...dailyTotals) : 0;
+  const peakIndex = dailyTotals.indexOf(peakValue);
+  const averagePerDay = points.length > 0 ? totalActivity / points.length : 0;
 
   return (
     <div className="min-w-0">
@@ -210,6 +226,18 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
       {active.length === 0 ? (
         <div className="mt-3 flex h-44 items-center justify-center rounded-xl border border-dashed border-ink-700 text-xs text-ink-500">
           Select at least one series to plot.
+        </div>
+      ) : totalActivity === 0 ? (
+        <div className="mt-3 flex h-44 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-ink-700 bg-ink-950/40 px-4 text-center">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-ink-700 bg-ink-900 text-ink-500">
+            <Activity className="h-4 w-4" />
+          </span>
+          <p className="text-xs font-medium text-ink-300">No activity in this window</p>
+          <p className="max-w-sm text-[10px] leading-relaxed text-ink-500">
+            Agent executions, workflow runs and knowledge retrievals are all zero for the last{' '}
+            {analytics.window_days} days. Nothing is charted rather than drawing a misleading flat
+            line.
+          </p>
         </div>
       ) : (
         <svg
@@ -303,6 +331,33 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
             ) : null,
           )}
         </svg>
+      )}
+
+      {totalActivity > 0 && (
+        <div className="mt-2 grid grid-cols-2 gap-1.5 text-[9px] sm:grid-cols-4">
+          {[
+            { label: 'Active days', value: `${activeDays}/${points.length}` },
+            { label: 'Total events', value: formatNumber(totalActivity) },
+            {
+              label: 'Peak day',
+              value:
+                peakIndex >= 0 && peakValue > 0
+                  ? `${points[peakIndex]?.date.slice(5) ?? 'n/a'} · ${formatNumber(peakValue)}`
+                  : 'n/a',
+            },
+            { label: 'Average / day', value: averagePerDay.toFixed(1) },
+          ].map((stat) => (
+            <div
+              key={stat.label}
+              className="rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1.5"
+            >
+              <div className="text-ink-500">{stat.label}</div>
+              <div className="mt-0.5 truncate font-mono text-[10px] text-ink-200" title={stat.value}>
+                {stat.value}
+              </div>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -484,7 +539,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="mx-auto w-full max-w-[1500px] space-y-4 p-4 sm:p-5 lg:p-6">
       {/* Hero */}
-      <section className="relative overflow-hidden rounded-3xl border border-ink-800 bg-gradient-to-br from-surface via-ink-900 to-ink-950 p-5 shadow-card sm:p-6">
+      <section className="relative overflow-hidden rounded-3xl border border-ink-800 bg-gradient-to-br from-surface via-ink-900 to-ink-950 p-4 shadow-card sm:p-5">
         <div
           className="pointer-events-none absolute -left-20 -top-24 h-64 w-64 rounded-full bg-brand-500/10 blur-3xl"
           aria-hidden="true"
@@ -497,19 +552,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="pointer-events-none absolute inset-0 bg-grid-fade bg-grid opacity-25 [mask-image:radial-gradient(ellipse_at_left,black,transparent_70%)]"
           aria-hidden="true"
         />
-        <div className="relative grid items-center gap-3 lg:grid-cols-[1.35fr_0.65fr]">
+        <div className="relative grid items-center gap-3 lg:grid-cols-[1.4fr_0.6fr]">
           <div className="min-w-0">
             <p className="inline-flex items-center gap-1.5 rounded-full border border-brand-500/20 bg-brand-500/5 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-brand-300">
               <Sparkles className="h-3 w-3" /> Operations overview
             </p>
-            <h1 className="mt-3 text-2xl font-semibold tracking-tight text-ink-100 sm:text-3xl">
+            <h1 className="mt-2.5 text-[22px] font-semibold tracking-tight text-ink-100 sm:text-[26px]">
               Welcome back!
             </h1>
-            <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-ink-400 sm:text-sm">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed text-ink-400">
               Your AI support operations at a glance. Every metric below is derived from
               persisted records for {user.company_name}.
             </p>
-            <div className="mt-4 flex flex-wrap gap-1.5">
+            <div className="mt-3 flex flex-wrap gap-1.5">
               <QuickStat icon={Bot} label="Agents online" value={availableAgents.length} />
               <QuickStat
                 icon={Workflow}
@@ -528,8 +583,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               />
             </div>
           </div>
-          <div className="hidden justify-center sm:flex lg:justify-end">
-            <AiCoreIllustration className="max-w-[300px] lg:max-w-[340px]" />
+          <div className="relative hidden justify-center sm:flex lg:justify-end">
+            <AiCoreIllustration className="max-w-[260px] lg:max-w-[300px]" />
+            <div className="absolute bottom-1 left-0 right-4 mx-auto max-w-[210px] rounded-xl border border-ink-700/80 bg-ink-950/85 px-3 py-2 shadow-lg shadow-black/30 backdrop-blur">
+              <div className="flex items-center gap-1.5 text-[8px] font-medium uppercase tracking-[0.16em] text-ink-500">
+                <ShieldCheck className="h-3 w-3 text-brand-400" /> Verified session
+              </div>
+              <div className="mt-0.5 truncate text-[10px] font-medium text-ink-200">
+                {user.company_name}
+              </div>
+              <div className="text-[9px] capitalize text-ink-500">
+                {user.role} · tenant-scoped
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -793,6 +859,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             </div>
 
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2">
+              <span className="flex items-center gap-2 text-[11px] text-ink-300">
+                <Bot className="h-3.5 w-3.5 text-ink-500" /> Agent runtime
+              </span>
+              <span
+                className={`text-[10px] font-medium ${
+                  agents.length === 0
+                    ? 'text-ink-400'
+                    : availableAgents.length > 0
+                      ? 'text-brand-300'
+                      : 'text-gold-300'
+                }`}
+              >
+                {agents.length === 0
+                  ? 'No agents registered'
+                  : `${availableAgents.length}/${agents.length} available`}
+              </span>
+            </div>
+
             <div className="rounded-xl border border-ink-800 bg-ink-950/50 p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2 text-[11px] text-ink-300">
@@ -812,7 +897,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span className="min-w-0 truncate text-[10px] text-ink-300">
                         {integration.name}
                       </span>
-                      <StatusPill status={integration.status} />
+                      <StatusPill
+                        status={integration.status}
+                        label={INTEGRATION_STATUS_LABELS[integration.status] ?? integration.status}
+                      />
                     </li>
                   ))
                 ) : (
@@ -844,13 +932,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </ul>
               </div>
             )}
+
+            <p className="px-1 text-[9px] leading-relaxed text-ink-500">
+              Redis is used only for shared rate limiting when the deployment enables that
+              profile and is not exposed to the browser, so no Redis status is invented here.
+            </p>
           </div>
         </SectionCard>
       </div>
 
       {/* Activity + agent ecosystem */}
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1fr_1.25fr]">
+      <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-[1fr_1.25fr]">
         <SectionCard
+          className="h-full"
+          bodyClassName="min-h-[220px]"
           title={
             <>
               <Activity className="h-4 w-4 text-brand-400" /> Recent activity
@@ -883,6 +978,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </SectionCard>
 
         <SectionCard
+          className="h-full"
           title={
             <>
               <Bot className="h-4 w-4 text-brand-400" /> Agent ecosystem
@@ -898,7 +994,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Agent Studio <ArrowRight className="h-3 w-3" />
             </button>
           }
-          bodyClassName="space-y-2"
+          bodyClassName="max-h-[420px] space-y-2 overflow-y-auto sp-scroll"
         >
           {agents.length === 0 ? (
             <p className="rounded-xl border border-dashed border-ink-700 px-3 py-6 text-center text-[11px] text-ink-500">

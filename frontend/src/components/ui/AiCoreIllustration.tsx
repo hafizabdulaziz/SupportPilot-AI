@@ -42,6 +42,18 @@ export const AiCoreIllustration: React.FC<{ className?: string }> = ({ className
       <filter id="core-blur" x="-50%" y="-50%" width="200%" height="200%">
         <feGaussianBlur stdDeviation="10" />
       </filter>
+      <filter id="core-soft-glow" x="-80%" y="-80%" width="260%" height="260%">
+        <feGaussianBlur stdDeviation="3" />
+      </filter>
+      <linearGradient id="core-beam" x1="100" y1="80" x2="340" y2="240" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#00D6A0" stopOpacity="0" />
+        <stop offset="0.5" stopColor="#19DCC4" stopOpacity="0.5" />
+        <stop offset="1" stopColor="#A56BFF" stopOpacity="0" />
+      </linearGradient>
+      <radialGradient id="core-node" cx="0" cy="0" r="1" gradientTransform="translate(0 0) scale(10)">
+        <stop stopColor="#2EF2C5" stopOpacity="0.9" />
+        <stop offset="1" stopColor="#00D6A0" stopOpacity="0" />
+      </radialGradient>
     </defs>
 
     <rect width="440" height="320" fill="url(#core-ambient)" />
@@ -73,8 +85,34 @@ export const AiCoreIllustration: React.FC<{ className?: string }> = ({ className
     <circle cx="220" cy="160" r="112" stroke="#0E332D" strokeDasharray="2 7" />
     <circle cx="220" cy="160" r="86" stroke="#153B34" strokeDasharray="1 9" />
 
+    {/* Layered hexagonal containment field */}
+    <g fill="none" stroke="#0E332D">
+      <path d="M220 52 322 108v116L220 280 118 224V108Z" strokeDasharray="3 8" />
+      <path d="M220 70 306 118v92L220 258 134 210v-92Z" strokeOpacity="0.65" />
+    </g>
+
+    {/* Perspective floor grid */}
+    <g stroke="#0E332D" strokeOpacity="0.55" fill="none">
+      <ellipse cx="220" cy="272" rx="140" ry="24" />
+      <ellipse cx="220" cy="272" rx="96" ry="16" strokeOpacity="0.6" />
+      <path d="M220 258 118 296M220 258 170 300M220 258v44M220 258l50 42M220 258l102 38" />
+    </g>
+
+    {/* Data links from the core to the outer field */}
+    <g stroke="url(#core-beam)" strokeWidth="1">
+      <path d="M220 160 86 84M220 160 352 96M220 160 376 218M220 160 72 214M220 160 318 46" />
+    </g>
+    <g>
+      <circle cx="86" cy="84" r="7" fill="url(#core-node)" opacity="0.8" />
+      <circle cx="352" cy="96" r="6" fill="url(#core-node)" opacity="0.7" />
+      <circle cx="376" cy="218" r="7" fill="url(#core-node)" opacity="0.65" />
+      <circle cx="72" cy="214" r="5" fill="url(#core-node)" opacity="0.55" />
+      <circle cx="318" cy="46" r="4" fill="url(#core-node)" opacity="0.5" />
+    </g>
+
     {/* Grounding arc */}
     <ellipse cx="220" cy="258" rx="104" ry="18" fill="#00D6A0" opacity="0.08" filter="url(#core-blur)" />
+    <circle cx="220" cy="160" r="46" fill="#00D6A0" opacity="0.10" filter="url(#core-soft-glow)" />
 
     {/* Isometric AI cube */}
     <g className="animate-float motion-reduce:animate-none">
@@ -95,6 +133,19 @@ export const AiCoreIllustration: React.FC<{ className?: string }> = ({ className
       <path d="M220 142 236 151v18l-16 9-16-9v-18l16-9Z" fill="url(#core-inner)" fillOpacity="0.32" />
       <circle cx="220" cy="160" r="7" fill="url(#core-inner)" />
       <circle cx="220" cy="160" r="2.8" fill="#031513" />
+      <circle
+        cx="220"
+        cy="160"
+        r="24"
+        fill="none"
+        stroke="url(#core-inner)"
+        strokeOpacity="0.6"
+        strokeDasharray="2 5"
+        className="animate-spin-slow motion-reduce:animate-none"
+        style={{ transformOrigin: '220px 160px' }}
+      />
+      <path d="M176 170 220 195 264 170" stroke="#A56BFF" strokeOpacity="0.3" strokeDasharray="2 4" />
+      <path d="M220 118v84" stroke="#2EF2C5" strokeOpacity="0.12" />
 
       {/* Edge nodes */}
       <circle cx="220" cy="88" r="3.4" fill="#2EF2C5" />

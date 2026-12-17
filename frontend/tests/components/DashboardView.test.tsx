@@ -137,7 +137,7 @@ describe('DashboardView', () => {
     expect(screen.getByText('Pending approvals')).toBeTruthy();
     expect(screen.getByText('1.3 s')).toBeTruthy();
     expect(screen.getByText('Local Ollama Runtime')).toBeTruthy();
-    expect(screen.getByText('configured')).toBeTruthy();
+    expect(screen.getByText('Configured')).toBeTruthy();
     expect(screen.getByText('Agent executions')).toBeTruthy();
     expect(screen.getAllByText('Customer Support Agent').length).toBeGreaterThan(0);
   });

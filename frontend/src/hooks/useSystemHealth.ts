@@ -12,18 +12,18 @@ export interface SystemHealth {
 }
 
 const LABELS: Record<SystemHealthStatus, { label: string; detail: string }> = {
-  checking: { label: 'Checking systems', detail: 'Contacting the SupportPilot API…' },
+  checking: { label: 'Checking core API', detail: 'Contacting the SupportPilot API…' },
   operational: {
-    label: 'Systems operational',
-    detail: 'The API and database readiness check succeeded.',
+    label: 'Core platform ready',
+    detail: 'The API and database readiness check succeeded. Integration providers are listed separately.',
   },
   degraded: {
-    label: 'Service degraded',
+    label: 'Core service degraded',
     detail: 'The API responded but reported it is not ready.',
   },
   unreachable: {
-    label: 'Status unavailable',
-    detail: 'The API could not be reached from this browser.',
+    label: 'API unreachable',
+    detail: 'The SupportPilot API could not be reached from this browser.',
   },
 };
 
