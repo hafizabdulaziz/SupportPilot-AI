@@ -74,16 +74,25 @@ export async function executeAgent(
       method: 'POST',
       body: JSON.stringify(body),
     });
+    const reply = typeof data?.response === 'string' ? data.response.trim() : '';
+    if (!reply) {
+      throw new AgentServiceError(
+        'The support agent returned an empty response. Please try again.',
+      );
+    }
     return {
       ...data,
-      response: data.response || 'I have received your support request.',
+      response: data.response,
       tools_used: Array.isArray(data.tools_used) ? data.tools_used : [],
       fallback_used: Boolean(data.fallback_used),
       requires_human_review: Boolean(data.requires_human_review),
       actions_performed: Boolean(data.actions_performed),
       handoff_count: Number(data.handoff_count || 0),
       sources: Array.isArray(data.sources) ? data.sources : [],
-      grounding_status: data.grounding_status || 'tool_only',
+      grounding_status:
+        typeof data.grounding_status === 'string' && data.grounding_status
+          ? data.grounding_status
+          : 'tool_only',
       automation_actions: Array.isArray(data.automation_actions)
         ? data.automation_actions
         : [],

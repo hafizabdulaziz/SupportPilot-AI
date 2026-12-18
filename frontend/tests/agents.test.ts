@@ -108,7 +108,6 @@ test('auto-routed agent execution omits agent_id and keeps safe defaults', async
   const { request, calls } = makeRequest<AgentExecuteResponse>(async () => ({
     ...EXECUTION_RESPONSE,
     tools_used: undefined as unknown as string[],
-    response: '',
   }));
 
   const result = await executeAgent({ message: 'Hello there' }, request);
@@ -117,9 +116,26 @@ test('auto-routed agent execution omits agent_id and keeps safe defaults', async
   assert.equal(body.message, 'Hello there');
   assert.equal('agent_id' in body, false);
   assert.equal('order_id' in body, false);
-  assert.equal(result.response, 'I have received your support request.');
+  assert.equal(result.response, 'Order ORD-1042 is processing.');
   assert.deepEqual(result.tools_used, []);
   assert.equal(result.fallback_used, false);
+});
+
+test('agent execution never fabricates a reply when the response is missing or blank', async () => {
+  for (const response of ['', '   ', undefined as unknown as string]) {
+    const { request } = makeRequest<AgentExecuteResponse>(async () => ({
+      ...EXECUTION_RESPONSE,
+      response,
+    }));
+
+    await assert.rejects(
+      () => executeAgent({ message: 'Hello there' }, request),
+      (error: unknown) =>
+        error instanceof AgentServiceError &&
+        error.message ===
+          'The support agent returned an empty response. Please try again.',
+    );
+  }
 });
 
 test('agent service wraps backend errors in safe service errors', async () => {
