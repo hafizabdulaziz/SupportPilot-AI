@@ -38,7 +38,7 @@ Key boundaries:
   URLs, database URLs, JWT secrets, API keys or integration encryption keys.
 - Access tokens are kept in memory; refresh tokens are `HttpOnly` cookies
   (`__Host-` + `Secure` in production), rotated on refresh and revoked on
-  logout. Browser conversation data is cleared on sign-out.
+  logout. Legacy browser-cached conversation keys are cleared on sign-out.
 - n8n and Ollama are external service boundaries, not services in
   `docker-compose.yml`.
 - The default backend runs one uvicorn worker. Multiple workers/replicas
@@ -237,15 +237,18 @@ For plain-HTTP localhost experimentation, use
 
 ## Database and migrations
 
-Alembic is the single production schema authority. Baseline revision:
-`db205ce4fdf1`.
+Alembic is the single production schema authority. Revision chain:
+`db205ce4fdf1` (baseline) -> `a1b2c3d4e5f6` (conversations/memory) ->
+`b2c3d4e5f6a7` (profile fields) -> `c3d4e5f6a7b8` (invitations, current head).
 
 - Fresh database / Compose stack: `alembic upgrade head` runs automatically via
   the one-shot `migrate` service, or explicitly:
   `docker compose --env-file deploy/.env run --rm migrate`.
-- Existing database originally created by `create_all`: back it up, then run
-  `alembic stamp head` once; do not run baseline `upgrade head` on an existing
-  schema.
+- Existing database originally created by `create_all`: back it up first. If it
+  already contains every current head table/column, run `alembic stamp head`
+  once; if it predates the later revisions, `alembic stamp db205ce4fdf1` then
+  `alembic upgrade head`. Never run baseline `upgrade head` on an unstamped
+  schema whose tables already exist.
 - Never use baseline downgrade against real data. Prefer restoring a verified
   backup for schema rollback.
 - `/health/ready` returns `503` until the database is reachable and (in

@@ -134,11 +134,103 @@ session remains usable.
 * Missing/weak configuration in development returns **503** from auth endpoints
   instead of an internal **500**; production refuses to start.
 
+## Company membership, onboarding and invitations
+
+A company is not a user. Access is determined exclusively by an active
+`CompanyMembership(user_id, company_id, role, status)` row; a user may belong
+to multiple companies and keep separate role and context per company. The
+verified session pins one company context, and switching companies validates
+the target membership and revokes prior access tokens for that session.
+
+Onboarding rules:
+
+* The schema migration creates no users or companies. The first company and
+  owner are created only by the documented operator bootstrap in
+  `docs/DEPLOYMENT.md`, which refuses to run when any user already exists.
+  There is no public signup endpoint and no in-app platform-admin company
+  creation flow.
+* Owners/admins create access invitations in `company_access_invitations`
+  (`POST /api/invitations`). Each invitation is bound to one company, one
+  normalized target email and one role. Owner can invite `admin`, `agent`,
+  `analyst`; admin can invite `agent`, `analyst`. Nobody can invite
+  themselves, and an existing active member is rejected.
+* The raw token is 32 random bytes (`secrets.token_urlsafe(32)`) returned
+  **once** to the creating owner/admin. Only its SHA-256 digest is stored;
+  tokens are never logged and are sent in JSON bodies to public endpoints
+  (not URL paths) so access logs never record them.
+* Tokens expire after `INVITATION_TTL_HOURS` (default 168 hours, bounded
+  1-720), are **single-use**, and can be revoked by an owner/admin
+  (`DELETE /api/invitations/{id}`, only while `pending`). A second use after
+  acceptance, expiry or revocation fails with `404`; inspect, register and
+  accept public endpoints are rate-limited.
+* A new user registers only through a valid invitation bound to that email
+  (`POST /api/invitations/register`), which creates the user and the active
+  membership in one transaction and marks the invitation accepted. An existing
+  account accepts the invitation after sign-in
+  (`POST /api/invitations/accept`); the signed-in email must equal the
+  invitation email (`403` otherwise).
+* Invitation listing/creation/revocation requires owner/admin and is scoped to
+  the current company; cross-company invitation ids return `404`.
+
+Removing/suspending a membership (`DELETE /api/company/members/{id}` or status
+change) immediately blocks that company through the per-request membership
+check; the user's existing sessions still fail closed on the next request for
+that company because the membership is no longer active.
+
+## Profile, password and avatar security
+
+`GET/PATCH /api/profile`, `POST /api/profile/password` and
+`GET/POST/DELETE /api/profile/avatar` operate only on the user identified by
+the verified access token; no user or company id is accepted from the browser.
+
+* `display_name` is validated (trimmed, 1-120 chars, control characters
+  rejected). The frontend never derives a name from the email prefix.
+* Email change is not supported in this release because no verification-email
+  delivery exists; account email changes remain an operator task.
+* Password change requires the current password, stores a new Argon2id hash,
+  revokes all refresh sessions and access tokens for the user (including the
+  current session) and clears the refresh cookie. Login throttling and generic
+  errors are preserved.
+* Avatars accept only PNG, JPEG or WebP up to 1 MiB. The declared content type
+  is checked **and** the magic bytes must match; files are stored in the user
+  row and served back only through the authenticated
+  `GET /api/profile/avatar` endpoint with `Cache-Control: private, no-store`,
+  `X-Content-Type-Options: nosniff` and a content type from the validated
+  allow-list. Each user can only read/replace/remove their own avatar.
+
+## Server-side conversations and memory
+
+`/api/conversations/*` and `/api/memory/*` are scoped by the JWT-derived
+`(company_id, user_id)` pair; a conversation id belonging to another user or
+company returns `404` (including on rename/delete). Messages belong to one
+conversation and are deleted with it (`ON DELETE`/ORM cascade).
+
+* Conversation context supplied to the LLM is bounded by
+  `LLM_CONTEXT_MESSAGES` and `LLM_MAX_CONTEXT_CHARS`; only the owning user's
+  conversation history for the active company is eligible.
+* Long-term user memory is explicit, per `(company_id, user_id, key)`, bounded
+  in size, never shared across users or companies, and individually deletable
+  from Profile & Memory. Memory is prepended to the system prompt as untrusted
+  facts and is separate from company knowledge-base RAG retrieval.
+Web-search privacy (optional SearXNG provider): explicit `/web` queries are
+checked before any provider call for email addresses, order/customer/invoice
+identifiers, long numeric ids and the authenticated company or display name.
+The web-search service repeats the public-query validation before contacting
+the provider. Blocked or failed searches return honest statuses
+(`web_search_private_blocked` / `web_search_failed`) and never send
+tenant/private data to the public search provider.
+
+`POST /api/invitations/inspect|register|accept` use the stricter auth rate
+limit; `/api/invitations`, `/api/conversations/*`, `/api/memory/*` and
+`/api/profile/*` use the authenticated rate limit.
+
 ## Existing database upgrade (operator action, not automatic)
 
 The session-binding columns (`refresh_token_families.sid`,
-`refresh_token_families.company_id`, `access_token_records.session_id`) are part
-of the Alembic baseline schema. Existing databases are adopted with the
+`refresh_token_families.company_id`, `access_token_records.session_id`) and
+the later conversation-memory, profile-field and invitation tables are applied
+by the linear Alembic revision chain (`db205ce4fdf1` -> `a1b2c3d4e5f6` ->
+`b2c3d4e5f6a7` -> `c3d4e5f6a7b8`). Existing databases are adopted with the
 documented procedure (backup first):
 
 ```

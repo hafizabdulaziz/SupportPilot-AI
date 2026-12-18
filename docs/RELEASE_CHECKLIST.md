@@ -118,15 +118,24 @@ logs. Start from `deploy/.env.example` (production) or
   `backend/seed.py` is development/demo data only. Use the operator bootstrap
   procedure in `docs/DEPLOYMENT.md` (fresh database check + Argon2id password +
   active owner membership), then sign in and verify `/api/auth/me`.
-- [ ] **[Operator]** Configure an out-of-band process for password resets/user
-  offboarding. There is no self-service registration or email delivery.
+- [ ] **[Operator]** Configure an out-of-band process for account recovery and
+  user offboarding. There is no open self-service signup or email delivery;
+  employee onboarding uses owner/admin-created single-use, expiring invitation
+  links shared out of band (see Team Management and `AUTH_SECURITY.md`), and
+  there is no platform-admin company-creation UI/API.
 
 ## 4. Database and migrations
 
-- [x] **[Disposable-verified locally]** One-shot `migrate` service applied
-  Alembic baseline `db205ce4fdf1` to fresh PostgreSQL 16; container exited `0`.
+- [x] **[Disposable-verified locally]** One-shot `migrate` service applied the
+  Alembic revision chain to fresh PostgreSQL 16; container exited `0`.
 - [x] **[Disposable-verified locally]** Backend `/health/ready` returned `200`
-  after migration; `alembic current` reported `db205ce4fdf1 (head)`.
+  after migration; `alembic current` reported the head revision
+  (`c3d4e5f6a7b8` after conversation-memory, profile-field and invitation
+  revisions).
+- [x] **[Disposable-verified locally]** Disposable SQLite upgrade/downgrade/
+  upgrade across the revision chain passed (`upgrade head` ->
+  `downgrade db205ce4fdf1` -> `upgrade head`); new tables, columns and indexes
+  were present.
 - [x] **[Verified locally]** PostgreSQL full backend suite runs against a
   disposable PostgreSQL 16 database created exclusively by Alembic migrations.
 - [x] **[Verified locally]** SQLite default suite remains supported.
@@ -210,24 +219,43 @@ logs. Start from `deploy/.env.example` (production) or
 - [ ] **[Operator]** Back up n8n workflows/data together with the n8n
   encryption key; without the key, credentials in backups are unrecoverable.
 
-## 8. Ollama and embeddings
+## 8. Ollama, real LLM chat, embeddings and optional web search
 
 - [x] **[Verified locally]** Live integration tests check local Ollama
   `/api/tags` connectivity, installed/missing model handling, timeout and
   non-success behavior without downloading models.
+- [x] **[Verified locally / opt-in live]** Real server-side chat generation is
+  implemented through the Ollama provider with runtime model selection,
+  bounded context/timeouts, safe error mapping and `/api/ai/status`. Provider
+  outage/timeout/error behavior is covered by offline tests with a controllable
+  HTTP transport; the opt-in live test
+  (`SUPPORTPILOT_LIVE_OLLAMA=1 python -m pytest tests/test_live_llm_ollama.py -q`)
+  runs against a reachable local Ollama runtime without downloading models.
 - [x] **[Verified locally]** Default `EMBEDDING_PROVIDER=hashing` is local,
   deterministic and requires no Ollama; knowledge/RAG tests cover retrieval and
   citation boundaries.
-- [ ] **[Operator]** If using `EMBEDDING_PROVIDER=ollama`, run Ollama
-  separately (not a Compose service), make `OLLAMA_BASE_URL` reachable from the
-  backend container (Compose service/alias `ollama` if using
-  `http://ollama:11434`), and pull the configured embedding model
-  (`nomic-embed-text` or chosen model). This environment had chat models but no
-  embedding model installed; live embedding generation was not performed.
+- [x] **[Verified locally]** Optional SearXNG web search is disabled by default
+  and exercised in tests with a fake HTTP transport: explicit `/web` queries
+  only, private-identifier/company-name blocking before any network call,
+  untrusted result framing, source titles/URLs and honest
+  not-configured/empty/failure statuses.
+- [ ] **[Operator]** Ensure Ollama is running and reachable from the backend
+  container (`OLLAMA_BASE_URL`) with at least one chat model already installed;
+  verify `GET /api/ai/status` returns `available: true` and a smoke chat
+  answers. No model is auto-downloaded by the app.
+- [ ] **[Operator]** If using `EMBEDDING_PROVIDER=ollama`, make
+  `OLLAMA_BASE_URL` reachable from the backend container and pull the
+  configured embedding model (`nomic-embed-text` or chosen model). This
+  environment had chat models but no embedding model installed; live embedding
+  generation was not performed.
 - [ ] **[Operator]** Run `POST /api/integrations/ollama_local/test`, upload a
   test document, verify embeddings/retrieval and monitor latency/resource use.
   Do not route untrusted content into tool execution; RAG content is untrusted
   and cannot authorize automation.
+- [ ] **[Operator]** Optional web search: deploy a self-hosted SearXNG instance
+  not exposed publicly without access control, set `WEB_SEARCH_PROVIDER=searxng`
+  and `SEARXNG_BASE_URL`, and verify `/web <public query>` returns citations
+  while private identifiers are refused. Leave unset to keep web search off.
 
 ## 9. Inbound and outbound webhooks
 
@@ -278,15 +306,16 @@ References: `backend/docs/BACKUP_AND_RECOVERY.md` and
 | Symptom | Checks and action |
 |---|---|
 | Stack will not start in production | Inspect startup validation errors. Set `APP_ENV=production`, `COOKIE_SECURE=true`, explicit `CORS_ORIGINS`, strong `JWT_SECRET`, valid `INTEGRATION_ENCRYPTION_KEY`, non-empty `TRUSTED_PROXY_IPS` if trusting proxy headers, and valid `RATE_LIMIT_STORAGE_URI`. |
-| `/health/ready` returns `503` | Check database reachability/credentials; confirm `alembic current` is `db205ce4fdf1 (head)` and migrate service succeeded. If existing schema was created by `create_all`, back up and `alembic stamp head` once. Avoid reserved characters in `POSTGRES_PASSWORD` unless URL-safe/percent-encoded. |
+| `/health/ready` returns `503` | Check database reachability/credentials; confirm `alembic current` equals the shipped head (`c3d4e5f6a7b8`) and the migrate service succeeded. If an existing schema predates the later revisions, back up then `alembic stamp db205ce4fdf1` and `alembic upgrade head`; only run `alembic stamp head` when all head tables/columns already exist. Avoid reserved characters in `POSTGRES_PASSWORD` unless URL-safe/percent-encoded. |
 | Migrate container fails/exits non-zero | Read `docker compose ... logs migrate`; check DB health first. Never delete volumes or run destructive SQL to "fix" migration state; restore from backup or coordinate a reviewed migration. |
 | Rate-limited endpoints return `503` | Shared Redis/Valkey is unreachable or misconfigured (`RATE_LIMIT_REQUIRE_SHARED_STORAGE=true`). Check `docker compose ... ps redis`, Redis health/credentials/TLS; fail-closed behavior is intentional. |
 | Login succeeds but refresh/logout/cookies fail | Confirm HTTPS in production, `COOKIE_SECURE=true`, exact browser `Origin` in `CORS_ORIGINS`, no `Domain` on `__Host-` cookie, and proxy forwards `Host`/`Origin` properly. Do not weaken production cookie policy. |
 | `401` after logout/refresh | Expected: logout revokes all user sessions/access tokens; refresh rotates and reuse revokes the session family. Sign in again. |
 | `403`/`404` on tenant resources | Confirm active user membership/company and role permissions. Company context is derived from the session; supplying another `company_id` is rejected. |
 | Frontend `/api` returns `404` or CORS errors | Same-origin Compose uses nginx proxy (keep `VITE_API_BASE_URL` empty at build time). Split deployments must rebuild with the absolute public `VITE_API_BASE_URL` and list the frontend origin in `CORS_ORIGINS`. |
-| Support chat returns `502`/`503`/`504` | Check n8n is running/reachable from backend container, `N8N_WEBHOOK_URL` DNS/network alias, workflow active path, header secret match and timeout. Responses are intentionally generic; inspect backend structured logs by request ID without exposing secrets. |
-| Ollama/embedding errors | Confirm `OLLAMA_BASE_URL` resolves from backend, Ollama is running, configured embedding model is pulled and timeouts are sufficient. Switch to `EMBEDDING_PROVIDER=hashing` only if Ollama embeddings are not required. |
+| Support chat returns `502`/`503`/`504` | For the legacy n8n gateway (`/api/support/message`), check n8n reachability, `N8N_WEBHOOK_URL` DNS/network alias, workflow active path, header secret match and timeout. For agent chat, `503`/`504` may indicate the local LLM provider is unreachable/timed out or no chat model is installed: check `GET /api/ai/status` and Ollama (`OLLAMA_BASE_URL`, installed chat models). Responses are intentionally generic; inspect backend structured logs by request ID without exposing secrets. |
+| Ollama / LLM / embedding errors | Confirm `OLLAMA_BASE_URL` resolves from the backend, Ollama is running and at least one chat model is installed for conversational answers; `/api/ai/status` reports the selected model or safe error code. No model is auto-downloaded. If using `EMBEDDING_PROVIDER=ollama`, pull the configured embedding model and check timeouts; switch to `EMBEDDING_PROVIDER=hashing` only if Ollama embeddings are not required. |
+| `/web` query says web search is unavailable | Expected when `WEB_SEARCH_PROVIDER` or `SEARXNG_BASE_URL` is blank. To enable, point `SEARXNG_BASE_URL` at an operator-run SearXNG instance, set `WEB_SEARCH_PROVIDER=searxng`, and check backend connectivity/timeouts. Private identifiers and company/user names are blocked by design. |
 | Outbound webhook blocked | Add exact `host[:port]` to `INTEGRATION_WEBHOOK_ALLOWED_HOSTS`; redirects, URL credentials/query secrets, non-allow-listed destinations and invalid TLS are rejected. Test with fake destination only in test tooling, never as production. |
 | Knowledge upload fails | Check file type/size (10 MiB app cap, nginx 12 MiB), `KNOWLEDGE_STORAGE_DIR` writable by container user, disk space, PDF page/text limits and extraction errors. |
 | Backup restore missing documents | Restore DB and `/data/knowledge` from the same backup point; ensure n8n data and encryption key are restored together. |
@@ -316,9 +345,11 @@ error responses.
 - [ ] **[Operator]** Review `COMPANY_DASHBOARD.md`, `AUTH_SECURITY.md`,
   `N8N_SECURITY.md`, `KNOWLEDGE_BASE.md`, `AGENT_PLATFORM.md` and
   `AUTOMATION_PLATFORM.md` before enabling those features for real tenants.
-  Known boundaries: no email delivery/self-service signup, invitations require
-  the target user to already exist, and no external identity provider/MFA
-  integration is shipped.
+  Known boundaries: no email delivery/password-reset email or open
+  self-service signup, invitations require the target email (new users
+  register through the invite; existing users sign in to accept), email change
+  is unsupported, and no external identity provider/MFA integration is
+  shipped.
 
 ## 13. Rollback and recovery
 

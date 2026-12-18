@@ -22,11 +22,13 @@ Browser
        -> PostgreSQL (production) / SQLite (dev, single process)
        -> knowledge_storage volume (uploaded documents)
        -> n8n webhook (automation execution, backend-only)
-       -> Ollama (optional local embeddings)
+       -> Ollama (server-side chat LLM; optional local embeddings)
+       -> SearXNG (optional self-hosted web search, `/web` only)
 ```
 
 FastAPI remains the security and tenant authority. n8n executes automation at
-the existing boundary; the browser never receives n8n/Ollama URLs or secrets.
+the existing boundary; the browser never receives n8n/Ollama/SearXNG URLs or
+secrets, and never calls those providers directly.
 
 ## What Phase 10 changed
 
@@ -153,6 +155,23 @@ Existing Phase 5 controls are preserved and were reviewed:
   limits, idempotency, encrypted signing secrets (Phase 8).
 - Outbound webhooks: operator host allow-list, no redirects, no URL
   credentials/query, encrypted signing secret (Phase 8).
+- Invitation onboarding: hashed, expiring, single-use tokens bound to company,
+  email and role; public register/accept/inspect endpoints rate-limited; no
+  open self-service company/user creation (`AUTH_SECURITY.md`).
+- Profile/avatar: self-only display name, password change (revokes all
+  sessions), content-validated PNG/JPEG/WebP avatar <= 1 MiB served only via
+  the authenticated avatar endpoint. Email change is intentionally unsupported
+  (no verification-email delivery).
+- Conversations/memory: `/api/conversations` and `/api/memory` are scoped to
+  the JWT-derived `(company_id, user_id)`; cross-user/cross-company ids return
+  `404`; deleting a conversation cascades its messages.
+- Real LLM boundary: server-side Ollama chat via the provider abstraction, with
+  bounded context/timeouts and safe error mapping; `/api/ai/status` exposes
+  only safe model/availability metadata. No fake fallback answers on outage.
+- Optional web search: SearXNG tool runs only on explicit `/web` queries;
+  private/account identifiers and company/user names are blocked before any
+  network call; results are labelled untrusted and failures are reported
+  honestly.
 - Error responses use generic details; internal exception text is not returned.
 
 ## Rate limiting
@@ -223,15 +242,18 @@ passes against disposable PostgreSQL 16 with Alembic migrations; the default
 SQLite test suite remains supported and unchanged. CI does not currently
 provision PostgreSQL (future enhancement).
 
-## Browser data & logout
+## Conversations, memory and logout
 
-Customer conversations are stored in browser `localStorage` per company. When
-authentication ends (logout, expiry or failed refresh) the frontend removes
-every SupportPilot conversation key for all companies (plus the legacy key) and
-never touches unrelated application storage, so a shared device cannot show a
-previous user's chats. Conversation persistence during an active session and
-the manual "Clear all" remain unchanged. This is browser-side cleanup, not
-server-side conversation storage.
+Conversations, messages and explicit user memory are persisted server-side,
+owned by `(company_id, user_id)` and returned only through authenticated
+company-scoped endpoints. The browser keeps the active conversation view in
+memory only; earlier versions cached conversations in `localStorage`, and
+signing out (or session expiry/failed refresh) still removes any legacy
+SupportPilot conversation keys for all companies without touching unrelated
+application storage. That browser cleanup neither creates nor deletes
+server-side conversation records; server conversations are managed from the
+Support Workspace and Profile & Memory (delete conversation, delete memory
+entry).
 
 ## Backup
 
@@ -277,21 +299,41 @@ timeouts. Phase 3 local live checks are available through
   n8n container/imported test workflow (existing containers and workflows are
   not touched);
 - Ollama connectivity and installed model inventory are checked via
-  `/api/tags` when a local runtime is reachable; no model is downloaded.
+  `/api/tags` when a local runtime is reachable; no model is downloaded. The
+  chat model is selected at runtime from installed models (`LLM_MODEL` ->
+  `LLM_MODEL_PREFERENCES` -> strongest installed non-embedding model within
+  `LLM_MAX_PARAMETERS_B`); `/api/ai/status` reports safe availability metadata
+  and outages return honest `503`/`504` errors with no fabricated answer.
 
-The local Ollama runtime had chat models but no embedding model installed, so
-live Ollama embedding generation was not exercised here (no download was
-performed). External production n8n/Ollama/webhook endpoints remain operator
-verification. Operator verification checklist:
+The local Ollama runtime had chat models installed (used for real chat
+generation) but no embedding model, so live Ollama embedding generation was
+not exercised here (no download was performed). Live chat generation is
+covered by an opt-in test: `SUPPORTPILOT_LIVE_OLLAMA=1 python -m pytest
+tests/test_live_llm_ollama.py -q`. Optional SearXNG web search is off by
+default (`WEB_SEARCH_PROVIDER`, `SEARXNG_BASE_URL`); when unconfigured, `/web`
+queries report honestly that web search is unavailable. External production
+n8n/Ollama/SearXNG/webhook endpoints remain operator verification. Operator
+verification checklist:
 
 - [ ] Fresh production database: run the first-run owner bootstrap in
       `docs/DEPLOYMENT.md` (Compose migrations create schema only; no users).
+      Additional companies are created by an operator using the same data
+      procedure; the app exposes no platform-admin company-creation flow.
+- [ ] Invite employees from Team Management as an owner/admin (single-use,
+      expiring link shared out of band); no email delivery is shipped.
+- [ ] Ollama running with at least one chat model installed for real LLM
+      answers (`GET /api/ai/status` returns `available: true`); no model
+      auto-download occurs.
+- [ ] Optional: deploy self-hosted SearXNG and set `WEB_SEARCH_PROVIDER=searxng`
+      plus `SEARXNG_BASE_URL`; otherwise leave blank and `/web` reports
+      "not configured".
 - [ ] n8n workflow `AI Customer Support Agent - v1` imported and webhook path
       `support` reachable from the backend host (n8n is external to the Compose
       file; attach network alias `n8n` or set a reachable URL).
 - [ ] Header Auth credential matches `N8N_WEBHOOK_HEADER_NAME`/`N8N_WEBHOOK_SECRET`.
 - [ ] `POST /api/integrations/n8n_support/test` returns connected.
-- [ ] Ollama running with the configured embedding model (`ollama pull ...`).
+- [ ] Ollama running with the configured embedding model (`ollama pull ...`)
+      if `EMBEDDING_PROVIDER=ollama`.
 - [ ] `POST /api/integrations/ollama_local/test` returns connected.
 - [ ] Outbound webhook host allow-listed and `POST .../outbound_webhook/test`
       succeeds against the real destination.
@@ -314,7 +356,7 @@ Full checklist: [`docs/RELEASE_CHECKLIST.md`](../../docs/RELEASE_CHECKLIST.md).
 - [ ] Logs are JSON and contain no secrets.
 - [ ] Login/refresh/logout work over HTTPS with `__Host-` cookie.
 - [ ] Rate limits return 429 under load; Redis configured for multi-worker.
-- [ ] `alembic current` shows the baseline and backups restore into a scratch DB.
+- [ ] `alembic current` shows the shipped head revision and backups restore into a scratch DB.
 - [ ] CI is green on the repository (remote run requires explicit authorization).
 
 ## Known limitations
@@ -324,6 +366,10 @@ Full checklist: [`docs/RELEASE_CHECKLIST.md`](../../docs/RELEASE_CHECKLIST.md).
 - No automated backup scheduler or WAL/PITR archive is shipped.
 - No metrics/tracing backend (Prometheus/OpenTelemetry) is included; structured
   logs and health endpoints are the foundation.
+- No email delivery: account email change and password reset are operator
+  tasks; invitations are single-use links shared out of band. No external
+  identity provider, MFA or unrestricted self-service signup is shipped, and
+  there is no in-app platform-admin company creation flow.
 - PostgreSQL 16, Redis 7 and disposable local n8n/Ollama checks are
   live-verified locally in Phase 3; external production infrastructure,
   managed Redis, real webhook destinations and GitHub Actions remote execution

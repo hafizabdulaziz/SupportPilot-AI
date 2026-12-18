@@ -103,8 +103,8 @@ npm run build
 
 ### First-run database
 
-The `migrate` service applies the baseline automatically on `up`. To run it
-explicitly:
+The `migrate` service applies `alembic upgrade head` automatically on `up`. To
+run it explicitly:
 
 ```bash
 docker compose --env-file deploy/.env run --rm migrate
@@ -129,8 +129,12 @@ The Compose stack creates the migrated schema only; it does not create a user
 or company, and `backend/seed.py` is development/demo data only. On a fresh
 database create the first company plus an active `owner` membership with an
 Argon2id-hashed password in one transaction. The script refuses if any user
-already exists, so it cannot be used to add an owner to an existing deployment
-(use the application's invitation/admin flow there).
+already exists, so it cannot be used to add an owner or company to an existing
+deployment. Additional companies and account recovery remain operator data
+tasks; the application itself exposes no platform-admin company-creation flow.
+Employee onboarding for a company uses owner/admin invitations (single-use,
+expiring links) from Team Management; there is no open self-service signup or
+email delivery.
 
 PowerShell (password is read without echoing and is not stored in shell
 history; remove the temp env vars afterwards):
@@ -171,7 +175,18 @@ database (owner created once; a second run refused; password stored as Argon2id)
 
 After bootstrap, sign in through the frontend and verify `/api/auth/me` shows
 the intended company and `owner` role. Store the initial password in a password
-manager and rotate it according to your onboarding policy.
+manager and rotate it according to your onboarding policy. Then invite
+employees from Team Management (owner/admin create a single-use expiring access
+link and share it out of band; invitees register or sign in and accept).
+
+Conversational AI answers require a reachable Ollama runtime
+(`OLLAMA_BASE_URL`) with at least one installed chat model; the backend picks
+the strongest practical installed model at runtime (`LLM_MODEL` /
+`LLM_MODEL_PREFERENCES` / `LLM_MAX_PARAMETERS_B`) and reports availability at
+`GET /api/ai/status`. No model is downloaded automatically. Optional SearXNG
+web search is off unless `WEB_SEARCH_PROVIDER=searxng` and `SEARXNG_BASE_URL`
+are set; `/web <query>` then uses it explicitly. See
+`backend/docs/AGENT_PLATFORM.md` and `backend/.env.example`.
 
 ## Manual deployment
 
@@ -247,9 +262,12 @@ ids and redact tokens/passwords/JWTs. Ship stdout to your log collector.
 
 ## Browser data on logout
 
-Signing out (or session expiry) clears every SupportPilot conversation key from
-browser `localStorage`; unrelated application keys are untouched. No server-side
-conversation data is created or deleted by this cleanup.
+Conversations and messages are stored server-side, scoped to the signed-in
+user and active company. Signing out (or session expiry/failed refresh) still
+clears any legacy SupportPilot conversation key from browser `localStorage`;
+unrelated application keys are untouched. That browser cleanup neither creates
+nor deletes server-side conversation records, which are managed from Support
+Workspace and Profile & Memory.
 
 ## Backups
 
