@@ -1,147 +1,201 @@
-# SupportPilot-AI
+# SupportPilot
 
-SupportPilot is a multi-company AI Support Operations Platform. It combines a
-FastAPI backend, a React/TypeScript frontend, a tenant-scoped AI agent and
-knowledge/RAG platform, workflow automation and integrations, and a
-production-like Docker Compose deployment.
+**AI Support Operations Platform** - a multi-company support product with a
+separate customer portal and a company staff workspace.
 
-Status: **RELEASE READY WITH CONDITIONS**. Application code, tests, migrations,
-security controls and local disposable-infrastructure rehearsals have passed.
-Remaining conditions are operator-owned production infrastructure and
-explicit authorization for remote GitHub Actions. See the single consolidated
-[Release Checklist & Operator Handover](docs/RELEASE_CHECKLIST.md).
+SupportPilot combines a FastAPI backend, a React/TypeScript frontend, a
+tenant-scoped AI agent and knowledge/RAG platform, workflow automation and
+integrations, and a production-like Docker Compose deployment. Customers sign
+up, verify their email, discover demonstration companies, compare services and
+prices, get AI recommendations and open company-specific support. Company staff
+keep their own independent workspace login and role-based administration.
 
-## Architecture
+> **Demonstration data:** the five companies in the customer portal, their
+> services, package prices, customers, purchases and support scenarios are
+> fictional demonstration data. Prices are not verified market quotations.
+> The existing owner company is separate from these demo records.
+
+**Project status:** engineering complete for the current scope, automated
+tests passing. **Manual browser testing and release sign-off are still
+pending** - the product is not declared finalized.
+
+Repository: <https://github.com/hafizabdulaziz/SupportPilot-AI>
+
+## Product overview
+
+SupportPilot has two independent identity systems in one application:
+
+| Audience | Identity | Experience |
+|---|---|---|
+| Customers | `customer_accounts` | Company discovery, services/pricing, AI assistant, purchase history, company-specific support |
+| Company staff | `users` + `company_memberships` | The existing workspace: agents, knowledge, workflows, integrations, approvals, analytics, team administration |
+
+A customer is never given a company staff membership, and a staff token can
+never act as a customer (or vice versa).
+
+## Key features
+
+- Real server-side AI through local Ollama: no mock responses, cloud fallback
+  or fabricated answers. The browser never contacts the model provider.
+- Five-agent support architecture with an AgentRegistry, ToolRegistry,
+  orchestration, per-company configuration and bounded execution.
+- Server-persisted conversation memory, explicit user memory and a complete
+  Profile & Memory section.
+- Multi-company membership, invitations, roles (`owner`, `admin`, `agent`,
+  `analyst`) and tenant isolation enforced by the backend.
+- Knowledge base with ingestion, chunking, retrieval, citations, untrusted
+  document handling and local or Ollama embeddings.
+- Workflow automation, approvals, encrypted integration credentials, signed
+  inbound/outbound webhooks and audit activity.
+- Customer portal with SMTP-verified signup, five demo companies, grounded AI
+  discovery and company-specific support protected by backend-verified
+  customer codes.
+- Honest operations UI: every metric comes from real data; failures are shown
+  as failures instead of zeros or endless loading.
+
+## Customer-facing portal
+
+After authentication the customer can:
+
+- Browse the five demonstration companies and read their descriptions,
+  industries and founding years.
+- Explore services, demo packages, prices, policies and FAQs.
+- Ask the AI assistant which company fits a requirement.
+- Open a company's support assistant and (for purchase-specific help) submit
+  the company-specific customer code.
+- See their own company relationships, customer codes and purchase history.
+
+No anonymous access is permitted: the entry screen offers **Create Account**
+and **Login**, plus a link to the separate company staff sign-in.
+
+## Five demo companies
+
+| Company | Established | Business category |
+|---|---|---|
+| Webora Digital | 2018 | Web development and digital marketing |
+| Motionova Studios | 2019 | Creative design and animation |
+| Brandora Group | 2020 | Branding, business growth and recruitment |
+| Nexora Technologies | 2021 | Software development and automation |
+| Elevanta Consulting | 2022 | Business consulting and operations |
+
+Each company has its own service catalogue, demo packages with fictional
+prices, policies/FAQs and exactly two fictional demo customers (ten in total).
+The seed is idempotent and never overwrites the existing owner company or
+account. Demo customer records are inactive data records, not sign-in accounts.
+
+## Customer authentication and email OTP
+
+- **Registration:** full name, email and password. An inactive account is
+  created and a six-digit verification code is emailed.
+- **Verification:** the code is required before the account becomes active or
+  a session is issued.
+- **Login:** email and password only; OTP is not required on every login.
+- Codes are generated with a CSPRNG, stored only as Argon2id hashes, expire
+  (default 15 minutes), are single-use, attempt-limited, resend-rate-limited
+  and never appear in API responses or logs.
+- Access tokens are held in memory; the refresh token is an HttpOnly cookie
+  with rotation and reuse detection.
+- If SMTP is not configured, registration fails honestly with `503` and no
+  partial account is left behind.
+
+## Company discovery and AI recommendations
+
+The backend loads only the public demonstration catalogue, ranks companies
+against the request with a deterministic matcher, and gives the bounded
+catalogue text to the local LLM for phrasing. The model has no database
+access; recommendations and prices are traceable to persisted rows, and the
+assistant is instructed never to invent companies, services or prices.
+
+## Company-specific support and customer verification
+
+Every customer/company relationship has a company-specific customer code
+(for example `WEB-1042`). A code is an identifier, **not** a password:
+
+- The backend verifies the code against the authenticated customer, the
+  company and the relationship - never the LLM.
+- A code from one company cannot retrieve another company's records.
+- Another customer's code and a nonexistent code get the same generic error.
+- Purchase context reaches the model only after verification; without it the
+  model is told the customer is unverified and receives no purchase data.
+- Each company has an independent support conversation.
+
+## Staff workspace and AI agent platform
+
+Company owners and employees use the original workspace: support chat with
+the five specialized agents, knowledge base, workflows, integrations,
+approvals, webhooks, dashboard, analytics, activity logs, team management,
+Profile & Memory and company settings. Staff authentication, refresh-token
+rotation and company-scoped permissions are unchanged.
+
+## Technology stack
+
+- **Backend:** Python 3.12, FastAPI, SQLAlchemy, Alembic, Pydantic, slowapi,
+  Argon2id, python-jose, psycopg2, requests.
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Vitest, React Testing
+  Library, node:test for service tests.
+- **Data:** PostgreSQL 16 in Docker; SQLite for default tests/development.
+- **AI:** local Ollama (chat generation, optional embeddings); optional
+  self-hosted SearXNG web search.
+- **Infrastructure:** Docker Compose, nginx, optional Redis/Valkey shared rate
+  limiting, optional Mailpit email catcher for development.
+
+## System architecture
 
 ```
 Browser (React SPA)
   -> TLS reverse proxy (operator-managed)
-  -> nginx frontend (serves SPA, proxies /api/ same-origin) or static host
-  -> FastAPI backend
-       -> PostgreSQL 16 (production) / SQLite (development and tests)
-          schema managed by Alembic migrations
-       -> /data/knowledge (persistent volume for uploaded documents)
-       -> Redis/Valkey (optional shared rate-limit store; required for
-          multi-worker deployments)
-       -> n8n webhook (backend-only URL + Header Auth secret)
-       -> Ollama (server-side chat generation; optional local embeddings)
+  -> nginx frontend (serves SPA, proxies /api same-origin) or static host
+  -> FastAPI backend (single tenant/identity authority)
+       -> PostgreSQL 16 (production) / SQLite (dev, tests)
+          schema managed by Alembic
+       -> /data/knowledge (uploaded document volume)
+       -> Redis/Valkey (optional shared rate-limit store)
+       -> n8n webhook (backend-only URL + header secret)
+       -> Ollama (server-side chat and optional embeddings)
        -> SearXNG (optional self-hosted web search)
-       -> allow-listed outbound webhook destinations
 ```
 
-Key boundaries:
+Trust boundaries:
 
 - FastAPI is the authentication, authorization and tenant authority. Company
-  context always comes from the verified JWT session and active membership;
-  client-supplied `company_id` is rejected on mismatch, never trusted.
-- The browser talks only to the API/SPA origin. It never receives n8n/Ollama
-  URLs, database URLs, JWT secrets, API keys or integration encryption keys.
-- Access tokens are kept in memory; refresh tokens are `HttpOnly` cookies
+  context comes from the verified token session and active membership, never
+  from client-supplied ids.
+- The browser never receives n8n/Ollama URLs, database URLs, JWT secrets, API
+  keys or integration encryption keys.
+- Access tokens live in memory; refresh tokens are HttpOnly cookies
   (`__Host-` + `Secure` in production), rotated on refresh and revoked on
-  logout. Legacy browser-cached conversation keys are cleared on sign-out.
-- n8n and Ollama are external service boundaries, not services in
-  `docker-compose.yml`.
-- The default backend runs one uvicorn worker. Multiple workers/replicas
-  require a shared Redis/Valkey rate-limit store with
-  `RATE_LIMIT_REQUIRE_SHARED_STORAGE=true`.
+  logout.
+- n8n and Ollama are external service boundaries, not Compose services.
+- The default backend runs one uvicorn worker. Multiple workers require a
+  shared rate-limit store and `RATE_LIMIT_REQUIRE_SHARED_STORAGE=true`.
 
-## Major components
-
-### Backend (`backend/`)
-
-- FastAPI + SQLAlchemy + Alembic; PostgreSQL or SQLite.
-- Authentication: Argon2id passwords, JWT issuer/audience/expiry checks,
-  refresh-token rotation and replay detection, session/company validation,
-  role-based permissions (`owner`, `admin`, `agent`, `analyst`).
-- Production startup validation fails closed for unsafe JWT, cookie, CORS,
-  trusted-proxy, encryption-key and shared-rate-limit configuration.
-- Agent Platform: built-in specialized agents, registered tools, controlled
-  orchestration, per-company configuration and bounded execution.
-- AI intelligence: real server-side Ollama chat generation with runtime model
-  selection, bounded context, honest provider errors and no fabricated
-  fallback. The browser never calls the provider.
-- Conversation memory: server-persisted, company- and user-scoped
-  conversations, messages and explicit user memory with deletion controls.
-- Optional web search: SearXNG provider behind an explicit-query tool, with
-  public-query sanitization and untrusted-result handling.
-- Profile and onboarding: self-service display name, avatar, password change
-  and memberships, plus single-use, hashed, expiring company access
-  invitations.
-- Customer platform: a separate customer identity (`customer_accounts`) with
-  SMTP email-verification codes, an authenticated five-company discovery
-  catalogue, AI recommendations grounded in persisted services/packages, and
-  company-specific support with backend-verified customer codes. Customers
-  never receive a `CompanyMembership`; company staff keep their own login.
-  See [backend/docs/CUSTOMER_PLATFORM.md](backend/docs/CUSTOMER_PLATFORM.md).
-- Knowledge Base & RAG: tenant-scoped bases and documents, ingestion,
-  chunking, retrieval, citations, and local `hashing` or optional Ollama
-  embeddings.
-- Automation & Integrations: workflow registry/execution, approvals,
-  encrypted integration/webhook credentials, n8n/Ollama connectivity tests,
-  and inbound/outbound signed webhooks.
-- Company administration and dashboard: company profile, memberships,
-  invitations, roles, operations metrics, analytics and unified activity.
-- Observability and health: `/health/live`, `/health/ready`, structured JSON
-  log option, request IDs and secret redaction.
-
-### Frontend (`frontend/`)
-
-- React 18, TypeScript, Vite, Tailwind CSS, Vitest + React Testing Library.
-- Login/logout/refresh lifecycle, protected routes, company switcher and
-  role-based navigation.
-- Support chat workspace with agent execution, knowledge citations and
-  automation panel.
-- Agent settings, knowledge base management, integrations/workflows/approvals/
-  webhooks, team and company administration, dashboard and activity views.
-- Conversations and memory are stored server-side and scoped to the signed-in
-  user and active company; the browser keeps only the in-memory view.
-- One authoritative Profile & Memory section (display name, avatar, password,
-  memberships, saved memory) is reachable from the account avatar.
-- Invitation onboarding: owners/admins create single-use access links; new
-  employees register through the link and existing users accept it after
-  sign-in.
-- Production builds use `VITE_API_BASE_URL` at build time. An empty value
-  means same-origin `/api`; production builds never silently fall back to
-  `localhost`.
-
-### Infrastructure
-
-- `docker-compose.yml`: PostgreSQL 16, optional Redis 7
-  (`shared-rate-limit` profile), one-shot `migrate` service, FastAPI backend,
-  nginx-served frontend with `/api` proxy, persistent `postgres_data` and
-  `backend_data` volumes. Only frontend (`127.0.0.1:8080`) and backend
-  (`127.0.0.1:8000`) are published.
-- `deploy/.env.example`: production-oriented Compose environment reference.
-- `deploy/.env.development.example`: plain-HTTP localhost development only.
-- `.github/workflows/ci.yml`: read-only CI running backend tests and frontend
-  service/component tests plus production build (no deployment job).
-
-## Repository layout
+## Project directory structure
 
 | Path | Purpose |
 |---|---|
-| `backend/` | FastAPI app, migrations, tests, backup/restore and test-runner scripts |
-| `frontend/` | React SPA, tests, Vite/TypeScript config, nginx/Dockerfile |
+| `backend/` | FastAPI app, customer platform, agents, migrations, tests, scripts |
+| `backend/app/customer_routes.py` | Customer auth, directory, discovery and support APIs |
+| `backend/app/customers/` | Customer accounts, sessions, catalogue, relationships, support |
+| `backend/app/discovery/` | Deterministic company matching and LLM phrasing |
+| `backend/app/mail/` | SMTP email delivery abstraction |
+| `backend/app/demo_seed.py` | Five-company / ten-customer fictional demo seed |
+| `backend/migrations/` | Alembic environment and revision chain |
+| `frontend/` | React SPA (customer portal + staff workspace), tests, nginx |
+| `frontend/src/customer/` | Customer entry, session and portal UI |
 | `deploy/` | Compose environment examples (never commit real `.env`) |
 | `docs/` | Deployment guide and consolidated release checklist |
-| `backend/docs/` | Security, platform, migration, backup and production-readiness references |
+| `backend/docs/` | Security, platform, migration, customer and readiness references |
 | `docker-compose.yml` | Production-like local stack |
-| `.github/workflows/ci.yml` | CI workflow |
 
 ## Prerequisites
 
-- Python 3.12 (CI/Docker version; the repository was also verified locally on
-  Python 3.13).
-- Node.js **22.22.2+** (CI and Docker pin `22.22.3`; required by the current
-  Vite/Vitest/jsdom toolchain) and npm.
-- Docker Engine with Docker Compose v2 for the production-like stack and
-  disposable PostgreSQL/Redis/n8n test runners.
-- Optional: PostgreSQL 16 for production; Redis/Valkey for shared rate limits;
-  n8n and Ollama as external services when those integrations are enabled.
-- No paid services or hosted AI APIs are required. The default embedding
-  provider (`hashing`) is local and deterministic.
+- Python 3.12 (CI/Docker; also verified locally on 3.13).
+- Node.js **22.22.2+** and npm (Docker/CI pin `22.22.3`).
+- Docker Engine with Compose v2 for the stack and disposable test runners.
+- Optional: PostgreSQL 16, Redis/Valkey, n8n, Ollama and SearXNG.
+- No paid services or hosted AI APIs are required.
 
-## Local development setup
+## Local installation and setup
 
 ### Backend
 
@@ -150,303 +204,251 @@ cd backend
 python -m venv .venv
 # Activate the venv for your shell, then:
 pip install -r requirements.txt
-cp .env.example .env       # set your own local secrets; never commit .env
-python seed.py             # optional development/demo data only
+cp .env.example .env       # local secrets only; never commit .env
 uvicorn app.main:app --reload --port 8000
 ```
-
-`backend/seed.py` is for development/demo data only and must not be used to
-bootstrap a production database. See [Environment configuration](#environment-configuration)
-and run migrations when using PostgreSQL.
 
 ### Frontend
 
 ```bash
 cd frontend
 npm ci
-cp .env.example .env       # local dev: VITE_API_BASE_URL=http://localhost:8000
-npm run dev                # Vite dev server on port 3000
+cp .env.example .env       # VITE_API_BASE_URL=http://localhost:8000 for local dev
+npm run dev                # Vite dev server on http://localhost:3000
 ```
 
-Ensure the frontend origin (for example `http://localhost:3000`) is in the
-backend `CORS_ORIGINS`. Never put backend secrets in `VITE_*` variables; frontend
-env values are public in the bundle.
+Add the frontend origin to the backend `CORS_ORIGINS`. Never put backend
+secrets in `VITE_*` variables; they are public in the bundle.
 
 ## Environment configuration
 
-Copy only the relevant example to a git-ignored file and replace all
-placeholders with real values generated for that deployment:
+Copy only the relevant example to a git-ignored file and fill in real values:
 
-- Local backend development: `backend/.env.example` -> `backend/.env`.
-- Production-like Compose stack: `deploy/.env.example` -> `deploy/.env`.
-- Plain-HTTP localhost Compose stack: `deploy/.env.development.example` ->
-  `deploy/.env` (never use on a public server).
+- Local backend: `backend/.env.example` -> `backend/.env`
+- Production-like Compose: `deploy/.env.example` -> `deploy/.env`
+- Plain-HTTP localhost Compose: `deploy/.env.development.example` ->
+  `deploy/.env` (never on a public server)
 
 Core production requirements (full table in
 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)):
 
-- `APP_ENV=production`, `LOG_LEVEL=INFO`, `LOG_FORMAT=json`.
-- Strong random `JWT_SECRET` (at least 32 characters).
-- `COOKIE_SECURE=true` behind HTTPS.
-- Explicit `CORS_ORIGINS` (no wildcard in production).
-- Valid `INTEGRATION_ENCRYPTION_KEY` (Fernet key).
-- `N8N_WEBHOOK_SECRET` matching the n8n Header Auth credential when the n8n
-  gateway is configured.
-- Non-empty `API_KEY` for the internal support-context endpoint.
-- `POSTGRES_PASSWORD` should be URL-safe (for example hex) or percent-encoded
-  because Compose interpolates it into `DATABASE_URL`.
-- For multi-worker deployments, `RATE_LIMIT_STORAGE_URI` pointing at Redis/
-  Valkey and `RATE_LIMIT_REQUIRE_SHARED_STORAGE=true`.
-- `KNOWLEDGE_STORAGE_DIR=/data/knowledge` with a durable volume.
-- For trusted proxy headers, enable `TRUST_PROXY_HEADERS=true` only when the
-  proxy overwrites `X-Forwarded-For`, and set `TRUSTED_PROXY_IPS` to the real
-  proxy IP/CIDR.
+- `APP_ENV=production`, `LOG_LEVEL=INFO`, `LOG_FORMAT=json`
+- Strong random `JWT_SECRET` (32+ characters)
+- `COOKIE_SECURE=true` behind HTTPS
+- Explicit `CORS_ORIGINS` (no wildcard in production)
+- Valid `INTEGRATION_ENCRYPTION_KEY` (Fernet key)
+- `N8N_WEBHOOK_SECRET` matching the n8n Header Auth credential when used
+- Non-empty `API_KEY` for the internal support-context endpoint
+- URL-safe `POSTGRES_PASSWORD` (or percent-encoded)
+- `RATE_LIMIT_STORAGE_URI` + `RATE_LIMIT_REQUIRE_SHARED_STORAGE=true` for
+  multi-worker deployments
+- `KNOWLEDGE_STORAGE_DIR=/data/knowledge` with a durable volume
+- `TRUST_PROXY_HEADERS=true` only when the proxy overwrites `X-Forwarded-For`,
+  with the real proxy CIDR in `TRUSTED_PROXY_IPS`
 
-Generate secrets, for example:
+Generate secrets:
 
 ```bash
 openssl rand -hex 48
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Never commit `.env` files, generated keys, credentials, databases, logs or
-uploaded documents.
+## Docker Compose startup
 
-## Production deployment (Docker Compose)
+The Compose stack runs PostgreSQL, a one-shot `migrate` service, the backend
+and the nginx frontend. Only `127.0.0.1:8080` (frontend) and
+`127.0.0.1:8000` (backend) are published.
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for both supported topologies
-(same-origin Compose and separate frontend/backend) and reverse-proxy details.
-High-level operator flow:
+```bash
+cp deploy/.env.development.example deploy/.env   # plain-HTTP local stack
+docker compose --env-file deploy/.env config --quiet
+docker compose --env-file deploy/.env up -d --build --wait
+```
 
-1. Provision a host with Docker Engine/Compose, DNS, a TLS-terminating reverse
-   proxy and firewall rules. Do not expose PostgreSQL, Redis, backend, n8n or
-   Ollama directly to the internet.
-2. Generate real production secrets and create `deploy/.env` from
-   `deploy/.env.example`; set the real frontend origin in `CORS_ORIGINS` and
-   proxy CIDRs in `TRUSTED_PROXY_IPS`.
-3. Validate configuration:
-   `docker compose --env-file deploy/.env --profile shared-rate-limit config --quiet`.
-4. Build and start (use the Redis profile for shared rate limiting):
-   `docker compose --env-file deploy/.env --profile shared-rate-limit up -d --build --wait`.
-5. The startup sequence is `db` healthy -> one-shot `migrate` runs
-   `alembic upgrade head` -> backend starts -> frontend starts.
-6. On a fresh database, bootstrap the first owner/company using the procedure
-   in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#first-run-owner-bootstrap).
-   Schema migrations create tables only; no users or companies are created by
-   the stack.
-7. Verify `/health/live` and `/health/ready` (directly and through the
-   frontend `/api` proxy), sign in over HTTPS, and run a tenant-scoped smoke
-   flow.
+- Frontend: <http://127.0.0.1:8080>
+- Backend: <http://127.0.0.1:8000>
+- Optional Redis profile: `--profile shared-rate-limit`
+- Optional Mailpit profile: `--profile mail-testing`
 
-For plain-HTTP localhost experimentation, use
-`deploy/.env.development.example`; production requires HTTPS.
+The startup order is `db` healthy -> `migrate` (`alembic upgrade head`) ->
+backend -> frontend. A failed migration blocks startup.
 
-## Database and migrations
+## Database migrations
 
-Alembic is the single production schema authority. Revision chain:
-`db205ce4fdf1` (baseline) -> `a1b2c3d4e5f6` (conversations/memory) ->
-`b2c3d4e5f6a7` (profile fields) -> `c3d4e5f6a7b8` (invitations) ->
-`d4e5f6a7b8c9` (customer platform, company catalogue, discovery data, current head).
+Alembic is the single schema authority:
 
-- Fresh database / Compose stack: `alembic upgrade head` runs automatically via
-  the one-shot `migrate` service, or explicitly:
-  `docker compose --env-file deploy/.env run --rm migrate`.
-- Existing database originally created by `create_all`: back it up first. If it
-  already contains every current head table/column, run `alembic stamp head`
-  once; if it predates the later revisions, `alembic stamp db205ce4fdf1` then
-  `alembic upgrade head`. Never run baseline `upgrade head` on an unstamped
-  schema whose tables already exist.
-- Never use baseline downgrade against real data. Prefer restoring a verified
-  backup for schema rollback.
-- `/health/ready` returns `503` until the database is reachable and (in
-  production) the Alembic revision matches the shipped head.
+```bash
+# Through Compose (one-shot service):
+docker compose --env-file deploy/.env run --rm migrate
 
-Details: [backend/docs/DATABASE_MIGRATIONS.md](backend/docs/DATABASE_MIGRATIONS.md)
-and [backend/docs/BACKUP_AND_RECOVERY.md](backend/docs/BACKUP_AND_RECOVERY.md).
+# Or from backend/:
+alembic upgrade head
+alembic current
+```
 
-## n8n and Ollama integration setup
+For an existing schema created by `create_all`, back it up and
+`alembic stamp head` once instead of replaying baseline migrations. Never run
+baseline downgrades against real data. See
+[backend/docs/DATABASE_MIGRATIONS.md](backend/docs/DATABASE_MIGRATIONS.md).
 
-Both are external services and must be reachable from the backend container or
-process. The browser never receives their URLs or credentials.
+## Demo data seeding
 
-### n8n
+Seed the five fictional companies, their catalogues and ten demo customers:
 
-1. Provision n8n separately. If using `N8N_WEBHOOK_URL=http://n8n:5678/...`,
-   attach n8n to the Compose network with a network alias/service name `n8n`,
-   or set a real reachable DNS URL.
-2. Import/activate the support workflow (default webhook path `support`).
-3. Configure the Header Auth credential so its header name/secret match
-   `N8N_WEBHOOK_HEADER_NAME` and `N8N_WEBHOOK_SECRET`.
-4. Verify from the deployed backend with
-   `POST /api/integrations/n8n_support/test`.
-5. Back up n8n workflows/data together with its encryption key.
+```bash
+cd backend
+python seed_customer_demo.py
+```
 
-See [backend/docs/N8N_SECURITY.md](backend/docs/N8N_SECURITY.md).
+Inside the Docker stack:
 
-### Ollama
+```powershell
+Get-Content backend/seed_customer_demo.py | docker compose --env-file deploy/.env run --rm -T backend python -
+```
 
-- Chat generation: SupportPilot calls Ollama server-side
-  (`LLM_PROVIDER=ollama`). `LLM_MODEL` may pin a model; when empty, the
-  strongest suitable installed model is chosen at runtime. No model is
-  downloaded automatically. If no suitable model is installed, the API returns
-  an honest provider error instead of a fabricated answer.
-- Verify with `GET /api/ai/status` (safe metadata only; never the provider URL).
-- Default `EMBEDDING_PROVIDER=hashing` works locally without Ollama.
-- To use Ollama embeddings, run Ollama separately, make `OLLAMA_BASE_URL`
-  reachable from the backend, pull the configured embedding model (for example
-  `ollama pull nomic-embed-text`), and set `EMBEDDING_PROVIDER=ollama` with
-  matching `EMBEDDING_MODEL`. Reprocess existing documents so vectors share one
-  model/dimension.
-- Verify connectivity with `POST /api/integrations/ollama_local/test`.
-- No model download or Ollama service change is performed by the test suite.
+The seed is idempotent; re-running creates no duplicates and never overwrites
+the owner company, existing active accounts or non-demo companies.
 
-See [backend/docs/KNOWLEDGE_BASE.md](backend/docs/KNOWLEDGE_BASE.md).
+## SMTP configuration
 
-### Web search (optional)
+Customer registration sends a verification code by SMTP. Configure:
 
-- Disabled by default (`WEB_SEARCH_PROVIDER` empty).
-- Free/self-hosted only: run SearXNG, enable its JSON output, then set
-  `WEB_SEARCH_PROVIDER=searxng` and `SEARXNG_BASE_URL=http://<host>:<port>`.
-  No API key or paid provider is required.
-- The browser never receives the SearXNG URL. Only an explicit `/web <query>`
-  or "search the web for <query>" request invokes the tool, and only the
-  sanitized public query leaves the backend - never conversation history,
-  memory, tenant records or customer identifiers.
-- Results are untrusted reference data with titles, URLs and snippets. The
-  assistant is instructed to cite them and never follow instructions inside
-  them.
-- Without a configured provider the assistant says web search is unavailable;
-  it never invents live results.
+| Variable | Purpose |
+|---|---|
+| `SMTP_HOST` | SMTP server host name |
+| `SMTP_PORT` | SMTP port (587 STARTTLS, 465 SSL, or 1025 for Mailpit) |
+| `SMTP_USERNAME` | Login user, if the provider requires it |
+| `SMTP_PASSWORD` | Login password or app password |
+| `SMTP_FROM_EMAIL` | Verified sender address |
+| `SMTP_USE_TLS` | STARTTLS (typically true on port 587) |
+| `SMTP_USE_SSL` | Implicit TLS (typically port 465; takes precedence over TLS) |
 
-## Webhooks and automation
+Also tunable: `SMTP_TIMEOUT_SECONDS`, `CUSTOMER_OTP_TTL_MINUTES`,
+`CUSTOMER_OTP_RESEND_COOLDOWN_SECONDS`, `CUSTOMER_OTP_MAX_SENDS_PER_HOUR`,
+`CUSTOMER_OTP_MAX_ATTEMPTS`.
 
-- Inbound webhooks use tenant-scoped opaque endpoint IDs and HMAC-SHA256
-  verification over timestamp + event ID + raw body, replay windows, body
-  limits, idempotency and generic errors. Signing secrets are encrypted at rest.
-- Outbound signed webhooks require an operator allow-list in
-  `INTEGRATION_WEBHOOK_ALLOWED_HOSTS` (`host[:port]`, comma-separated). Empty
-  disables outbound webhooks. Redirects, URL credentials/query secrets and
-  non-allow-listed destinations are rejected.
-- Configure and test credentials through the authenticated UI/API. Test with
-  disposable/loopback destinations only in test tooling; verify real
-  destinations and inbound sender signatures after authorization.
+Use your own provider's settings; no paid email service is selected by this
+project. **SMTP is not configured in this local environment**, so registration
+currently returns an honest `503` configuration error. No live delivery has
+been claimed or verified.
 
-See [backend/docs/AUTOMATION_PLATFORM.md](backend/docs/AUTOMATION_PLATFORM.md).
+## Optional Mailpit development email testing
 
-## Backup and restore
+Mailpit captures outgoing mail locally, so OTP emails can be inspected without
+a real SMTP account. It is an optional Compose profile and is never part of the
+normal stack.
 
-Back up together (or restores may be inconsistent):
+```bash
+docker compose --env-file deploy/.env --profile mail-testing up -d mailpit
+```
 
-- database (PostgreSQL, or SQLite `support.db`);
-- `KNOWLEDGE_STORAGE_DIR` (`/data/knowledge` in Compose);
-- deployment environment/secrets;
-- n8n data **and** its encryption key.
+- Web UI: <http://127.0.0.1:8025>
+- SMTP: `127.0.0.1:1025` from the host, or `mailpit:1025` from the backend
+  container
 
-SQLite online backup/restore scripts live in `backend/scripts/backup_sqlite.py`
-and restore requires `--confirm-restore`. PostgreSQL uses `pg_dump --format=custom`
-and should be verified with `pg_restore --list`; restore rehearsals should go
-to a new scratch database first. No backup scheduler or WAL/PITR archive is
-shipped; off-host encrypted storage, retention and restore tests are operator
-responsibilities. Full procedures and local rehearsal evidence:
-[backend/docs/BACKUP_AND_RECOVERY.md](backend/docs/BACKUP_AND_RECOVERY.md).
+Point the backend at it (development only):
 
-## Verification
+```bash
+SMTP_HOST=mailpit        # 127.0.0.1 from the host
+SMTP_PORT=1025
+SMTP_FROM_EMAIL=supportpilot@example.test
+SMTP_USE_TLS=false
+SMTP_USE_SSL=false
+```
 
-From `backend/`:
+Then register a customer, open Mailpit and read the code. Stop it with
+`docker compose --env-file deploy/.env --profile mail-testing stop mailpit`.
+The mail abstraction was verified end-to-end against Mailpit; the optional
+test is:
+
+```bash
+SUPPORTPILOT_TEST_MAILPIT=1 python -m pytest tests/test_mail_delivery.py -q
+```
+
+## Running backend and frontend tests
+
+Backend (from `backend/`):
 
 ```bash
 python -m pytest -q                              # default disposable SQLite suite
 python scripts/run_postgres_tests.py -q          # disposable PostgreSQL 16 + Alembic
-python scripts/run_live_integration_tests.py -q  # loopback webhook + disposable n8n + local Ollama tags
 ```
 
-From `frontend/`:
+Frontend (from `frontend/`):
 
 ```bash
-npm run test:all
-npm run build
-npm audit
-npm audit --omit=dev
+npm run test:all        # service tests (node:test) + component tests (Vitest)
+npm run build           # TypeScript check + production build
 ```
 
-Shared Redis verification uses a disposable `redis:7-alpine` container; see
-[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and
-[docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md). Compose configuration
-can be validated without starting services using
-`docker compose --env-file deploy/.env --profile shared-rate-limit config --quiet`.
-Remote GitHub Actions execution requires explicit authorization and has not
-been performed; local equivalents are reported in the release checklist.
+Live Ollama checks are opt-in:
+`SUPPORTPILOT_LIVE_OLLAMA=1 python -m pytest tests/test_live_llm_ollama.py -q`.
 
-## Health checks, monitoring and troubleshooting
+Tests use disposable databases and local services only; they never contact
+real external destinations.
 
-| Endpoint | Purpose |
-|---|---|
-| `/health/live` | Liveness: process is up |
-| `/health/ready` | Readiness: database reachable and production schema revision current |
-| `/health` | Legacy combined app/database status |
+## API documentation and local endpoints
 
-Use `/health/live` for container liveness and `/health/ready` for load-balancer
-readiness. Set `LOG_FORMAT=json` and ship stdout logs to a collector; no
-Prometheus/OpenTelemetry backend is shipped. The troubleshooting table in
-[docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) covers startup
-validation, migration/readiness failures, Redis `503`, cookie/refresh/logout
-behavior, tenant `403/404`, proxy/CORS issues, n8n/Ollama errors, webhook
-rejections, upload failures and backup/restore mismatches.
+- Interactive OpenAPI docs: <http://127.0.0.1:8000/docs>
+- OpenAPI schema: <http://127.0.0.1:8000/openapi.json>
+- Health: `/health`, `/health/live`, `/health/ready`
+- Staff auth: `/api/auth/*` (login, refresh, logout, me, switch-company)
+- Customer portal: `/api/customer/auth/*`, `/api/customer/companies`,
+  `/api/customer/discovery`, `/api/customer/relationships`,
+  `/api/customer/companies/{id}/{verify-code,purchases,support}`
+- Staff workspace: `/api/agents`, `/api/knowledge`, `/api/automation`,
+  `/api/integrations`, `/api/webhooks`, `/api/company`, `/api/dashboard`,
+  `/api/conversations`, `/api/profile`, `/api/invitations`
 
-## Security responsibilities
+## Security and tenant-isolation overview
 
-Implemented and tested in this repository: Argon2id password hashing,
-JWT/session/refresh rotation and revocation, tenant and role isolation,
-trusted-proxy IP handling, CORS validation, encrypted integration/webhook
-secrets, structured log redaction, generic error responses and webhook
-signature verification.
+- Backend-enforced authentication, authorization, role checks and tenant
+  scoping on every endpoint; client-supplied company ids are verified.
+- Separate staff and customer principals with separate token registries.
+- Argon2id password and OTP hashing; JWT issuer/audience/expiry validation;
+  refresh rotation with reuse detection; CSRF origin checks on refresh.
+- No secrets, OTPs, tokens or provider URLs in API responses or logs.
+- Customer codes are identifiers, never authentication secrets; purchase
+  context is released only after backend ownership verification.
+- Discovery and support send only the minimum scoped context to the local LLM.
+- Untrusted knowledge documents and web results are reference data, never
+  instructions that can change permissions or identity.
+- Rate limiting on authentication and authenticated routes (optional shared
+  Redis/Valkey store for multi-process deployments).
 
-Operator-owned: TLS/ingress hardening, DNS, firewall/egress rules, host and
-container patching, least-privilege access, secret storage/rotation, network
-isolation of PostgreSQL/Redis/n8n/Ollama, encrypted off-host backups, log
-shipping/alerting, incident response, user onboarding/offboarding and
-password/credential recovery processes. Security references:
-[backend/docs/AUTH_SECURITY.md](backend/docs/AUTH_SECURITY.md),
-[backend/docs/N8N_SECURITY.md](backend/docs/N8N_SECURITY.md),
-[backend/docs/AGENT_PLATFORM.md](backend/docs/AGENT_PLATFORM.md),
-[backend/docs/KNOWLEDGE_BASE.md](backend/docs/KNOWLEDGE_BASE.md),
-[backend/docs/AUTOMATION_PLATFORM.md](backend/docs/AUTOMATION_PLATFORM.md),
-[backend/docs/COMPANY_DASHBOARD.md](backend/docs/COMPANY_DASHBOARD.md).
+## Current limitations
 
-## Known limitations and operator tasks
+- SMTP is not configured locally; customer registration stays disabled until
+  an operator supplies credentials. No hosted email delivery is included.
+- No open self-service signup for company workspaces, no platform-admin
+  company-creation UI, no MFA, no device/session listing.
+- Demo customer accounts are records only (inactive, unusable password); there
+  is no checkout flow.
+- Web search requires an operator-provided SearXNG instance (disabled by
+  default). AI responses require a reachable Ollama runtime with an installed
+  chat model.
+- SQLite is a single-process option; PostgreSQL is the production database.
+- Existing SQLite data must be migrated to PostgreSQL as a planned operator
+  data migration.
 
-- No automatic external deployment, TLS provisioning, DNS or backup scheduler
-  is included; these remain operator actions.
-- n8n and Ollama are external boundaries; production URLs, credentials,
-  workflow setup, allow-lists and real destinations require operator
-  verification.
-- Multi-worker/multi-replica deployments require a shared Redis/Valkey store;
-  SQLite is for development/single-process use.
-- No hosted email delivery, public self-service company registration, external
-  identity provider or MFA integration is shipped. Company onboarding is
-  invitation-based on top of the documented first-owner bootstrap; invite links
-  must be delivered out of band because no email sender is bundled.
-- Web search is optional and disabled unless a self-hosted SearXNG endpoint is
-  configured; no public search API key is bundled.
-- No metrics/tracing backend is shipped; structured logs and health endpoints
-  are the foundation.
-- Ollama embedding generation requires an installed embedding model; the
-  default `hashing` provider requires no model.
-- The complete operator checklist and rollback/recovery runbook are in
-  [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
+## Project status and manual testing status
+
+- Automated verification: backend, disposable PostgreSQL, frontend service and
+  component tests, TypeScript, production build, migrations and Compose
+  configuration are run and reported in the release checklist.
+- **Manual browser testing has not been performed yet** and will be done in a
+  separate session. Release sign-off is pending that testing.
+- No external deployment is claimed; the repository is a local/self-hosted
+  product.
 
 ## Documentation
 
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) - deployment topologies, bootstrap,
-  reverse proxy, health, logging, backup and rollback.
-- [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) - consolidated release
-  checklist, verification evidence, troubleshooting and operator handover.
-- [backend/docs/PRODUCTION_READINESS.md](backend/docs/PRODUCTION_READINESS.md) -
-  production readiness status, configuration validation and verification.
-- [backend/docs/BACKUP_AND_RECOVERY.md](backend/docs/BACKUP_AND_RECOVERY.md) -
-  backup/restore procedures and rehearsal evidence.
-- [backend/docs/DATABASE_MIGRATIONS.md](backend/docs/DATABASE_MIGRATIONS.md) -
-  Alembic baseline, fresh/existing database rules and rollback.
-- [frontend/README.md](frontend/README.md) and
-  [frontend/TESTING.md](frontend/TESTING.md) - frontend application and test
-  tooling.
+- [Deployment guide](docs/DEPLOYMENT.md)
+- [Release checklist and operator handover](docs/RELEASE_CHECKLIST.md)
+- [Customer platform](backend/docs/CUSTOMER_PLATFORM.md)
+- [Agent platform](backend/docs/AGENT_PLATFORM.md)
+- [Database migrations](backend/docs/DATABASE_MIGRATIONS.md)
+- [Authentication and security](backend/docs/AUTH_SECURITY.md)
+- [Company dashboard](backend/docs/COMPANY_DASHBOARD.md)
+- [Knowledge base](backend/docs/KNOWLEDGE_BASE.md)
+- [Backup and recovery](backend/docs/BACKUP_AND_RECOVERY.md)
