@@ -339,6 +339,11 @@ class Settings(BaseSettings):
                 "SMTP is not configured: customer email verification and "
                 "self-service signup will return a configuration error"
             )
+        elif self.smtp_use_ssl and self.smtp_use_tls:
+            warnings.append(
+                "SMTP_USE_SSL takes precedence over SMTP_USE_TLS: set only the "
+                "one your provider requires"
+            )
         n8n_url = self.n8n_webhook_url.strip().lower()
         if "localhost" in n8n_url or "127.0.0.1" in n8n_url:
             warnings.append(

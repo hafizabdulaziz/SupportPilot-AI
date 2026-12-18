@@ -52,16 +52,22 @@ def _generate_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-def _latest_verification(db, account_id: int) -> Optional[CustomerEmailVerification]:
-    return (
+def _latest_verification(
+    db, account_id: int, *, lock: bool = False
+) -> Optional[CustomerEmailVerification]:
+    query = (
         db.query(CustomerEmailVerification)
         .filter(
             CustomerEmailVerification.customer_account_id == account_id,
             CustomerEmailVerification.consumed_at.is_(None),
         )
         .order_by(CustomerEmailVerification.created_at.desc(), CustomerEmailVerification.id.desc())
-        .first()
     )
+    if lock:
+        # Serialize concurrent verifications so a one-time code cannot be
+        # accepted twice. SQLite ignores FOR UPDATE; PostgreSQL honors it.
+        query = query.with_for_update()
+    return query.first()
 
 
 def _new_verification(db, account: CustomerAccount) -> Tuple[str, CustomerEmailVerification]:
@@ -191,7 +197,7 @@ def verify_customer_email(db, *, email: str, code: str) -> CustomerAccount:
     if account.is_active and account.email_verified_at is not None:
         raise CustomerAccountError("This email is already verified. Please sign in.", 409)
 
-    row = _latest_verification(db, account.id)
+    row = _latest_verification(db, account.id, lock=True)
     if row is None:
         raise CustomerAccountError("The verification code is invalid or expired.", 400)
     now = utcnow()

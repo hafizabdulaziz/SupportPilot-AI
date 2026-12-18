@@ -42,10 +42,15 @@ class EmailService:
         recipient = (message.to or "").strip()
         if not recipient or "@" not in recipient:
             raise EmailDeliveryError("A valid recipient address is required.")
+        sender = self.config.smtp_from_email.strip()
+        if "@" not in sender:
+            raise EmailDeliveryError(
+                "The sender address is not configured correctly."
+            )
 
         mime = MIMEText(message.text, "plain", "utf-8")
         mime["Subject"] = message.subject
-        mime["From"] = self.config.smtp_from_email.strip()
+        mime["From"] = sender
         mime["To"] = recipient
 
         host = self.config.smtp_host.strip()
@@ -64,7 +69,7 @@ class EmailService:
                         self.config.smtp_username, self.config.smtp_password
                     )
                 client.sendmail(
-                    self.config.smtp_from_email.strip(), [recipient], mime.as_string()
+                    sender, [recipient], mime.as_string()
                 )
             finally:
                 try:
