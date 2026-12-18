@@ -132,6 +132,7 @@ def test_ollama_chat_sends_bounded_request_and_parses_response(monkeypatch):
     assert captured["json"]["model"] == "llama3.2:3b"
     assert captured["json"]["stream"] is False
     assert captured["json"]["options"] == {"temperature": 0.2, "num_predict": 128}
+    assert captured["json"]["keep_alive"] == "30m"
     assert captured["json"]["messages"][1] == {"role": "user", "content": "Hello"}
     assert captured["timeout"] == 10
     assert result.content == "Hello! How can I help?"
@@ -139,6 +140,26 @@ def test_ollama_chat_sends_bounded_request_and_parses_response(monkeypatch):
     assert result.provider == "ollama"
     assert result.prompt_tokens == 12
     assert result.completion_tokens == 7
+
+
+def test_ollama_drops_unexpected_keep_alive_shape(monkeypatch):
+    captured = {}
+
+    def fake_post(url, **kwargs):
+        captured.update(kwargs)
+        return _FakeResponse(
+            200,
+            {"message": {"role": "assistant", "content": "ok"}},
+        )
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    provider = OllamaChatProvider(
+        base_url="http://127.0.0.1:11434",
+        timeout_seconds=10,
+        keep_alive="30m; unexpected",
+    )
+    provider.chat(_messages(), model="llama3.2:3b", temperature=0.2, max_tokens=8)
+    assert "keep_alive" not in captured["json"]
 
 
 def test_ollama_inventory_is_parsed_without_exposing_urls(monkeypatch):

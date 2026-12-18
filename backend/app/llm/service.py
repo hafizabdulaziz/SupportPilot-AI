@@ -52,6 +52,7 @@ class LLMService:
                 base_url=self.config.ollama_base_url,
                 timeout_seconds=self.config.llm_timeout_seconds,
                 health_timeout_seconds=self.config.llm_health_timeout_seconds,
+                keep_alive=self.config.llm_keep_alive,
             )
         return self._provider
 

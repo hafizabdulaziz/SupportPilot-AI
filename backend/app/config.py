@@ -99,6 +99,10 @@ class Settings(BaseSettings):
     llm_context_messages: int = 20
     llm_max_context_chars: int = 12000
     llm_max_parameters_b: float = 8.0
+    # How long Ollama keeps the selected chat model resident between requests.
+    # A cold load on CPU-only hardware costs ~10s; keeping it warm trades RAM
+    # for much lower first-response latency. Ollama duration syntax ("30m").
+    llm_keep_alive: str = "30m"
     # Optional web search (free/self-hosted SearXNG). Empty provider disables
     # the capability; the browser never receives the search URL.
     web_search_provider: str = ""

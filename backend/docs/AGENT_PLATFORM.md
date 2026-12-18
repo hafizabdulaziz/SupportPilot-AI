@@ -88,7 +88,9 @@ neither FAQ nor knowledge matches, and explicit web-search queries to
   candidate. If nothing suitable is installed the request fails honestly.
 * `LLM_TEMPERATURE`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT_SECONDS` and the
   context bounds `LLM_CONTEXT_MESSAGES` / `LLM_MAX_CONTEXT_CHARS` bound every
-  call. Provider errors are mapped to safe error codes (`llm_unavailable`,
+  call. `LLM_KEEP_ALIVE` (default `30m`) asks Ollama to keep the selected model
+  resident between requests, avoiding a cold CPU load on the next message.
+  Provider errors are mapped to safe error codes (`llm_unavailable`,
   `llm_timeout`, `llm_model_not_found`, `llm_configuration_error`,
   `llm_response_error`) without returning upstream bodies, URLs or config.
 * `GET /api/ai/status` returns safe status metadata only (provider,

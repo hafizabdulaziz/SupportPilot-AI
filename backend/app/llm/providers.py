@@ -89,8 +89,17 @@ class OllamaChatProvider(BaseChatProvider):
         base_url: str,
         timeout_seconds: float,
         health_timeout_seconds: float = 5.0,
+        keep_alive: str = "30m",
     ) -> None:
         self.base_url = _validate_base_url(base_url)
+        # Ollama accepts a duration ("30m") or a number of seconds. Only pass
+        # through a conservative duration/number shape.
+        cleaned_keep_alive = (keep_alive or "").strip()
+        self.keep_alive = (
+            cleaned_keep_alive
+            if re.match(r"^-?\d+(ms|s|m|h)?$", cleaned_keep_alive)
+            else ""
+        )
         try:
             timeout = float(timeout_seconds)
         except (TypeError, ValueError) as exc:
@@ -181,6 +190,8 @@ class OllamaChatProvider(BaseChatProvider):
                 "num_predict": token_limit,
             },
         }
+        if self.keep_alive:
+            payload["keep_alive"] = self.keep_alive
         started = time.monotonic()
         try:
             response = requests.post(
@@ -239,6 +250,7 @@ def create_chat_provider(
     base_url: str,
     timeout_seconds: float,
     health_timeout_seconds: float,
+    keep_alive: str = "30m",
 ) -> BaseChatProvider:
     name = (provider_name or "").strip().lower()
     if name == "ollama":
@@ -246,5 +258,6 @@ def create_chat_provider(
             base_url=base_url,
             timeout_seconds=timeout_seconds,
             health_timeout_seconds=health_timeout_seconds,
+            keep_alive=keep_alive,
         )
     raise LLMConfigurationError("Configured AI provider is not supported.")
