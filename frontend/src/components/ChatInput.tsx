@@ -55,8 +55,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({ onSendMessage, isLoading, 
           />
           <div className="p-2 shrink-0">
             <button
+              type="button"
               onClick={handleSend}
               disabled={!input.trim() || isLoading || disabled}
+              aria-label="Send message"
               className={`flex h-10 w-10 items-center justify-center rounded-xl transition-all ${
                 input.trim() && !isLoading && !disabled
                   ? 'bg-brand-500 text-ink-950 shadow-md shadow-brand-500/30 hover:bg-brand-400 active:scale-95'

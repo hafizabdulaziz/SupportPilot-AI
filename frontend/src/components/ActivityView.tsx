@@ -123,6 +123,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({ request, role }) => 
                 setOffset(0);
                 setDays(window);
               }}
+              aria-pressed={days === window}
               className={`rounded-md px-2 py-1 text-[11px] font-medium ${
                 days === window
                   ? 'bg-brand-500/30 text-brand-100'

@@ -149,6 +149,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
               </div>
               {onRetry && (
                 <button
+                  type="button"
                   onClick={() => onRetry(message.id)}
                   className="flex items-center gap-1.5 self-start sm:self-auto rounded-lg bg-rose-600 px-3 py-1.5 font-medium text-white shadow hover:bg-rose-500 transition-all"
                 >

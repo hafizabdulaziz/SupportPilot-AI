@@ -64,6 +64,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       <header className="z-10 flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-ink-800/80 bg-ink-900/50 px-3 py-2 backdrop-blur-md sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <button
+            type="button"
             onClick={onOpenSidebar}
             className="rounded-lg p-2 text-ink-400 hover:bg-ink-800 hover:text-ink-100 xl:hidden"
             title="Open conversations"
