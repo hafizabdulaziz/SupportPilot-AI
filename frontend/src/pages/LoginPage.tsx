@@ -49,7 +49,7 @@ const CAPABILITIES = [
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 
-export function LoginPage() {
+export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void } = {}) {
   const auth = useAuth();
   const state = useAuthState();
   const [email, setEmail] = useState('');
@@ -557,6 +557,17 @@ export function LoginPage() {
             <p className="mt-5 text-center text-[10px] text-ink-500">
               SupportPilot · AI Support Operations Platform
             </p>
+            {onBackToCustomer && (
+              <p className="mt-2 text-center">
+                <button
+                  type="button"
+                  onClick={onBackToCustomer}
+                  className="text-[10px] font-medium text-brand-300 underline-offset-2 hover:underline"
+                >
+                  Back to the customer portal
+                </button>
+              </p>
+            )}
           </div>
         </section>
       </div>

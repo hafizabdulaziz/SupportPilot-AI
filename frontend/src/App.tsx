@@ -15,7 +15,14 @@ import { AppSidebar } from './components/layout/AppSidebar';
 import { TopBar } from './components/layout/TopBar';
 import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth, useAuthState } from './auth/AuthContext.tsx';
-import { ProtectedRoute } from './auth/ProtectedRoute.tsx';
+import { guardView } from './auth/guards.ts';
+import {
+  CustomerAuthProvider,
+  useCustomerAuthState,
+} from './customer/CustomerAuthContext.tsx';
+import { CustomerEntry } from './customer/CustomerEntry.tsx';
+import { CustomerApp } from './customer/CustomerApp.tsx';
+import { LoginPage } from './pages/LoginPage.tsx';
 import {
   AgentExecuteRequest,
   AgentOut,
@@ -739,12 +746,34 @@ function Workspace() {
   );
 }
 
+function EntryGate() {
+  const staffState = useAuthState();
+  const customerState = useCustomerAuthState();
+  const [staffMode, setStaffMode] = useState(false);
+
+  const staffView = guardView(staffState);
+  if (staffView === 'loading' || customerState.status === 'initializing') {
+    return (
+      <div className="flex min-h-screen w-full items-center justify-center bg-ink-950 text-ink-100">
+        <div className="flex flex-col items-center gap-3 text-sm text-ink-400">
+          <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-300 border-t-transparent" />
+          <span>Preparing your secure workspace…</span>
+        </div>
+      </div>
+    );
+  }
+  if (staffView === 'app') return <Workspace />;
+  if (customerState.status === 'authenticated') return <CustomerApp />;
+  if (staffMode) return <LoginPage onBackToCustomer={() => setStaffMode(false)} />;
+  return <CustomerEntry onStaffLogin={() => setStaffMode(true)} />;
+}
+
 export function App() {
   return (
     <AuthProvider>
-      <ProtectedRoute>
-        <Workspace />
-      </ProtectedRoute>
+      <CustomerAuthProvider>
+        <EntryGate />
+      </CustomerAuthProvider>
     </AuthProvider>
   );
 }
