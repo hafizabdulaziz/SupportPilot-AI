@@ -186,7 +186,7 @@ def test_existing_user_accepts_invitation_and_can_switch_company():
 
 
 def test_invitation_revocation_expiry_and_cross_company_isolation():
-    company_a = seed_tenant(slug="company-a", email="owner-a@example.com")
+    seed_tenant(slug="company-a", email="owner-a@example.com")
     seed_tenant(slug="company-b", email="owner-b@example.com")
     token_a = login("owner-a@example.com")
     token_b = login("owner-b@example.com")

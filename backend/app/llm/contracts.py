@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import List, Optional, Sequence, Tuple
+from dataclasses import dataclass
+from typing import Optional, Tuple
 
 _ALLOWED_ROLES = frozenset({"system", "user", "assistant", "tool"})
 _MAX_MESSAGE_CHARS = 32000
