@@ -31,6 +31,9 @@ export interface MeResponse {
   company_name: string;
   role: string;
   memberships: CompanyMembershipOut[];
+  display_name?: string | null;
+  has_avatar?: boolean;
+  avatar_updated_at?: string | null;
 }
 
 export interface SwitchCompanyRequest {

@@ -22,6 +22,7 @@ import {
 import type {
   AgentExecutionOut,
   AgentOut,
+  AIProviderStatus,
   AnalyticsPoint,
   DashboardAnalytics,
   DashboardSummary,
@@ -33,6 +34,7 @@ import type { AuthorizedRequest } from '../services/n8nService';
 import { getDashboardAnalytics, getDashboardSummary } from '../services/dashboardService';
 import { listWorkflows } from '../services/automationService';
 import { listAgentExecutions } from '../services/agentService';
+import { getAIStatus } from '../services/aiService';
 import { asyncReducer, initialAsyncState } from '../services/asyncState';
 import { useSystemHealth } from '../hooks/useSystemHealth';
 import {
@@ -467,6 +469,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [workflows, setWorkflows] = useState<WorkflowOut[]>([]);
   const [workflowsLoaded, setWorkflowsLoaded] = useState(false);
   const [executions, setExecutions] = useState<AgentExecutionOut[] | null>(null);
+  const [aiStatus, setAiStatus] = useState<AIProviderStatus | null>(null);
   const health = useSystemHealth();
 
   const load = async (windowDays: number) => {
@@ -518,6 +521,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       })
       .catch(() => {
         if (!cancelled) setExecutions([]);
+      });
+    void getAIStatus(request)
+      .then((status) => {
+        if (!cancelled) setAiStatus(status);
+      })
+      .catch(() => {
+        if (!cancelled) setAiStatus(null);
       });
     return () => {
       cancelled = true;
@@ -875,6 +885,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {agents.length === 0
                   ? 'No agents registered'
                   : `${availableAgents.length}/${agents.length} available`}
+              </span>
+            </div>
+
+            <div
+              className="flex items-center justify-between gap-2 rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2"
+              title={aiStatus?.detail}
+            >
+              <span className="flex items-center gap-2 text-[11px] text-ink-300">
+                <Sparkles className="h-3.5 w-3.5 text-ink-500" /> AI runtime
+              </span>
+              <span
+                className={`max-w-[55%] truncate text-[10px] font-medium ${
+                  aiStatus === null
+                    ? 'text-ink-400'
+                    : aiStatus.available
+                      ? 'text-brand-300'
+                      : 'text-rose-300'
+                }`}
+              >
+                {aiStatus === null
+                  ? 'Checking…'
+                  : aiStatus.available
+                    ? aiStatus.model ?? 'Available'
+                    : 'Unavailable'}
               </span>
             </div>
 

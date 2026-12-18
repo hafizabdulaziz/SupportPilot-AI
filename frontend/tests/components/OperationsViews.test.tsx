@@ -77,7 +77,7 @@ describe('SettingsView', () => {
       />,
     );
 
-    expect(screen.getByText('owner@example.com')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Workspace' })).toBeTruthy();
     expect((await screen.findAllByText('Acme')).length).toBeGreaterThan(0);
     expect(screen.getByText('acme')).toBeTruthy();
     expect(screen.getByText('4')).toBeTruthy();

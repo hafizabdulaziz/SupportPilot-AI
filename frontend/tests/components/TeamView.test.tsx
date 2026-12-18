@@ -129,7 +129,7 @@ describe('TeamView', () => {
     }) as AuthorizedRequest;
 
     render(<TeamView request={request} currentRole="owner" currentUserId={1} />);
-    expect(await screen.findByText('members backend offline')).toBeTruthy();
+    expect((await screen.findAllByText('members backend offline')).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Send invitation/ })).toBeTruthy();
   });

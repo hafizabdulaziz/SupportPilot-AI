@@ -133,7 +133,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleClearLocalChats = () => {
     if (
       !window.confirm(
-        `Clear locally stored support conversations for ${user.company_name}? This only affects this browser and cannot be undone.`,
+        `Clear legacy browser-cached support conversations for ${user.company_name}? Server-stored conversations are not affected.`,
       )
     ) {
       return;
@@ -152,45 +152,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.15fr_1fr]">
         <div className="space-y-3">
-          <SectionCard
-            title={
-              <>
-                <ShieldCheck className="h-4 w-4 text-brand-400" /> Personal profile
-              </>
-            }
-            description="Read-only identity from your authenticated session."
-          >
-            <div className="flex items-center gap-3">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-brand-500/25 bg-brand-500/10 text-brand-200">
-                <UserRound className="h-5 w-5" />
-              </span>
-              <div className="min-w-0">
-                <div className="truncate text-sm font-medium text-ink-100">
-                  Signed-in account
-                </div>
-                <div className="truncate text-[11px] text-ink-500">{user.email}</div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <StatusPill status={user.role} />
-                  <span className="text-[10px] text-ink-500">{user.company_name}</span>
-                </div>
-              </div>
-            </div>
-            <dl className="mt-3 grid grid-cols-2 gap-2 text-[10px]">
-              <div className="rounded-xl border border-ink-800 bg-ink-950/50 px-2.5 py-2">
-                <dt className="text-ink-500">User id</dt>
-                <dd className="mt-0.5 font-mono text-ink-300">#{user.user_id}</dd>
-              </div>
-              <div className="rounded-xl border border-ink-800 bg-ink-950/50 px-2.5 py-2">
-                <dt className="text-ink-500">Company id</dt>
-                <dd className="mt-0.5 font-mono text-ink-300">#{user.company_id}</dd>
-              </div>
-            </dl>
-            <p className="mt-3 rounded-xl border border-ink-800 bg-ink-950/40 px-3 py-2 text-[10px] leading-relaxed text-ink-500">
-              Email and identity changes are not available in this workspace release; there is no
-              profile-edit endpoint to connect them to.
-            </p>
-          </SectionCard>
-
           <SectionCard
             title={
               <>
@@ -305,7 +266,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <li className="flex items-start gap-2 rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2">
                 <Settings2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-400" />
                 <span className="text-ink-300">
-                  Password reset and session/device management are not exposed in this release.
+                  Password changes are managed in Profile &amp; Memory and revoke every session.
+                  Device/session listing is not exposed in this release.
                 </span>
               </li>
             </ul>
@@ -363,18 +325,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <Trash2 className="h-4 w-4 text-brand-400" /> Local data
               </>
             }
-            description="Conversation history in this browser only."
+            description="Legacy browser cache only."
           >
             <p className="text-[11px] leading-relaxed text-ink-400">
-              Support conversations are stored per company in this browser and are cleared when
-              you sign out. Clearing them now does not touch backend records.
+              New conversations are stored on the server and scoped to your account and company.
+              Earlier versions cached conversations in this browser; you can remove that legacy
+              cache here. Server records are managed from Support Workspace.
             </p>
             <button
               type="button"
               onClick={handleClearLocalChats}
               className="sp-btn-secondary mt-3 w-full py-2 text-xs"
             >
-              <Trash2 className="h-3.5 w-3.5" /> Clear this company&apos;s local chats
+              <Trash2 className="h-3.5 w-3.5" /> Clear legacy local cache
             </button>
             {localMessage && (
               <p className="mt-2 flex items-center gap-1.5 text-[10px] text-brand-300">

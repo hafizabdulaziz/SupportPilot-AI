@@ -7,6 +7,7 @@ import { DashboardView } from './components/DashboardView';
 import { AgentStudioView } from './components/AgentStudioView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { SettingsView } from './components/SettingsView';
+import { ProfileView } from './components/ProfileView';
 import { TeamView } from './components/TeamView';
 import { CompanySettingsView } from './components/CompanySettingsView';
 import { ActivityView } from './components/ActivityView';
@@ -15,7 +16,14 @@ import { TopBar } from './components/layout/TopBar';
 import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth, useAuthState } from './auth/AuthContext.tsx';
 import { ProtectedRoute } from './auth/ProtectedRoute.tsx';
-import { AgentExecuteRequest, AgentOut, Conversation, Message } from './types';
+import {
+  AgentExecuteRequest,
+  AgentOut,
+  Conversation,
+  ConversationDetailOut,
+  ConversationOut,
+  Message,
+} from './types';
 import {
   AgentServiceError,
   canConfigureAgents,
@@ -35,7 +43,13 @@ import {
   canViewCompanyAdministration,
   canViewTeam,
 } from './services/permissions';
-import { loadConversations, saveConversations } from './services/conversationStorage.ts';
+import {
+  ConversationServiceError,
+  createConversation,
+  deleteConversation,
+  getConversation,
+  listConversations,
+} from './services/conversationService';
 import { NAV_ITEMS, navItemById, type NavItemDefinition, type ViewId } from './navigation';
 
 const SIDEBAR_PREFERENCE_KEY = 'supportpilot:nav-collapsed';
@@ -48,6 +62,38 @@ function readSidebarPreference(): boolean {
   }
 }
 
+function toUiConversation(summary: ConversationOut): Conversation {
+  return {
+    id: summary.id,
+    title: summary.title,
+    messages: [],
+    updatedAt: summary.updated_at ? new Date(summary.updated_at) : new Date(),
+  };
+}
+
+function toUiConversationDetail(detail: ConversationDetailOut): Conversation {
+  return {
+    id: detail.id,
+    title: detail.title,
+    updatedAt: detail.updated_at ? new Date(detail.updated_at) : new Date(),
+    messages: (detail.messages ?? []).map((message) => ({
+      id: `server-${message.id}`,
+      sender: message.role === 'assistant' ? 'assistant' : 'user',
+      text: message.content,
+      timestamp: message.created_at ? new Date(message.created_at) : new Date(),
+      status: 'sent',
+      agentId: message.agent_id ?? undefined,
+      executionId: message.execution_id ?? undefined,
+    })),
+  };
+}
+
+function conversationErrorText(error: unknown, fallback: string): string {
+  if (error instanceof ConversationServiceError) return error.message;
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
+}
+
 function Workspace() {
   const auth = useAuth();
   const authState = useAuthState();
@@ -55,15 +101,16 @@ function Workspace() {
   const companyId = user?.company_id ?? 0;
   const role = user?.role ?? '';
 
-  // Conversations are stored per company so switching company never shows
-  // another tenant's chat history.
-  const [storageCompanyId, setStorageCompanyId] = useState(companyId);
-  const [conversations, setConversations] = useState<Conversation[]>(() =>
-    loadConversations(companyId),
-  );
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(() =>
-    conversations.length > 0 ? conversations[0].id : null,
-  );
+  // Conversations are loaded from the backend, which scopes every query to
+  // this user and company. Switching company resets the list.
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(false);
+  const [conversationsError, setConversationsError] = useState<string | null>(null);
+  const [conversationRefreshKey, setConversationRefreshKey] = useState(0);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const conversationLoadSeq = useRef(0);
+  const loadedConversationIds = useRef<Set<string>>(new Set());
+  const conversationLoads = useRef<Map<string, Promise<void>>>(new Map());
 
   const [isConversationRailOpen, setIsConversationRailOpen] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
@@ -126,22 +173,72 @@ function Workspace() {
     setIsConversationRailOpen(false);
   }, [companyId]);
 
-  // Reload history when a company switch succeeds.
+  // Load this user's server-persisted conversations for the active company.
   useEffect(() => {
     if (companyId <= 0) return;
-    if (companyId === storageCompanyId) return;
-    setStorageCompanyId(companyId);
-    const loaded = loadConversations(companyId);
-    setConversations(loaded);
-    setActiveConversationId(loaded.length > 0 ? loaded[0].id : null);
-  }, [companyId, storageCompanyId]);
+    const seq = ++conversationLoadSeq.current;
+    setConversations([]);
+    setActiveConversationId(null);
+    setConversationsError(null);
+    setConversationsLoading(true);
+    loadedConversationIds.current = new Set();
+    conversationLoads.current.clear();
+    void listConversations((path, init) => auth.request(path, init), { limit: 50 })
+      .then((data) => {
+        if (seq !== conversationLoadSeq.current) return;
+        const mapped = data.conversations.map(toUiConversation);
+        setConversations(mapped);
+        setActiveConversationId(mapped.length > 0 ? mapped[0].id : null);
+      })
+      .catch((error: unknown) => {
+        if (seq !== conversationLoadSeq.current) return;
+        setConversationsError(
+          conversationErrorText(error, 'Could not load your conversations.'),
+        );
+      })
+      .finally(() => {
+        if (seq === conversationLoadSeq.current) setConversationsLoading(false);
+      });
+    return () => {
+      conversationLoadSeq.current += 1;
+    };
+  }, [companyId, auth, conversationRefreshKey]);
 
-  // Persist only into the company scope that is currently loaded. Never write
-  // while logged out (no company) - logout cleanup must not be undone.
+  const ensureConversationLoaded = useCallback(
+    (id: string): Promise<void> => {
+      if (loadedConversationIds.current.has(id)) return Promise.resolve();
+      const inFlight = conversationLoads.current.get(id);
+      if (inFlight) return inFlight;
+      const promise = getConversation(id, (path, init) => auth.request(path, init))
+        .then((detail) => {
+          setConversations((prev) =>
+            prev.map((conversation) =>
+              conversation.id === id ? toUiConversationDetail(detail) : conversation,
+            ),
+          );
+          loadedConversationIds.current.add(id);
+        })
+        .catch((error: unknown) => {
+          setConversationsError(
+            conversationErrorText(error, 'Could not load this conversation.'),
+          );
+          throw error;
+        })
+        .finally(() => {
+          conversationLoads.current.delete(id);
+        });
+      conversationLoads.current.set(id, promise);
+      return promise;
+    },
+    [auth],
+  );
+
   useEffect(() => {
-    if (companyId <= 0 || storageCompanyId !== companyId) return;
-    saveConversations(storageCompanyId, conversations);
-  }, [conversations, storageCompanyId, companyId]);
+    if (!activeConversationId) return;
+    void ensureConversationLoaded(activeConversationId).catch(() => {
+      // The error is already surfaced in the conversation rail.
+    });
+  }, [activeConversationId, ensureConversationLoaded]);
 
   useEffect(() => {
     document.title = `${navItemById(activeView).label} · SupportPilot`;
@@ -176,7 +273,8 @@ function Workspace() {
 
   // If a company switch changes the role, never leave an unauthorized view open.
   useEffect(() => {
-    if (!navItems.some((item) => item.id === activeView)) {
+    const allowed = new Set<ViewId>([...navItems.map((item) => item.id), 'profile']);
+    if (!allowed.has(activeView)) {
       setActiveView('dashboard');
     }
   }, [navItems, activeView]);
@@ -184,35 +282,66 @@ function Workspace() {
   const activeConversation =
     conversations.find((conversation) => conversation.id === activeConversationId) ?? null;
 
-  const handleNewConversation = () => {
-    const newConv: Conversation = {
-      id: `conv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      title: 'New Support Chat',
-      messages: [],
-      updatedAt: new Date(),
-    };
-    setConversations((prev) => [newConv, ...prev]);
-    setActiveConversationId(newConv.id);
+  const handleNewConversation = async () => {
+    try {
+      const created = await createConversation((path, init) => auth.request(path, init));
+      loadedConversationIds.current.add(created.id);
+      setConversations((prev) => [toUiConversation(created), ...prev]);
+      setActiveConversationId(created.id);
+      setConversationsError(null);
+    } catch (error: unknown) {
+      setConversationsError(
+        conversationErrorText(error, 'Could not create a new conversation.'),
+      );
+    }
   };
 
   const handleSelectConversation = (id: string) => setActiveConversationId(id);
 
-  const handleDeleteConversation = (id: string, event: React.MouseEvent) => {
+  const handleDeleteConversation = async (id: string, event: React.MouseEvent) => {
     event.stopPropagation();
-    setConversations((prev) => {
-      const updated = prev.filter((conversation) => conversation.id !== id);
+    if (!window.confirm('Delete this conversation and all of its stored messages?')) return;
+    try {
+      await deleteConversation(id, (path, init) => auth.request(path, init));
+      loadedConversationIds.current.delete(id);
+      const remaining = conversations.filter((conversation) => conversation.id !== id);
+      setConversations(remaining);
       if (activeConversationId === id) {
-        setActiveConversationId(updated.length > 0 ? updated[0].id : null);
+        setActiveConversationId(remaining.length > 0 ? remaining[0].id : null);
       }
-      return updated;
-    });
+      setConversationsError(null);
+    } catch (error: unknown) {
+      setConversationsError(
+        conversationErrorText(error, 'Could not delete the conversation.'),
+      );
+    }
   };
 
-  const handleClearAll = () => {
-    if (window.confirm('Are you sure you want to clear all conversation history?')) {
-      setConversations([]);
-      setActiveConversationId(null);
+  const handleClearAll = async () => {
+    if (!window.confirm('Delete every conversation and stored message for this company?')) {
+      return;
     }
+    const snapshot = conversations;
+    const results = await Promise.allSettled(
+      snapshot.map((conversation) =>
+        deleteConversation(conversation.id, (path, init) => auth.request(path, init)),
+      ),
+    );
+    const remaining = snapshot.filter((_conversation, index) => results[index].status === 'rejected');
+    for (const conversation of snapshot) {
+      if (!remaining.some((entry) => entry.id === conversation.id)) {
+        loadedConversationIds.current.delete(conversation.id);
+      }
+    }
+    setConversations(remaining);
+    if (!remaining.some((conversation) => conversation.id === activeConversationId)) {
+      setActiveConversationId(remaining.length > 0 ? remaining[0].id : null);
+    }
+    setConversationsError(
+      remaining.length > 0
+        ? `${remaining.length} conversation(s) could not be deleted.`
+        : null,
+    );
   };
 
   const extractOrderId = (text: string): string | undefined => {
@@ -243,8 +372,8 @@ function Workspace() {
           if (conversation.id !== currentConvId) return conversation;
           const title =
             conversation.messages.length === 0
-              ? text.length > 35
-                ? `${text.substring(0, 35)}...`
+              ? text.length > 80
+                ? `${text.substring(0, 77)}...`
                 : text
               : conversation.title;
           return {
@@ -259,7 +388,10 @@ function Workspace() {
     }
 
     const agentId = retryAgentId === undefined ? selectedAgentId : retryAgentId;
-    const payload: AgentExecuteRequest = { message: text };
+    const payload: AgentExecuteRequest = {
+      message: text,
+      conversation_id: currentConvId,
+    };
     if (orderId) payload.order_id = orderId;
     if (agentId) payload.agent_id = agentId;
 
@@ -329,15 +461,23 @@ function Workspace() {
     if (isLoading) return;
     let targetConvId = activeConversationId;
     if (!targetConvId) {
-      const newConv: Conversation = {
-        id: `conv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        title: text.length > 35 ? `${text.substring(0, 35)}...` : text,
-        messages: [],
-        updatedAt: new Date(),
-      };
-      setConversations((prev) => [newConv, ...prev]);
-      setActiveConversationId(newConv.id);
-      targetConvId = newConv.id;
+      try {
+        const created = await createConversation((path, init) => auth.request(path, init));
+        loadedConversationIds.current.add(created.id);
+        setConversations((prev) => [toUiConversation(created), ...prev]);
+        setActiveConversationId(created.id);
+        targetConvId = created.id;
+      } catch (error: unknown) {
+        setConversationsError(
+          conversationErrorText(error, 'Could not create a new conversation.'),
+        );
+        return;
+      }
+    }
+    try {
+      await ensureConversationLoaded(targetConvId);
+    } catch {
+      return;
     }
     await processMessageSubmission(text, targetConvId, false, selectedAgentId);
   };
@@ -405,6 +545,7 @@ function Workspace() {
           items={navItems}
           activeView={activeView}
           onNavigate={handleNavigate}
+          onOpenProfile={() => handleNavigate('profile')}
           user={user}
           collapsed={sidebarCollapsed}
           onToggleCollapsed={toggleSidebarCollapsed}
@@ -435,11 +576,14 @@ function Workspace() {
             conversations={conversations}
             activeConversationId={activeConversationId}
             onSelectConversation={handleSelectConversation}
-            onNewConversation={handleNewConversation}
+            onNewConversation={() => void handleNewConversation()}
             onDeleteConversation={handleDeleteConversation}
-            onClearAll={handleClearAll}
+            onClearAll={() => void handleClearAll()}
             isOpen={isConversationRailOpen}
             onClose={() => setIsConversationRailOpen(false)}
+            isLoading={conversationsLoading}
+            error={conversationsError}
+            onRetry={() => setConversationRefreshKey((value) => value + 1)}
           />
           <ChatArea
             activeConversation={activeConversation}
@@ -577,6 +721,17 @@ function Workspace() {
           isBusy={authState.isBusy}
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebarCollapsed={toggleSidebarCollapsed}
+        />
+      )}
+
+      {activeView === 'profile' && (
+        <ProfileView
+          key={`profile-${companyId}`}
+          request={authorizedRequest}
+          onNavigate={handleNavigate}
+          onLogout={() => void auth.logout()}
+          onProfileChanged={() => auth.refreshProfile()}
+          isBusy={authState.isBusy}
         />
       )}
     </AppShell>

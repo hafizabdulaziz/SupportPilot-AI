@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, ShieldCheck, UserRound, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ShieldCheck, X } from 'lucide-react';
 import type { MeResponse } from '../../auth/types.ts';
 import {
   NAV_GROUP_LABELS,
@@ -8,11 +8,13 @@ import {
   type ViewId,
 } from '../../navigation.ts';
 import { SupportPilotLogo } from '../ui/Logo.tsx';
+import { UserAvatar } from '../ui/UserAvatar.tsx';
 
 interface AppSidebarProps {
   items: NavItemDefinition[];
   activeView: ViewId;
   onNavigate: (view: ViewId) => void;
+  onOpenProfile: () => void;
   user: MeResponse;
   collapsed: boolean;
   onToggleCollapsed: () => void;
@@ -26,6 +28,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   items,
   activeView,
   onNavigate,
+  onOpenProfile,
   user,
   collapsed,
   onToggleCollapsed,
@@ -184,26 +187,24 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             </p>
           </div>
 
-          <div
-            className={`flex items-center gap-2.5 rounded-xl px-1.5 py-1.5 ${
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className={`flex w-full items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left transition-colors hover:bg-ink-800/60 ${
               collapsed ? 'lg:justify-center' : ''
             }`}
+            title="Open profile and memory"
           >
-            <span
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-brand-500/25 bg-brand-500/10 text-brand-200"
-              aria-hidden="true"
-            >
-              <UserRound className="h-4 w-4" />
-            </span>
+            <UserAvatar size="md" />
             <div className={`min-w-0 flex-1 ${collapsed ? 'lg:hidden' : ''}`}>
               <div className="truncate text-[11px] font-medium text-ink-200" title={user.email}>
-                {user.email}
+                {user.display_name?.trim() || user.email}
               </div>
               <div className="truncate text-[10px] capitalize text-ink-500">
                 {user.role} · {user.company_name}
               </div>
             </div>
-          </div>
+          </button>
         </div>
       </aside>
     </>

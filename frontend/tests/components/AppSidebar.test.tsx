@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { AppSidebar } from '../../src/components/layout/AppSidebar';
 import { NAV_ITEMS } from '../../src/navigation';
+import { AuthContext } from '../../src/auth/AuthContext';
+import type { AuthSession } from '../../src/auth/session';
 import type { MeResponse } from '../../src/auth/types';
 
 const USER: MeResponse = {
@@ -16,6 +18,21 @@ const USER: MeResponse = {
   ],
 };
 
+function renderSidebar(ui: React.ReactElement) {
+  const session = {
+    getState: () => ({
+      status: 'authenticated',
+      accessToken: 'test-token',
+      user: USER,
+      error: null,
+      isBusy: false,
+    }),
+    subscribe: () => () => {},
+    blob: vi.fn(),
+  } as unknown as AuthSession;
+  return render(<AuthContext.Provider value={session}>{ui}</AuthContext.Provider>);
+}
+
 describe('AppSidebar', () => {
   it('renders only the provided permission-filtered items and navigates', () => {
     const onNavigate = vi.fn();
@@ -23,11 +40,12 @@ describe('AppSidebar', () => {
       ['dashboard', 'agents', 'settings'].includes(item.id),
     );
 
-    render(
+    renderSidebar(
       <AppSidebar
         items={items}
         activeView="dashboard"
         onNavigate={onNavigate}
+        onOpenProfile={() => {}}
         user={USER}
         collapsed={false}
         onToggleCollapsed={() => {}}
@@ -51,11 +69,12 @@ describe('AppSidebar', () => {
 
   it('shows the authenticated identity and closes the mobile drawer', () => {
     const onCloseMobile = vi.fn();
-    render(
+    renderSidebar(
       <AppSidebar
         items={NAV_ITEMS.slice(0, 2)}
         activeView="dashboard"
         onNavigate={() => {}}
+        onOpenProfile={() => {}}
         user={USER}
         collapsed={false}
         onToggleCollapsed={() => {}}

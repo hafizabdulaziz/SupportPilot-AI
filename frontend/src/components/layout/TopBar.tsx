@@ -18,6 +18,7 @@ import type { MeResponse } from '../../auth/types.ts';
 import type { NavItemDefinition, ViewId } from '../../navigation.ts';
 import { useSystemHealth } from '../../hooks/useSystemHealth.ts';
 import { CommandPalette, type CommandItem } from './CommandPalette.tsx';
+import { UserAvatar } from '../ui/UserAvatar.tsx';
 
 interface TopBarProps {
   user: MeResponse;
@@ -149,7 +150,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <>
-      <header className="flex h-16 shrink-0 items-center gap-2 border-b border-ink-800/80 bg-ink-950/85 px-3 backdrop-blur-md sm:px-4 lg:px-5">
+      <header className="relative z-30 flex h-16 shrink-0 items-center gap-2 border-b border-ink-800/80 bg-ink-950/85 px-3 backdrop-blur-md sm:px-4 lg:px-5">
         <button
           type="button"
           onClick={onOpenMobileNav}
@@ -231,11 +232,11 @@ export const TopBar: React.FC<TopBarProps> = ({
               aria-expanded={userMenuOpen}
               className="flex items-center gap-2 rounded-xl border border-ink-800 bg-ink-900/60 py-1 pl-1 pr-1.5 transition-colors hover:border-ink-700 sm:pr-2"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-500/15 text-brand-200">
-                <CircleUserRound className="h-4 w-4" />
-              </span>
+              <UserAvatar size="sm" />
               <span className="hidden max-w-28 min-w-0 text-left md:block">
-                <span className="block truncate text-[11px] font-medium text-ink-200">Account</span>
+                <span className="block truncate text-[11px] font-medium text-ink-200">
+                  {user.display_name?.trim() || 'Account'}
+                </span>
                 <span className="block truncate text-[9px] capitalize text-ink-500">
                   {user.role}
                 </span>
@@ -251,15 +252,15 @@ export const TopBar: React.FC<TopBarProps> = ({
               >
                 <div className="border-b border-ink-800 p-3">
                   <div className="flex items-center gap-2.5">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500/15 text-brand-200">
-                      <CircleUserRound className="h-4 w-4" />
-                    </span>
+                    <UserAvatar size="md" />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-medium text-ink-100">
                         {user.email}
                       </div>
                       <div className="truncate text-[10px] capitalize text-ink-500">
-                        {user.role} account
+                        {user.display_name?.trim()
+                          ? `${user.display_name} · ${user.role}`
+                          : `${user.role} account`}
                       </div>
                     </div>
                   </div>
@@ -314,11 +315,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                     role="menuitem"
                     onClick={() => {
                       setUserMenuOpen(false);
-                      onNavigate('settings');
+                      onNavigate('profile');
                     }}
                     className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] text-ink-300 hover:bg-ink-800"
                   >
-                    <CircleUserRound className="h-3.5 w-3.5 text-ink-500" /> Profile & settings
+                    <CircleUserRound className="h-3.5 w-3.5 text-ink-500" /> Profile & memory
                   </button>
                   <button
                     type="button"

@@ -61,6 +61,7 @@ export async function executeAgent(
   if (payload.agent_id) body.agent_id = payload.agent_id;
   if (payload.order_id) body.order_id = payload.order_id;
   if (payload.customer_id) body.customer_id = payload.customer_id;
+  if (payload.conversation_id) body.conversation_id = payload.conversation_id;
   if (payload.automation && payload.automation.workflow_id) {
     body.automation = {
       workflow_id: payload.automation.workflow_id,

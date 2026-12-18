@@ -2,6 +2,8 @@ import React, { useEffect, useReducer, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
+  Link2,
   Loader2,
   Mail,
   Plus,
@@ -10,7 +12,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import type { CompanyInvitation, CompanyMember } from '../types';
+import type { AccessInvitationOut, CompanyInvitation, CompanyMember } from '../types';
 import type { AuthorizedRequest } from '../services/n8nService';
 import {
   acceptInvitation,
@@ -36,6 +38,12 @@ import {
 } from '../services/asyncState';
 import { formatDateTime } from '../utils/format';
 import { StatusPill } from './StatusPill';
+import {
+  createAccessInvitation,
+  InvitationServiceError,
+  listAccessInvitations,
+  revokeAccessInvitation,
+} from '../services/invitationService';
 
 interface TeamViewProps {
   request: AuthorizedRequest;
@@ -46,7 +54,9 @@ interface TeamViewProps {
 }
 
 function errorText(error: unknown, fallback: string): string {
-  if (error instanceof CompanyServiceError) return error.message;
+  if (error instanceof CompanyServiceError || error instanceof InvitationServiceError) {
+    return error.message;
+  }
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
@@ -65,6 +75,13 @@ export const TeamView: React.FC<TeamViewProps> = ({
   const [invitationsError, setInvitationsError] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'admin' | 'agent' | 'analyst'>('agent');
+  const [accessEmail, setAccessEmail] = useState('');
+  const [accessRole, setAccessRole] = useState<'admin' | 'agent' | 'analyst'>('agent');
+  const [accessInvitations, setAccessInvitations] = useState<AccessInvitationOut[]>([]);
+  const [accessInvitationsError, setAccessInvitationsError] = useState<string | null>(null);
+  const [accessInvitationsLoading, setAccessInvitationsLoading] = useState(false);
+  const [createdInviteLink, setCreatedInviteLink] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
@@ -98,9 +115,23 @@ export const TeamView: React.FC<TeamViewProps> = ({
     }
   };
 
+  const loadAccessInvitations = async () => {
+    if (!canManage) return;
+    setAccessInvitationsLoading(true);
+    try {
+      setAccessInvitations(await listAccessInvitations(request));
+      setAccessInvitationsError(null);
+    } catch (error: unknown) {
+      setAccessInvitationsError(errorText(error, 'Could not load access links.'));
+    } finally {
+      setAccessInvitationsLoading(false);
+    }
+  };
+
   useEffect(() => {
     void loadMembers();
     void loadInvitations();
+    void loadAccessInvitations();
     // Intentionally keyed by company (component remount) rather than request identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -130,6 +161,65 @@ export const TeamView: React.FC<TeamViewProps> = ({
       setBusyKey(null);
     }
   };
+
+  const handleCreateAccessLink = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (accessRole === 'admin' && !isOwner(currentRole)) {
+      setFeedback({ tone: 'error', text: 'Only an owner can invite an admin.' });
+      return;
+    }
+    setBusyKey('access-create');
+    setFeedback(null);
+    setCreatedInviteLink(null);
+    setLinkCopied(false);
+    try {
+      const created = await createAccessInvitation(accessEmail, accessRole, request);
+      if (created.invite_token) {
+        setCreatedInviteLink(
+          `${window.location.origin}/?invite=${encodeURIComponent(created.invite_token)}`,
+        );
+      }
+      setAccessEmail('');
+      setFeedback({
+        tone: 'success',
+        text: `Access link created for ${created.email} (${created.role}). Share it only with that person.`,
+      });
+      await loadAccessInvitations();
+    } catch (error: unknown) {
+      setFeedback({ tone: 'error', text: errorText(error, 'Could not create the access link.') });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    if (!createdInviteLink) return;
+    try {
+      await navigator.clipboard.writeText(createdInviteLink);
+      setLinkCopied(true);
+    } catch {
+      setFeedback({
+        tone: 'error',
+        text: 'Clipboard access is unavailable. Select and copy the link manually.',
+      });
+    }
+  };
+
+  const handleRevokeAccessLink = async (invitation: AccessInvitationOut) => {
+    if (!window.confirm(`Revoke the access link for ${invitation.email}?`)) return;
+    setBusyKey(`access-revoke-${invitation.id}`);
+    setFeedback(null);
+    try {
+      await revokeAccessInvitation(invitation.id, request);
+      setFeedback({ tone: 'success', text: `Access link for ${invitation.email} revoked.` });
+      await loadAccessInvitations();
+    } catch (error: unknown) {
+      setFeedback({ tone: 'error', text: errorText(error, 'Could not revoke the access link.') });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
 
   const handleRoleChange = async (member: CompanyMember, nextRole: string) => {
     if (nextRole === member.role) return;
@@ -385,6 +475,136 @@ export const TeamView: React.FC<TeamViewProps> = ({
             </button>
           </div>
         </form>
+      )}
+
+      {canManage && (
+        <section className="rounded-xl border border-ink-800 bg-ink-900/50 p-3">
+          <form onSubmit={(event) => void handleCreateAccessLink(event)}>
+            <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
+              <Link2 className="h-3.5 w-3.5" /> Invite by secure access link
+            </h2>
+            <p className="mt-0.5 text-[10px] text-ink-500">
+              For a new employee who does not have an account yet. The single-use link expires
+              and can be revoked; it is shown only once.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <input
+                type="email"
+                value={accessEmail}
+                onChange={(event) => setAccessEmail(event.target.value)}
+                placeholder="new.employee@example.com"
+                aria-label="Access link email"
+                required
+                className="min-w-48 flex-1 rounded-lg border border-ink-700 bg-ink-950/70 px-3 py-2 text-xs text-ink-100 outline-none placeholder:text-ink-500 focus:border-brand-400"
+              />
+              <select
+                value={accessRole}
+                onChange={(event) =>
+                  setAccessRole(event.target.value as 'admin' | 'agent' | 'analyst')
+                }
+                aria-label="Access link role"
+                className="rounded-lg border border-ink-700 bg-ink-950/70 px-2 py-2 text-xs text-ink-100"
+              >
+                <option value="agent">agent</option>
+                <option value="analyst">analyst</option>
+                {isOwner(currentRole) && <option value="admin">admin</option>}
+              </select>
+              <button
+                type="submit"
+                disabled={busyKey === 'access-create' || !accessEmail.trim()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-brand-400/40 bg-brand-500/20 px-3 py-2 text-[11px] font-medium text-brand-100 hover:bg-brand-500/30 disabled:opacity-50"
+              >
+                {busyKey === 'access-create' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Link2 className="h-3.5 w-3.5" />
+                )}
+                Create link
+              </button>
+            </div>
+          </form>
+
+          {createdInviteLink && (
+            <div className="mt-2 rounded-lg border border-brand-500/25 bg-brand-500/5 p-2.5">
+              <p className="text-[10px] text-ink-300">
+                Share this once with the invited person. It is not stored in readable form.
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <code className="min-w-0 flex-1 break-all rounded bg-ink-950 px-2 py-1 font-mono text-[9px] text-brand-200">
+                  {createdInviteLink}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyLink()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-ink-700 bg-ink-900 px-2 py-1 text-[10px] text-ink-300 hover:text-ink-100"
+                >
+                  {linkCopied ? (
+                    <CheckCircle2 className="h-3 w-3 text-brand-300" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  {linkCopied ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {accessInvitationsError && (
+            <p role="alert" className="mt-2 text-[10px] text-rose-300">
+              {accessInvitationsError}
+            </p>
+          )}
+
+          {accessInvitations.length > 0 && (
+            <div className="mt-2">
+              <div className="flex items-center justify-between gap-2 text-[10px] text-ink-500">
+                <span>Recent access links</span>
+                <button
+                  type="button"
+                  onClick={() => void loadAccessInvitations()}
+                  disabled={accessInvitationsLoading}
+                  className="inline-flex items-center gap-1 hover:text-ink-200 disabled:opacity-50"
+                >
+                  {accessInvitationsLoading ? (
+                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-2.5 w-2.5" />
+                  )}
+                  Reload
+                </button>
+              </div>
+              <ul className="mt-1 space-y-1">
+                {accessInvitations.slice(0, 8).map((invitation) => (
+                  <li
+                    key={invitation.id}
+                    className="flex flex-wrap items-center gap-2 rounded-lg border border-ink-800 bg-ink-950/50 px-2.5 py-1.5 text-[10px]"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-ink-300">
+                      {invitation.email}
+                    </span>
+                    <span className="capitalize text-ink-500">{invitation.role}</span>
+                    <StatusPill status={invitation.status} />
+                    <span className="text-ink-500">
+                      {invitation.status === 'pending'
+                        ? `expires ${formatDateTime(invitation.expires_at)}`
+                        : formatDateTime(invitation.accepted_at ?? invitation.created_at)}
+                    </span>
+                    {invitation.status === 'pending' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRevokeAccessLink(invitation)}
+                        disabled={busyKey === `access-revoke-${invitation.id}`}
+                        className="rounded border border-rose-500/30 px-1.5 py-0.5 text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
       )}
 
       {membersState.status === 'error' ? (

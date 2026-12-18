@@ -172,6 +172,31 @@ export class AuthSession {
     return readJson<T>(response);
   }
 
+  /** Authenticated binary request (avatars) with the same 401 refresh policy. */
+  async blob(path: string): Promise<Blob> {
+    const token = this.state.accessToken;
+    if (!token) throw new AuthError('Your session has ended. Please sign in again.');
+
+    let response = await this.api.rawRequest(path, token, { method: 'GET' });
+    if (response.status === 401) {
+      const next = await this.ensureFreshToken();
+      if (!next) throw new AuthError('Your session has expired. Please sign in again.');
+      response = await this.api.rawRequest(path, next, { method: 'GET' });
+      if (response.status === 401) {
+        this.clearLocal();
+        throw new AuthError('Your session has expired. Please sign in again.');
+      }
+    }
+    if (!response.ok) {
+      throw new AuthError(
+        response.status === 404
+          ? 'The requested resource was not found.'
+          : 'Could not load the requested resource.',
+      );
+    }
+    return response.blob();
+  }
+
   /** Re-reads the safe profile (e.g. after accepting a company invitation). */
   async refreshProfile(): Promise<void> {
     const token = this.state.accessToken;

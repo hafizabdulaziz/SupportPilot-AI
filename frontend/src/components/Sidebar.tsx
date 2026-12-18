@@ -1,5 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { MessageSquare, Plus, Search, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Loader2,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { Conversation } from '../types';
 
 interface SidebarProps {
@@ -11,6 +20,9 @@ interface SidebarProps {
   onClearAll: () => void;
   isOpen: boolean;
   onClose: () => void;
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 /** Secondary conversation rail inside the Support Workspace. */
@@ -23,6 +35,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onClearAll,
   isOpen,
   onClose,
+  isLoading = false,
+  error = null,
+  onRetry,
 }) => {
   const [query, setQuery] = useState('');
   const filtered = useMemo(() => {
@@ -91,7 +106,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 sp-scroll">
-          {conversations.length === 0 ? (
+          {error && (
+            <div
+              role="alert"
+              className="m-1 rounded-xl border border-danger/25 bg-danger/10 px-2.5 py-2 text-[10px] text-rose-200"
+            >
+              <div className="flex items-start gap-1.5">
+                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                <span className="min-w-0 flex-1">{error}</span>
+              </div>
+              {onRetry && (
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-danger/30 px-1.5 py-0.5 text-[9px] font-medium hover:bg-danger/10"
+                >
+                  <RefreshCw className="h-2.5 w-2.5" /> Retry
+                </button>
+              )}
+            </div>
+          )}
+          {isLoading && conversations.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 px-4 py-10 text-[10px] text-ink-500">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-400" />
+              Loading conversations…
+            </div>
+          ) : conversations.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-4 py-10 text-center">
               <div className="mb-2 rounded-full bg-ink-800/60 p-2.5 text-ink-500">
                 <MessageSquare className="h-5 w-5" />

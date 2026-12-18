@@ -127,6 +127,7 @@ export interface AgentExecuteRequest {
   customer_id?: string;
   order_id?: string;
   automation?: AgentAutomationRequest;
+  conversation_id?: string;
 }
 
 /** Phase 7 source citation returned with grounded agent responses. */
@@ -159,6 +160,7 @@ export interface AgentExecuteResponse {  success: boolean;
   sources?: KnowledgeSource[];
   grounding_status?: string;
   automation_actions?: AgentAutomationActionOut[];
+  conversation_id?: string | null;
 }
 
 export interface AgentConfigUpdateRequest {
@@ -569,4 +571,122 @@ export interface AnalyticsPoint {
 export interface DashboardAnalytics {
   window_days: number;
   points: AnalyticsPoint[];
+}
+
+/** Real LLM provider status (safe metadata only; never the provider URL). */
+export interface AIProviderStatus {
+  provider: string;
+  available: boolean;
+  model: string | null;
+  installed_models: string[];
+  error_code?: string | null;
+  detail?: string;
+}
+
+/** Server-persisted conversation memory. */
+export interface ConversationOut {
+  id: string;
+  title: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  message_count: number;
+  last_message_preview?: string | null;
+}
+
+export interface ConversationListResponse {
+  conversations: ConversationOut[];
+  has_more: boolean;
+}
+
+export interface ConversationMessageOut {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  agent_id?: string | null;
+  execution_id?: string | null;
+  created_at?: string | null;
+}
+
+export interface ConversationDetailOut extends ConversationOut {
+  messages: ConversationMessageOut[];
+}
+
+export interface UserMemoryOut {
+  id: number;
+  key: string;
+  value: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface UserMemoryListResponse {
+  memories: UserMemoryOut[];
+}
+
+export interface ProfileMembership {
+  id: number;
+  user_id: number;
+  company_id: number;
+  role: string;
+  status: string;
+}
+
+export interface ProfileOut {
+  user_id: number;
+  email: string;
+  display_name?: string | null;
+  has_avatar: boolean;
+  avatar_updated_at?: string | null;
+  is_active: boolean;
+  created_at?: string | null;
+  company_id: number;
+  company_name: string;
+  role: string;
+  memberships: ProfileMembership[];
+}
+
+export interface PasswordChangeResponse {
+  success: boolean;
+  sessions_revoked: boolean;
+}
+
+/** Secure, single-use company access invitation. */
+export interface AccessInvitationOut {
+  id: number;
+  company_id: number;
+  company_name: string;
+  email: string;
+  role: string;
+  status: string;
+  created_at?: string | null;
+  expires_at?: string | null;
+  accepted_at?: string | null;
+  invite_token?: string;
+}
+
+export interface AccessInvitationListResponse {
+  invitations: AccessInvitationOut[];
+}
+
+export interface AccessInvitationPublicOut {
+  company_name: string;
+  role: string;
+  email_hint: string;
+  expires_at?: string | null;
+  requires_registration: boolean;
+}
+
+export interface InvitationRegistrationResponse {
+  success: boolean;
+  email: string;
+  company_id: number;
+  company_name: string;
+}
+
+export interface InvitationAcceptanceResponse {
+  membership_id: number;
+  company_id: number;
+  company_name: string;
+  role: string;
+  status: string;
 }

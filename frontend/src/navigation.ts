@@ -9,6 +9,7 @@ import {
   MessageSquare,
   Plug,
   Settings,
+  UserRound,
   Users,
   Workflow,
 } from 'lucide-react';
@@ -24,7 +25,8 @@ export type ViewId =
   | 'team'
   | 'company'
   | 'activity'
-  | 'settings';
+  | 'settings'
+  | 'profile';
 
 export type NavGroup = 'workspace' | 'operations' | 'administration';
 
@@ -148,5 +150,20 @@ export const NAV_ITEMS: NavItemDefinition[] = [
 ];
 
 export function navItemById(id: ViewId): NavItemDefinition {
-  return NAV_ITEMS.find((item) => item.id === id) ?? NAV_ITEMS[0];
+  return (
+    [...NAV_ITEMS, ...HIDDEN_NAV_ITEMS].find((item) => item.id === id) ?? NAV_ITEMS[0]
+  );
 }
+
+/** Reachable from the account avatar rather than the primary sidebar. */
+export const HIDDEN_NAV_ITEMS: NavItemDefinition[] = [
+  {
+    id: 'profile',
+    label: 'Profile & Memory',
+    shortLabel: 'Profile',
+    description: 'Account details, avatar, password and saved memory',
+    group: 'administration',
+    icon: UserRound,
+    keywords: ['account', 'avatar', 'password', 'memory', 'identity'],
+  },
+];
