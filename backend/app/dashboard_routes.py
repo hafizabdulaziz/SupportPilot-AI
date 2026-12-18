@@ -86,6 +86,19 @@ def _since(days: int) -> datetime:
     return _utcnow() - timedelta(days=max(1, min(int(days), 365)))
 
 
+def _window_start(days: int) -> datetime:
+    """UTC midnight of the first day shown in a windowed analytics series.
+
+    The series renders exactly ``days`` calendar days ending today, so the
+    query lower bound must match the first rendered day. Using a rolling
+    ``now - days`` bound would count records from the hidden partial day and
+    silently drop them from every displayed row.
+    """
+    bounded = max(1, min(int(days), 365))
+    first_day = _utcnow().date() - timedelta(days=bounded - 1)
+    return datetime(first_day.year, first_day.month, first_day.day)
+
+
 def _count(
     db: Session,
     model,
@@ -509,15 +522,16 @@ def dashboard_summary(
             DashboardUnavailableMetricOut(
                 key="support_conversations",
                 reason=(
-                    "Chat conversations are stored in the browser; the backend "
-                    "does not persist conversation or ticket records."
+                    "Conversation and message counts are not aggregated on this "
+                    "dashboard; they are available per signed-in user in Support "
+                    "Workspace and Profile & Memory."
                 ),
             ),
             DashboardUnavailableMetricOut(
                 key="resolved_conversations",
                 reason=(
-                    "No conversation resolution is persisted server-side, so a "
-                    "resolved/open breakdown cannot be reported accurately."
+                    "Conversations have no resolved/open state persisted, so a "
+                    "resolution breakdown cannot be reported accurately."
                 ),
             ),
         ],
@@ -534,6 +548,7 @@ def _daily_counts(
     model,
     company_id: int,
     since: datetime,
+    until: datetime | None = None,
     *conditions,
 ) -> Dict[str, int]:
     date_column = func.date(model.created_at)
@@ -541,6 +556,8 @@ def _daily_counts(
         model.company_id == company_id,
         model.created_at >= since,
     )
+    if until is not None:
+        query = query.filter(model.created_at < until)
     for condition in conditions:
         query = query.filter(condition)
     rows = query.group_by(date_column).all()
@@ -560,26 +577,30 @@ def dashboard_analytics(
     db: Session = Depends(get_db),
 ):
     company_id = int(context["company"].id)
-    since = _since(days)
+    # One consistent UTC calendar window for both the query and the rows.
+    since = _window_start(days)
+    until = since + timedelta(days=days)
 
-    agent_all = _daily_counts(db, AgentExecution, company_id, since)
+    agent_all = _daily_counts(db, AgentExecution, company_id, since, until)
     agent_failures = _daily_counts(
         db,
         AgentExecution,
         company_id,
         since,
+        until,
         AgentExecution.status.in_(("failed", "timed_out")),
     )
-    workflow_all = _daily_counts(db, WorkflowExecution, company_id, since)
+    workflow_all = _daily_counts(db, WorkflowExecution, company_id, since, until)
     workflow_failures = _daily_counts(
         db,
         WorkflowExecution,
         company_id,
         since,
+        until,
         WorkflowExecution.status.in_(("failed", "timed_out")),
     )
-    retrievals = _daily_counts(db, KnowledgeRetrievalLog, company_id, since)
-    approvals = _daily_counts(db, WorkflowApproval, company_id, since)
+    retrievals = _daily_counts(db, KnowledgeRetrievalLog, company_id, since, until)
+    approvals = _daily_counts(db, WorkflowApproval, company_id, since, until)
 
     today = _utcnow().date()
     start = today - timedelta(days=days - 1)

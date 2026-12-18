@@ -734,6 +734,12 @@ def test_dashboard_summary_is_tenant_scoped_and_accurate():
     }
     unavailable_keys = {item["key"] for item in body["unavailable_metrics"]}
     assert unavailable_keys == {"support_conversations", "resolved_conversations"}
+    unavailable_reasons = {
+        item["key"]: item["reason"].lower() for item in body["unavailable_metrics"]
+    }
+    # Conversations are persisted server-side now; the dashboard must not keep
+    # claiming they live in the browser.
+    assert "browser" not in unavailable_reasons["support_conversations"]
     # Recent activity is present but does not leak another tenant's data.
     assert all("other" not in json.dumps(event).lower() for event in body["recent_activity"])
 
@@ -794,6 +800,83 @@ def test_dashboard_analytics_daily_buckets_and_date_filtering():
         "/api/dashboard/analytics?days=7", headers=headers(login("owner-b@example.com"))
     ).json()
     assert sum(point["agent_executions"] for point in other_body["points"]) == 1
+
+
+def _add_agent_execution(tenant: dict, *, label: str, created_at: datetime) -> None:
+    db = SessionLocal()
+    try:
+        db.add(
+            AgentExecution(
+                execution_id=f"bound-{label}-{tenant['company_id']}",
+                request_id=f"req-{label}",
+                company_id=tenant["company_id"],
+                user_id=tenant["user_id"],
+                agent_id="customer_support",
+                status="completed",
+                created_at=created_at,
+                completed_at=created_at,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_analytics_window_boundaries_and_latest_ordering(monkeypatch):
+    tenant = seed_tenant()
+    token = login(str(tenant["email"]))
+    fixed = datetime(2026, 12, 18, 12, 0, 0)
+    monkeypatch.setattr("app.dashboard_routes._utcnow", lambda: fixed)
+
+    window_start = datetime(2026, 12, 12, 0, 0, 0)  # first of 7 rendered days
+    _add_agent_execution(tenant, label="at-start", created_at=window_start)
+    _add_agent_execution(
+        tenant, label="just-before", created_at=window_start - timedelta(seconds=1)
+    )
+    _add_agent_execution(
+        tenant, label="latest", created_at=fixed - timedelta(minutes=5)
+    )
+    _add_agent_execution(
+        tenant, label="future", created_at=datetime(2026, 12, 19, 0, 0, 0)
+    )
+
+    body = client.get(
+        "/api/dashboard/analytics?days=7", headers=headers(token)
+    ).json()
+    assert [point["date"] for point in body["points"]] == [
+        f"2026-12-{day}" for day in range(12, 19)
+    ]
+    by_date = {point["date"]: point for point in body["points"]}
+    # Exactly the record at the first boundary is included; the one a second
+    # earlier and a future-dated record are outside the rendered window.
+    assert by_date["2026-12-12"]["agent_executions"] == 1
+    assert by_date["2026-12-18"]["agent_executions"] == 1
+    assert sum(point["agent_executions"] for point in body["points"]) == 2
+    # Rows are ascending and the latest rendered row is today (UTC).
+    assert body["points"][-1]["date"] == "2026-12-18"
+
+
+def test_analytics_month_boundary_and_empty_dataset(monkeypatch):
+    tenant = seed_tenant()
+    token = login(str(tenant["email"]))
+    monkeypatch.setattr(
+        "app.dashboard_routes._utcnow", lambda: datetime(2026, 3, 1, 8, 30, 0)
+    )
+
+    body = client.get(
+        "/api/dashboard/analytics?days=30", headers=headers(token)
+    ).json()
+    assert len(body["points"]) == 30
+    assert body["points"][0]["date"] == "2026-01-31"
+    assert body["points"][-1]["date"] == "2026-03-01"
+    # An empty dataset is a real zero-filled window, not a missing response.
+    assert all(
+        point["agent_executions"] == 0
+        and point["workflow_executions"] == 0
+        and point["knowledge_retrievals"] == 0
+        and point["approvals_requested"] == 0
+        for point in body["points"]
+    )
 
 
 # ---------------------------------------------------------------------------

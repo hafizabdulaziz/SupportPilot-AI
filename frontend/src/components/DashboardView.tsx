@@ -729,16 +729,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               accent="violet"
             />
             <StatCard
-              label="Tasks completed"
+              label="Completed runs"
               value={formatNumber(summary.agents.completed + summary.workflows.completed)}
               hint={`${formatNumber(
                 summary.agents.total_executions + summary.workflows.total_executions,
-              )} executions in window`}
+              )} agent + workflow executions in window (all statuses)`}
               icon={CheckCircle2}
               accent="cyan"
             />
             <StatCard
-              label="Avg agent response"
+              label="Avg agent duration"
               value={
                 summary.agents.average_duration_ms === null ||
                 summary.agents.average_duration_ms === undefined
@@ -749,7 +749,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 summary.agents.average_duration_ms === null ||
                 summary.agents.average_duration_ms === undefined
                   ? 'No recorded execution durations in this window.'
-                  : 'Mean recorded agent execution duration.'
+                  : 'Mean server-recorded agent execution duration, not model generation time.'
               }
               icon={Timer}
               accent="gold"

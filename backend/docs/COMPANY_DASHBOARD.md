@@ -88,10 +88,11 @@ the authenticated company:
 - Webhooks: active endpoints and accepted deliveries (`webhook_endpoints`,
   `webhook_deliveries`).
 - Recent activity (latest 10 safe events).
-- `unavailable_metrics`: conversation/open/resolved metrics are explicitly
-  reported as **not tracked** because chat history lives in browser storage
-  and there is no server-side conversation or ticket table. The dashboard
-  never shows a fabricated zero for them.
+- `unavailable_metrics`: conversation aggregation and resolved/open metrics are
+  explicitly reported as **not aggregated**: conversations and messages are
+  persisted server-side, but this dashboard does not aggregate them and no
+  resolution state exists. The dashboard never shows a fabricated zero for
+  them.
 
 ## Analytics
 
@@ -186,8 +187,9 @@ isolation for two companies.
 
 - No email delivery: invitations are visible only to the matching authenticated user.
 - No self-service signup: the invitee must already have an account.
-- Conversation/ticket metrics are not tracked server-side (explicitly reported
-  as unavailable), because chat history is stored in the browser.
+- Conversation counts are not aggregated on the dashboard; conversations and
+  messages are persisted server-side and managed from Support Workspace and
+  Profile & Memory. No resolved/open state is persisted.
 - Auth/security events are not persisted in an audit table yet.
 - SQLite is the default; aggregates use portable SQL. Multi-worker deployments
   should use a server database.

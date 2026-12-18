@@ -249,7 +249,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ request }) => {
             <StatCard
               label="Agent executions"
               value={formatNumber(totals.agent)}
-              hint={`${formatNumber(totals.agentFailures)} failed or timed out`}
+              hint={`${formatNumber(totals.agentFailures)} failed or timed out · all statuses`}
               icon={Bot}
               accent="emerald"
             />
@@ -331,7 +331,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ request }) => {
                   <BarChart3 className="h-4 w-4 text-brand-400" /> Daily records
                 </>
               }
-              description="Every value is a persisted record count for the authenticated company."
+              description="Every value is a persisted record count for the authenticated company. Newest first; every day in the window is shown, including zeros."
               actions={
                 <span className="text-[10px] text-ink-500">{points.length} row(s)</span>
               }

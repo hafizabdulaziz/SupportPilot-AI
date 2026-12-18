@@ -132,7 +132,7 @@ describe('DashboardView', () => {
     );
     renderDashboard(request);
 
-    expect(await screen.findByText('Tasks completed')).toBeTruthy();
+    expect(await screen.findByText('Completed runs')).toBeTruthy();
     expect(screen.getByText('153')).toBeTruthy();
     expect(screen.getByText('Pending approvals')).toBeTruthy();
     expect(screen.getByText('1.3 s')).toBeTruthy();
@@ -195,7 +195,7 @@ describe('DashboardView', () => {
       path.includes('/summary') ? SUMMARY : ANALYTICS,
     );
     renderDashboard(request);
-    await screen.findByText('Tasks completed');
+    await screen.findByText('Completed runs');
 
     fireEvent.click(screen.getByRole('button', { name: '7d' }));
     await waitFor(() => expect(paths).toContain('/api/dashboard/summary?days=7'));
