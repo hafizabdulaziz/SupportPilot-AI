@@ -241,7 +241,12 @@ class CustomerSupportAgent(ToolAgent):
         no_company_data: bool,
         web_results: list[dict] | None = None,
     ) -> list[ChatMessage]:
-        prompt = support_system_prompt(task, no_company_data=no_company_data)
+        has_web_results = bool(web_results)
+        prompt = support_system_prompt(
+            task,
+            no_company_data=no_company_data,
+            web_status="results" if has_web_results else "not_requested",
+        )
         messages = [ChatMessage("system", prompt)]
         budget = max(1000, int(settings.llm_max_context_chars or 12000))
         max_messages = max(2, min(int(settings.llm_context_messages or 20), 50))
