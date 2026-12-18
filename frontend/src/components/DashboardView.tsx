@@ -468,8 +468,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
   const [workflows, setWorkflows] = useState<WorkflowOut[]>([]);
   const [workflowsLoaded, setWorkflowsLoaded] = useState(false);
+  const [workflowsError, setWorkflowsError] = useState<string | null>(null);
   const [executions, setExecutions] = useState<AgentExecutionOut[] | null>(null);
+  const [executionsError, setExecutionsError] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AIProviderStatus | null>(null);
+  const [aiStatusLoaded, setAiStatusLoaded] = useState(false);
+  const [aiStatusError, setAiStatusError] = useState(false);
   const health = useSystemHealth();
 
   const load = async (windowDays: number) => {
@@ -507,27 +511,48 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     let cancelled = false;
     void listWorkflows(request)
       .then((items) => {
-        if (!cancelled) setWorkflows(items);
+        if (!cancelled) {
+          setWorkflows(items);
+          setWorkflowsError(null);
+        }
       })
-      .catch(() => {
-        if (!cancelled) setWorkflows([]);
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setWorkflows([]);
+          setWorkflowsError(errorText(error, 'Could not load workflows.'));
+        }
       })
       .finally(() => {
         if (!cancelled) setWorkflowsLoaded(true);
       });
     void listAgentExecutions(request, 15)
       .then((items) => {
-        if (!cancelled) setExecutions(items);
+        if (!cancelled) {
+          setExecutions(items);
+          setExecutionsError(null);
+        }
       })
-      .catch(() => {
-        if (!cancelled) setExecutions([]);
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setExecutions([]);
+          setExecutionsError(errorText(error, 'Could not load execution history.'));
+        }
       });
     void getAIStatus(request)
       .then((status) => {
-        if (!cancelled) setAiStatus(status);
+        if (!cancelled) {
+          setAiStatus(status);
+          setAiStatusError(false);
+        }
       })
       .catch(() => {
-        if (!cancelled) setAiStatus(null);
+        if (!cancelled) {
+          setAiStatus(null);
+          setAiStatusError(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAiStatusLoaded(true);
       });
     return () => {
       cancelled = true;
@@ -579,7 +604,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <QuickStat
                 icon={Workflow}
                 label="Workflows enabled"
-                value={workflowsLoaded ? enabledWorkflows.length : '…'}
+                value={
+                  workflowsError ? 'unavailable' : workflowsLoaded ? enabledWorkflows.length : '…'
+                }
               />
               <QuickStat
                 icon={ShieldCheck}
@@ -684,11 +711,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             />
             <StatCard
               label="Active workflows"
-              value={workflowsLoaded ? formatNumber(enabledWorkflows.length) : '…'}
+              value={
+                workflowsError
+                  ? 'Unavailable'
+                  : workflowsLoaded
+                    ? formatNumber(enabledWorkflows.length)
+                    : '…'
+              }
               hint={
-                workflowsLoaded
-                  ? `${workflows.length} registered in this company`
-                  : 'Loading workflow registry…'
+                workflowsError
+                  ? workflowsError
+                  : workflowsLoaded
+                    ? `${workflows.length} registered in this company`
+                    : 'Loading workflow registry…'
               }
               icon={Workflow}
               accent="violet"
@@ -890,25 +925,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div
               className="flex items-center justify-between gap-2 rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2"
-              title={aiStatus?.detail}
+              title={
+                aiStatus?.detail ??
+                (aiStatusError ? 'Could not reach the AI provider status endpoint.' : undefined)
+              }
             >
               <span className="flex items-center gap-2 text-[11px] text-ink-300">
                 <Sparkles className="h-3.5 w-3.5 text-ink-500" /> AI runtime
               </span>
               <span
                 className={`max-w-[55%] truncate text-[10px] font-medium ${
-                  aiStatus === null
+                  !aiStatusLoaded
                     ? 'text-ink-400'
-                    : aiStatus.available
-                      ? 'text-brand-300'
-                      : 'text-rose-300'
+                    : aiStatusError || !aiStatus?.available
+                      ? 'text-rose-300'
+                      : 'text-brand-300'
                 }`}
               >
-                {aiStatus === null
+                {!aiStatusLoaded
                   ? 'Checking…'
-                  : aiStatus.available
-                    ? aiStatus.model ?? 'Available'
-                    : 'Unavailable'}
+                  : aiStatusError
+                    ? 'Status unavailable'
+                    : aiStatus?.available
+                      ? aiStatus.model ?? 'Available'
+                      : 'Unavailable'}
               </span>
             </div>
 
@@ -1079,14 +1119,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         knowledge grounding
                       </span>
                     )}
-                    <span className="ml-auto truncate">
-                      {last
-                        ? `Last run ${formatDateTime(last.created_at)}${
-                            last.duration_ms ? ` · ${formatDurationMs(last.duration_ms)}` : ''
-                          }`
-                        : executions === null
-                          ? 'Loading execution history…'
-                          : 'No recorded executions'}
+                    <span
+                      className={`ml-auto truncate ${executionsError ? 'text-rose-300' : ''}`}
+                      title={executionsError ?? undefined}
+                    >
+                      {executionsError
+                        ? 'Execution history unavailable'
+                        : last
+                          ? `Last run ${formatDateTime(last.created_at)}${
+                              last.duration_ms ? ` · ${formatDurationMs(last.duration_ms)}` : ''
+                            }`
+                          : executions === null
+                            ? 'Loading execution history…'
+                            : 'No recorded executions'}
                     </span>
                   </div>
                 </article>

@@ -173,8 +173,21 @@ describe('DashboardView', () => {
     renderDashboard(request);
 
     expect(await screen.findByText('Local Ollama Runtime')).toBeTruthy();
-    expect(await screen.findByText('analytics unavailable')).toBeTruthy();
+    expect((await screen.findAllByText('analytics unavailable')).length).toBeGreaterThan(0);
     expect(screen.getByText('No operational activity in this window.')).toBeTruthy();
+  });
+
+  it('reports workflow, execution-history and AI status failures instead of showing zeros or loading forever', async () => {
+    const { request } = requestFrom((path) => {
+      if (path.includes('/summary')) return SUMMARY;
+      if (path.includes('/analytics')) return ANALYTICS;
+      throw new Error('registry unavailable');
+    });
+    renderDashboard(request);
+
+    expect(await screen.findByText('Execution history unavailable')).toBeTruthy();
+    expect(screen.getByText('Status unavailable')).toBeTruthy();
+    expect(screen.getAllByText('registry unavailable').length).toBeGreaterThan(0);
   });
 
   it('reloads with the selected date window', async () => {
