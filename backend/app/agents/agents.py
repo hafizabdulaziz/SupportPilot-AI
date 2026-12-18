@@ -30,6 +30,7 @@ from app.llm.contracts import ChatMessage
 from app.llm.errors import LLMError
 from app.llm.service import llm_service
 from app.config import settings
+from app.websearch.service import web_search_service
 from app.agents.registry import AgentDefinition, AgentRegistry, AgentStatus, BaseAgent
 from app.agents.tools import ToolContext, ToolOutput, ToolRegistry
 
@@ -240,12 +241,17 @@ class CustomerSupportAgent(ToolAgent):
         *,
         no_company_data: bool,
         web_results: list[dict] | None = None,
+        web_status: str | None = None,
     ) -> list[ChatMessage]:
         has_web_results = bool(web_results)
+        if has_web_results:
+            resolved_web_status = "results"
+        else:
+            resolved_web_status = web_status or "not_requested"
         prompt = support_system_prompt(
             task,
             no_company_data=no_company_data,
-            web_status="results" if has_web_results else "not_requested",
+            web_status=resolved_web_status,
         )
         messages = [ChatMessage("system", prompt)]
         budget = max(1000, int(settings.llm_max_context_chars or 12000))
@@ -294,6 +300,10 @@ class CustomerSupportAgent(ToolAgent):
         messages.append(ChatMessage("user", current))
         return messages
 
+    def _capability_web_status(self) -> str:
+        """Describes the real web-search capability without exposing its URL."""
+        return "available" if web_search_service.is_configured() else "not_configured"
+
     def _llm_result(
         self,
         task: AgentTask,
@@ -303,6 +313,7 @@ class CustomerSupportAgent(ToolAgent):
         tool_invocations: tuple[ToolInvocationSummary, ...] = (),
         category: str | None = None,
         web_results: list[dict] | None = None,
+        web_status: str | None = None,
     ) -> AgentResult:
         try:
             response = llm_service.chat(
@@ -310,6 +321,7 @@ class CustomerSupportAgent(ToolAgent):
                     task,
                     no_company_data=no_company_data,
                     web_results=web_results,
+                    web_status=web_status,
                 )
             )
         except LLMError as exc:
@@ -452,7 +464,7 @@ class CustomerSupportAgent(ToolAgent):
         if web_query is not None:
             return self._web_result(task, tools, web_query)
         if conversation_kind(task.message) is not None:
-            return self._llm_result(task)
+            return self._llm_result(task, web_status=self._capability_web_status())
 
         result = super().execute(task, tools)
         # Only replace a genuinely ungrounded FAQ miss with an LLM answer.
@@ -470,6 +482,7 @@ class CustomerSupportAgent(ToolAgent):
                 tools_used=result.tools_used,
                 tool_invocations=result.tool_invocations,
                 category=result.category,
+                web_status=self._capability_web_status(),
             )
         return result
 

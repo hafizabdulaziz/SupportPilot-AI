@@ -127,6 +127,7 @@ def test_explicit_web_query_runs_the_tool_and_labels_results_untrusted(
     assert response.status_code == 200, response.text
     body = response.json()
     assert fake.queries == ["what is FastAPI"]
+    assert body["agent_id"] == "customer_support"
     assert body["tools_used"] == ["web_search"]
     assert body["context_type"] == "web_search"
     assert body["grounding_status"] == "web_grounded"
