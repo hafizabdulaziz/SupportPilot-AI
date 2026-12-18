@@ -56,6 +56,24 @@ class Settings(BaseSettings):
     login_account_rate_limit_per_minute: int = 10
     # Secure, single-use access invitations (registration/company onboarding).
     invitation_ttl_hours: int = 168
+
+    # --- Customer platform (separate identity from company staff) ---
+    # Email verification for self-service customer registration.
+    customer_otp_ttl_minutes: int = 15
+    customer_otp_resend_cooldown_seconds: int = 60
+    customer_otp_max_sends_per_hour: int = 5
+    customer_otp_max_attempts: int = 5
+    customer_refresh_cookie_name: str = "supportpilot_customer_refresh"
+    # SMTP delivery for verification codes. Empty host means email delivery is
+    # unavailable and registration fails honestly instead of pretending.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: bool = True
+    smtp_use_ssl: bool = False
+    smtp_timeout_seconds: float = 10.0
     # Limit for authenticated token-processing endpoints such as /api/auth/me
     authenticated_rate_limit_per_minute: int = 120
     # Optional shared storage for multi-worker deployments (e.g. redis://...).
@@ -315,6 +333,11 @@ class Settings(BaseSettings):
             warnings.append(
                 "API_KEY is not set: the internal /api/support/context endpoint "
                 "will fail closed"
+            )
+        if not self.smtp_host.strip() or not self.smtp_from_email.strip():
+            warnings.append(
+                "SMTP is not configured: customer email verification and "
+                "self-service signup will return a configuration error"
             )
         n8n_url = self.n8n_webhook_url.strip().lower()
         if "localhost" in n8n_url or "127.0.0.1" in n8n_url:

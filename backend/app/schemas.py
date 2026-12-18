@@ -1048,3 +1048,175 @@ class AnalyticsPointOut(BaseModel):
 class DashboardAnalyticsOut(BaseModel):
     window_days: int
     points: List[AnalyticsPointOut]
+
+
+# ---------------------------------------------------------------------------
+# Customer platform (separate identity from company staff)
+# ---------------------------------------------------------------------------
+
+
+class CustomerRegisterRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=8, max_length=1024)
+
+
+class CustomerVerifyEmailRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class CustomerResendCodeRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+
+
+class CustomerLoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    password: str = Field(..., min_length=1, max_length=1024)
+
+
+class CustomerAuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class CustomerMeOut(BaseModel):
+    customer_id: int
+    email: str
+    full_name: str
+    email_verified: bool
+    created_at: Optional[datetime] = None
+
+
+class CustomerMessageResponse(BaseModel):
+    message: str
+
+
+class CustomerRegisterResponse(CustomerMessageResponse):
+    email: str
+    verification_required: bool = True
+
+
+class CompanySummaryOut(BaseModel):
+    id: int
+    name: str
+    slug: str
+    tagline: Optional[str] = None
+    description: Optional[str] = None
+    industry: Optional[str] = None
+    founded_year: Optional[int] = None
+    is_demo: bool = True
+
+
+class CompanyDirectoryOut(BaseModel):
+    companies: List[CompanySummaryOut]
+    demo_data: bool = True
+
+
+class CompanyPackageOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    description: Optional[str] = None
+    price_cents: int
+    currency: str
+    service_id: int
+    service_name: str
+
+
+class CompanyServiceOut(BaseModel):
+    id: int
+    code: str
+    name: str
+    description: Optional[str] = None
+    category: Optional[str] = None
+    packages: List[CompanyPackageOut] = []
+
+
+class CompanyPolicyOut(BaseModel):
+    id: int
+    kind: str
+    title: str
+    content: str
+
+
+class CompanyDetailOut(CompanySummaryOut):
+    packages: List[CompanyPackageOut] = []
+    services: List[CompanyServiceOut] = []
+    policies: List[CompanyPolicyOut] = []
+    demo_data: bool = True
+
+
+class CustomerRelationshipOut(BaseModel):
+    id: int
+    company_id: int
+    company_name: str
+    customer_code: str
+    status: str
+    created_at: Optional[datetime] = None
+
+
+class CustomerPurchaseOut(BaseModel):
+    id: int
+    purchase_ref: str
+    service_name: str
+    amount_cents: int
+    currency: str
+    status: str
+    details: Optional[str] = None
+    purchased_at: datetime
+
+
+class CustomerRelationshipDetailOut(CustomerRelationshipOut):
+    purchases: List[CustomerPurchaseOut] = []
+
+
+class CustomerCodeVerifyRequest(BaseModel):
+    customer_code: str = Field(..., min_length=3, max_length=20)
+
+
+class CustomerCodeVerifyResponse(BaseModel):
+    verified: bool
+    company_id: int
+    customer_code: Optional[str] = None
+
+
+class CustomerDiscoveryRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+
+
+class CustomerDiscoveryRecommendation(BaseModel):
+    company_id: int
+    company_name: str
+    score: int
+    matched_services: List[str] = []
+    matched_packages: List[str] = []
+
+
+class CustomerDiscoveryResponse(BaseModel):
+    answer: str
+    recommendations: List[CustomerDiscoveryRecommendation] = []
+    model: Optional[str] = None
+
+
+class CustomerSupportRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    customer_code: Optional[str] = Field(default=None, max_length=20)
+
+
+class CustomerSupportResponse(BaseModel):
+    response: str
+    verified: bool
+    conversation_id: str
+    company_id: int
+    company_name: str
+
+
+class CustomerSupportMessageOut(BaseModel):
+    role: str
+    content: str
+    created_at: Optional[datetime] = None
+
+
+class CustomerSupportHistoryOut(BaseModel):
+    messages: List[CustomerSupportMessageOut] = []

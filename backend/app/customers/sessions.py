@@ -1,0 +1,220 @@
+"""Customer sessions, fully separate from company-staff sessions.
+
+Customer tokens carry ``ptype=customer`` and a customer session id. They are
+never registered in the staff access-token registry or refresh-token family
+tables, and the staff authentication dependency never accepts them. Customer
+access is therefore incapable of granting company-workspace privileges.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from app import jwt_utils
+from app.config import settings
+from app.models import (
+    CustomerAccessToken,
+    CustomerAccount,
+    CustomerRefreshToken,
+    CustomerSession,
+)
+
+CUSTOMER_PRINCIPAL = "customer"
+
+
+class CustomerAuthError(Exception):
+    """Safe customer authentication failure (never contains token values)."""
+
+    def __init__(self, message: str, status_code: int = 401) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+@dataclass(frozen=True)
+class CustomerTokens:
+    access_token: str
+    refresh_token: str
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _hash_refresh(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _register_access_token(
+    db, account: CustomerAccount, session_id: str
+) -> str:
+    token = jwt_utils.create_access_token(
+        subject=account.id,
+        extra_claims={"ptype": CUSTOMER_PRINCIPAL, "csid": session_id},
+    )
+    # Internal minting path: cryptographic verification only, no registry check.
+    claims = jwt_utils.verify_token_signature(token)
+    expires_at: Optional[datetime] = None
+    exp = claims.get("exp")
+    if isinstance(exp, (int, float)):
+        expires_at = datetime.fromtimestamp(exp, tz=timezone.utc).replace(tzinfo=None)
+    db.add(
+        CustomerAccessToken(
+            token_id=claims["jti"],
+            customer_account_id=account.id,
+            session_id=session_id,
+            revoked=False,
+            expires_at=expires_at,
+        )
+    )
+    return token
+
+
+def _new_refresh_row(account: CustomerAccount, session_id: str) -> tuple[str, CustomerRefreshToken]:
+    raw = secrets.token_urlsafe(48)
+    row = CustomerRefreshToken(
+        token_hash=_hash_refresh(raw),
+        session_id=session_id,
+        customer_account_id=account.id,
+        revoked=False,
+        expires_at=utcnow() + timedelta(seconds=settings.jwt_refresh_token_expiry),
+    )
+    return raw, row
+
+
+def create_session(db, account: CustomerAccount) -> CustomerTokens:
+    session_id = uuid.uuid4().hex
+    db.add(CustomerSession(customer_account_id=account.id, sid=session_id))
+    db.flush()
+    access = _register_access_token(db, account, session_id)
+    raw_refresh, refresh_row = _new_refresh_row(account, session_id)
+    db.add(refresh_row)
+    db.commit()
+    return CustomerTokens(access_token=access, refresh_token=raw_refresh)
+
+
+def authenticate_access_token(db, token: str) -> dict:
+    """Verifies a customer access token and its server-side session state."""
+    try:
+        claims = jwt_utils.verify_token_signature(token)
+    except jwt_utils.InvalidTokenError:
+        raise CustomerAuthError("Your session is not valid. Please sign in again.")
+    except jwt_utils.JWTConfigurationError:
+        raise CustomerAuthError(
+            "Authentication is temporarily unavailable.", status_code=503
+        )
+
+    if claims.get("ptype") != CUSTOMER_PRINCIPAL:
+        # Staff tokens (or any other principal) are never customer tokens.
+        raise CustomerAuthError("Your session is not valid. Please sign in again.")
+    session_id = claims.get("csid")
+    if not isinstance(session_id, str) or not session_id:
+        raise CustomerAuthError("Your session is not valid. Please sign in again.")
+    try:
+        account_id = int(claims["sub"])
+    except (KeyError, TypeError, ValueError):
+        raise CustomerAuthError("Your session is not valid. Please sign in again.")
+
+    record = (
+        db.query(CustomerAccessToken)
+        .filter(CustomerAccessToken.token_id == claims["jti"])
+        .first()
+    )
+    if (
+        record is None
+        or record.revoked
+        or record.customer_account_id != account_id
+        or record.session_id != session_id
+    ):
+        raise CustomerAuthError("Your session is not valid. Please sign in again.")
+
+    session = db.query(CustomerSession).filter(CustomerSession.sid == session_id).first()
+    if (
+        session is None
+        or session.revoked_at is not None
+        or session.customer_account_id != account_id
+    ):
+        raise CustomerAuthError("Your session is no longer valid. Please sign in again.")
+
+    account = db.query(CustomerAccount).filter(CustomerAccount.id == account_id).first()
+    if account is None or not account.is_active or account.email_verified_at is None:
+        raise CustomerAuthError("Your account is not active. Please sign in again.")
+
+    return {"account": account, "session": session, "claims": claims}
+
+
+def _revoke_session(db, session: CustomerSession) -> None:
+    now = utcnow()
+    session.revoked_at = session.revoked_at or now
+    db.query(CustomerRefreshToken).filter(
+        CustomerRefreshToken.session_id == session.sid,
+        CustomerRefreshToken.revoked.is_(False),
+    ).update({CustomerRefreshToken.revoked: True}, synchronize_session=False)
+    db.query(CustomerAccessToken).filter(
+        CustomerAccessToken.session_id == session.sid,
+        CustomerAccessToken.revoked.is_(False),
+    ).update({CustomerAccessToken.revoked: True}, synchronize_session=False)
+
+
+def rotate_refresh_token(db, raw_refresh: str) -> CustomerTokens:
+    """Rotates a customer refresh token; a reused token revokes the session."""
+    if not raw_refresh:
+        raise CustomerAuthError("Refresh token required.")
+    row = (
+        db.query(CustomerRefreshToken)
+        .filter(CustomerRefreshToken.token_hash == _hash_refresh(raw_refresh))
+        .first()
+    )
+    if row is None:
+        raise CustomerAuthError("Invalid refresh token.")
+    session = db.query(CustomerSession).filter(CustomerSession.sid == row.session_id).first()
+    if row.revoked:
+        # Reuse of a rotated token indicates theft: kill the whole session.
+        if session is not None:
+            _revoke_session(db, session)
+            db.commit()
+        raise CustomerAuthError("Your session has ended. Please sign in again.")
+    if row.expires_at <= utcnow() or session is None or session.revoked_at is not None:
+        raise CustomerAuthError("Your session has expired. Please sign in again.")
+    account = (
+        db.query(CustomerAccount)
+        .filter(CustomerAccount.id == row.customer_account_id)
+        .first()
+    )
+    if account is None or not account.is_active:
+        raise CustomerAuthError("Your account is not active. Please sign in again.")
+
+    row.revoked = True
+    access = _register_access_token(db, account, session.sid)
+    new_raw, new_row = _new_refresh_row(account, session.sid)
+    db.add(new_row)
+    db.commit()
+    return CustomerTokens(access_token=access, refresh_token=new_raw)
+
+
+def logout_customer(db, raw_refresh: Optional[str]) -> None:
+    """Revokes the session for this refresh token (idempotent, no disclosure)."""
+    if raw_refresh:
+        row = (
+            db.query(CustomerRefreshToken)
+            .filter(CustomerRefreshToken.token_hash == _hash_refresh(raw_refresh))
+            .first()
+        )
+        if row is not None:
+            session = (
+                db.query(CustomerSession)
+                .filter(CustomerSession.sid == row.session_id)
+                .first()
+            )
+            if session is not None:
+                _revoke_session(db, session)
+            db.commit()
+    db.query(CustomerAccessToken).filter(
+        CustomerAccessToken.expires_at.isnot(None),
+        CustomerAccessToken.expires_at <= utcnow(),
+    ).delete(synchronize_session=False)
+    db.commit()

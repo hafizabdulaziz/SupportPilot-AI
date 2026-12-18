@@ -11,6 +11,13 @@ class Company(Base):
     name = Column(String, nullable=False)
     slug = Column(String, unique=True, index=True, nullable=False)
     status = Column(String, default="active", nullable=False) # active, suspended, deleted
+    # Public customer-facing business profile (fictional demo data for seeded
+    # companies). Nullable so existing companies are untouched.
+    tagline = Column(String(160), nullable=True)
+    description = Column(Text, nullable=True)
+    industry = Column(String(120), nullable=True)
+    founded_year = Column(Integer, nullable=True)
+    is_demo = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
@@ -757,3 +764,239 @@ class CompanyAccessInvitation(Base):
     revoked_at = Column(DateTime, nullable=True)
 
     company = relationship("Company")
+
+
+# ---------------------------------------------------------------------------
+# Customer platform (separate identity from company staff)
+# ---------------------------------------------------------------------------
+
+
+class CustomerAccount(Base):
+    """Global customer login identity, independent of company staff users."""
+
+    __tablename__ = "customer_accounts"
+    __table_args__ = (
+        UniqueConstraint("email", name="_customer_account_email_uc"),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    email = Column(String(254), nullable=False, index=True)
+    full_name = Column(String(120), nullable=False)
+    hashed_password = Column(String, nullable=False)
+    # Inactive until the emailed verification code is accepted.
+    is_active = Column(Boolean, default=False, nullable=False)
+    email_verified_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+    @validates('email')
+    def normalize_email(self, key, address):
+        if address:
+            return address.strip().lower()
+        return address
+
+
+class CustomerEmailVerification(Base):
+    """Single-use, expiring, hashed OTP for customer registration."""
+
+    __tablename__ = "customer_email_verifications"
+    __table_args__ = (
+        Index('ix_customer_email_verifications_account_created', 'customer_account_id', 'created_at'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    customer_account_id = Column(Integer, ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    email = Column(String(254), nullable=False, index=True)
+    code_hash = Column(String(255), nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    max_attempts = Column(Integer, default=5, nullable=False)
+    consumed_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CustomerSession(Base):
+    """Server-side customer session; access tokens carry its ``sid``."""
+
+    __tablename__ = "customer_sessions"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    customer_account_id = Column(Integer, ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    sid = Column(String(64), unique=True, index=True, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CustomerAccessToken(Base):
+    """Revocation registry for customer access tokens (keyed by JWT id)."""
+
+    __tablename__ = "customer_access_tokens"
+    __table_args__ = {'extend_existing': True}
+
+    token_id = Column(String(64), primary_key=True)
+    customer_account_id = Column(Integer, ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    session_id = Column(String(64), nullable=False, index=True)
+    revoked = Column(Boolean, default=False, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+
+
+class CustomerRefreshToken(Base):
+    """Hashed refresh token for a customer session (raw value never stored)."""
+
+    __tablename__ = "customer_refresh_tokens"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    session_id = Column(String(64), nullable=False, index=True)
+    customer_account_id = Column(Integer, ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    revoked = Column(Boolean, default=False, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CompanyService(Base):
+    """A public service offered by a company (demo catalogue data)."""
+
+    __tablename__ = "company_services"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'code', name='_company_service_code_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    code = Column(String(40), nullable=False)
+    name = Column(String(120), nullable=False)
+    description = Column(Text, nullable=True)
+    category = Column(String(60), nullable=True)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CompanyPackage(Base):
+    """A priced demo package for a company service."""
+
+    __tablename__ = "company_packages"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'code', name='_company_package_code_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    service_id = Column(Integer, ForeignKey("company_services.id", ondelete="CASCADE"), nullable=False, index=True)
+    code = Column(String(40), nullable=False)
+    name = Column(String(120), nullable=False)
+    description = Column(Text, nullable=True)
+    price_cents = Column(Integer, nullable=False)
+    currency = Column(String(8), default="USD", nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    is_demo = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CompanyPolicy(Base):
+    """Public company policy or FAQ text (never internal knowledge documents)."""
+
+    __tablename__ = "company_policies"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'kind', 'title', name='_company_policy_title_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(16), default="policy", nullable=False)  # policy, faq
+    title = Column(String(160), nullable=False)
+    content = Column(Text, nullable=False)
+    is_public = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CustomerCompanyRelationship(Base):
+    """A customer's independently scoped relationship with one company."""
+
+    __tablename__ = "customer_company_relationships"
+    __table_args__ = (
+        UniqueConstraint('customer_account_id', 'company_id', name='_customer_company_relationship_uc'),
+        UniqueConstraint('company_id', 'customer_code', name='_company_customer_code_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    customer_account_id = Column(Integer, ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Company-scoped customer record (existing customers table).
+    company_customer_id = Column(String, ForeignKey("customers.customer_id"), nullable=True, index=True)
+    customer_code = Column(String(20), nullable=False, index=True)
+    status = Column(String(16), default="active", nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CustomerPurchase(Base):
+    """A purchased service/order for one company-customer relationship."""
+
+    __tablename__ = "customer_purchases"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'purchase_ref', name='_company_purchase_ref_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    customer_id = Column(String, ForeignKey("customers.customer_id"), nullable=False, index=True)
+    package_id = Column(Integer, ForeignKey("company_packages.id", ondelete="SET NULL"), nullable=True, index=True)
+    service_name = Column(String(160), nullable=False)
+    purchase_ref = Column(String(40), nullable=False, index=True)
+    amount_cents = Column(Integer, nullable=False)
+    currency = Column(String(8), default="USD", nullable=False)
+    status = Column(String(32), nullable=False)
+    details = Column(Text, nullable=True)
+    purchased_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CustomerConversation(Base):
+    """One private support conversation per customer/company relationship."""
+
+    __tablename__ = "customer_conversations"
+    __table_args__ = (
+        UniqueConstraint('relationship_id', name='_customer_conversation_relationship_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(String(36), primary_key=True)
+    customer_account_id = Column(Integer, ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    relationship_id = Column(Integer, ForeignKey("customer_company_relationships.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+
+class CustomerConversationMessage(Base):
+    """A bounded chat turn in a customer support conversation."""
+
+    __tablename__ = "customer_conversation_messages"
+    __table_args__ = (
+        Index('ix_customer_conversation_messages_conv_created', 'conversation_id', 'created_at'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    conversation_id = Column(String(36), ForeignKey("customer_conversations.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(16), nullable=False)  # user, assistant
+    content = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
