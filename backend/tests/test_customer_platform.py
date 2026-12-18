@@ -585,6 +585,33 @@ def test_discovery_api_is_authenticated_and_grounded(mailbox, fake_llm):
     assert "fictional demonstration" in system_prompt.lower()
 
 
+def test_discovery_prompt_contains_only_public_catalogue_data(
+    mailbox, fake_llm
+):
+    seed_demo()
+    token = register_and_login(mailbox, "alpha@example.com")
+    relationship = make_relationship("alpha@example.com", "webora-digital")
+    add_purchase(
+        relationship,
+        ref="WEB-PRIVATE-9",
+        service="Secret Retainer",
+        details="Private account note that must never reach discovery.",
+    )
+
+    response = client.post(
+        "/api/customer/discovery",
+        headers=auth(token),
+        json={"message": "I need a website for my business"},
+    )
+    assert response.status_code == 200, response.text
+    prompt = fake_llm.calls[-1][0].content
+    assert "Webora Digital" in prompt
+    assert "alpha@example.com" not in prompt
+    assert "WEB-PRIVATE-9" not in prompt
+    assert "Secret Retainer" not in prompt
+    assert "Private account note" not in prompt
+
+
 # ---------------------------------------------------------------------------
 # Customer codes, purchases and cross-customer isolation
 # ---------------------------------------------------------------------------
