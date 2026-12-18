@@ -152,25 +152,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 return (
                   <li key={conv.id}>
                     <div
-                      onClick={() => {
-                        onSelectConversation(conv.id);
-                        onClose();
-                      }}
-                      className={`group relative flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs transition-colors ${
+                      className={`group relative flex items-center gap-0.5 rounded-xl border px-1 py-1 text-xs transition-colors ${
                         isActive
-                          ? 'border border-brand-500/25 bg-brand-500/10 font-medium text-ink-100'
-                          : 'border border-transparent text-ink-300 hover:bg-ink-800/60 hover:text-ink-100'
+                          ? 'border-brand-500/25 bg-brand-500/10 font-medium text-ink-100'
+                          : 'border-transparent text-ink-300 hover:bg-ink-800/60 hover:text-ink-100'
                       }`}
                     >
-                      <MessageSquare
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          isActive ? 'text-brand-400' : 'text-ink-500'
-                        }`}
-                      />
-                      <span className="min-w-0 flex-1 truncate">{conv.title}</span>
                       <button
+                        type="button"
+                        onClick={() => {
+                          onSelectConversation(conv.id);
+                          onClose();
+                        }}
+                        aria-current={isActive ? 'true' : undefined}
+                        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60"
+                      >
+                        <MessageSquare
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            isActive ? 'text-brand-400' : 'text-ink-500'
+                          }`}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{conv.title}</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={(event) => onDeleteConversation(conv.id, event)}
-                        className="shrink-0 rounded-lg p-1 text-ink-500 opacity-0 transition-all hover:bg-ink-700 hover:text-rose-300 group-hover:opacity-100 focus:opacity-100"
+                        className="shrink-0 rounded-lg p-1 text-ink-500 opacity-0 transition-all hover:bg-ink-700 hover:text-rose-300 focus:opacity-100 focus-visible:ring-2 focus-visible:ring-brand-400/60 group-hover:opacity-100"
                         title="Delete conversation"
                         aria-label={`Delete ${conv.title}`}
                       >

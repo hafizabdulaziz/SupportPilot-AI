@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react';
-import { BookOpen, Bot, Menu, Settings, ShieldCheck, Wrench } from 'lucide-react';
+import { BookOpen, Bot, Menu, Settings, Wrench } from 'lucide-react';
 import { AgentOut, Conversation } from '../types';
 import { WelcomeScreen } from './WelcomeScreen';
 import { MessageBubble } from './MessageBubble';
@@ -145,10 +145,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </button>
           )}
 
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 px-3 py-1 text-xs font-medium text-emerald-400 shadow-sm">
-            <ShieldCheck className="h-3 w-3" />
-            <span className="hidden sm:inline">Secure Gateway</span>
-          </span>
         </div>
       </header>
 
