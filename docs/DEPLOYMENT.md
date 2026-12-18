@@ -215,6 +215,21 @@ python seed_customer_demo.py
 
 All seeded companies, prices and customers are fictional demonstration data.
 
+#### Optional local email testing (Mailpit)
+
+To capture verification emails without a real SMTP account:
+
+```bash
+docker compose --env-file deploy/.env --profile mail-testing up -d mailpit
+# web UI: http://127.0.0.1:8025   SMTP: mailpit:1025 (127.0.0.1:1025 from the host)
+```
+
+Set `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `SMTP_FROM_EMAIL=supportpilot@example.test`,
+`SMTP_USE_TLS=false` in `deploy/.env`, restart the backend, register a customer and
+read the code in the Mailpit web UI. Stop it with
+`docker compose --env-file deploy/.env --profile mail-testing stop mailpit`.
+Mailpit is a development tool only and is never part of the production stack.
+
 ## Manual deployment
 
 Backend:

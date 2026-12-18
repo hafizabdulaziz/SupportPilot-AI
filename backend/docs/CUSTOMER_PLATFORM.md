@@ -32,8 +32,35 @@ customer principal claim and are rejected by the customer dependency.
 
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL` and, when required,
 `SMTP_USERNAME`/`SMTP_PASSWORD`, plus `SMTP_USE_TLS` or `SMTP_USE_SSL`. There is
-no paid email provider. Without SMTP, signup stays disabled with an honest
-error and the rest of the platform keeps working.
+no paid email provider.
+
+Operator setup for a real SMTP provider:
+
+1. Use an SMTP-capable mail provider or your own mail server (this project
+   selects none and buys nothing). Create a sending identity/credential.
+2. Verify the sender domain/address with that provider if it requires it.
+3. Put the values in the git-ignored environment file (`backend/.env` for a
+   local run, `deploy/.env` for Compose) - never in the repository.
+4. Choose TLS correctly: STARTTLS is usually port 587 (`SMTP_USE_TLS=true`,
+   `SMTP_USE_SSL=false`); implicit TLS is usually port 465
+   (`SMTP_USE_SSL=true`). `SMTP_USE_SSL` takes precedence if both are set.
+5. Start the backend, register a customer and confirm the OTP email arrives.
+   Until then, registration returns an honest `503` configuration error.
+
+### Local email testing with Mailpit
+
+Mailpit is an optional Compose profile for development only:
+
+```bash
+docker compose --env-file deploy/.env --profile mail-testing up -d mailpit
+```
+
+Web UI <http://127.0.0.1:8025>, SMTP on `127.0.0.1:1025` (or `mailpit:1025`
+from the backend container). Set `SMTP_HOST=mailpit`, `SMTP_PORT=1025`,
+`SMTP_FROM_EMAIL=supportpilot@example.test`, `SMTP_USE_TLS=false` and register a
+customer; the OTP email appears in the Mailpit inbox. Stop it with
+`docker compose --env-file deploy/.env --profile mail-testing stop mailpit`.
+It is never part of the production stack and holds no persistent data.
 
 ## Data model
 

@@ -437,5 +437,9 @@ error responses.
   `SMTP_FROM_EMAIL`, TLS/SSL and credentials as needed) before enabling
   self-service customer signup. Without it, registration returns an honest
   `503` configuration error.
+- [x] **[Verified locally]** Optional Mailpit Compose profile
+  (`--profile mail-testing`; web UI `127.0.0.1:8025`, SMTP `1025`) captures OTP
+  emails in development without a real SMTP account and is excluded from the
+  normal stack.
 - [ ] **[Operator]** Run `python seed_customer_demo.py` in the backend
   environment if the five demonstration companies should be present.
