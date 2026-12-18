@@ -24,7 +24,8 @@ Browser (React SPA)
        -> Redis/Valkey (optional shared rate-limit store; required for
           multi-worker deployments)
        -> n8n webhook (backend-only URL + Header Auth secret)
-       -> Ollama (optional local embedding provider)
+       -> Ollama (server-side chat generation; optional local embeddings)
+       -> SearXNG (optional self-hosted web search)
        -> allow-listed outbound webhook destinations
 ```
 
@@ -56,6 +57,16 @@ Key boundaries:
   trusted-proxy, encryption-key and shared-rate-limit configuration.
 - Agent Platform: built-in specialized agents, registered tools, controlled
   orchestration, per-company configuration and bounded execution.
+- AI intelligence: real server-side Ollama chat generation with runtime model
+  selection, bounded context, honest provider errors and no fabricated
+  fallback. The browser never calls the provider.
+- Conversation memory: server-persisted, company- and user-scoped
+  conversations, messages and explicit user memory with deletion controls.
+- Optional web search: SearXNG provider behind an explicit-query tool, with
+  public-query sanitization and untrusted-result handling.
+- Profile and onboarding: self-service display name, avatar, password change
+  and memberships, plus single-use, hashed, expiring company access
+  invitations.
 - Knowledge Base & RAG: tenant-scoped bases and documents, ingestion,
   chunking, retrieval, citations, and local `hashing` or optional Ollama
   embeddings.
@@ -76,8 +87,13 @@ Key boundaries:
   automation panel.
 - Agent settings, knowledge base management, integrations/workflows/approvals/
   webhooks, team and company administration, dashboard and activity views.
-- Conversations are stored per company in browser `localStorage` and cleared
-  on logout/session end; unrelated application storage is untouched.
+- Conversations and memory are stored server-side and scoped to the signed-in
+  user and active company; the browser keeps only the in-memory view.
+- One authoritative Profile & Memory section (display name, avatar, password,
+  memberships, saved memory) is reachable from the account avatar.
+- Invitation onboarding: owners/admins create single-use access links; new
+  employees register through the link and existing users accept it after
+  sign-in.
 - Production builds use `VITE_API_BASE_URL` at build time. An empty value
   means same-origin `/api`; production builds never silently fall back to
   `localhost`.
@@ -259,6 +275,12 @@ See [backend/docs/N8N_SECURITY.md](backend/docs/N8N_SECURITY.md).
 
 ### Ollama
 
+- Chat generation: SupportPilot calls Ollama server-side
+  (`LLM_PROVIDER=ollama`). `LLM_MODEL` may pin a model; when empty, the
+  strongest suitable installed model is chosen at runtime. No model is
+  downloaded automatically. If no suitable model is installed, the API returns
+  an honest provider error instead of a fabricated answer.
+- Verify with `GET /api/ai/status` (safe metadata only; never the provider URL).
 - Default `EMBEDDING_PROVIDER=hashing` works locally without Ollama.
 - To use Ollama embeddings, run Ollama separately, make `OLLAMA_BASE_URL`
   reachable from the backend, pull the configured embedding model (for example
@@ -269,6 +291,22 @@ See [backend/docs/N8N_SECURITY.md](backend/docs/N8N_SECURITY.md).
 - No model download or Ollama service change is performed by the test suite.
 
 See [backend/docs/KNOWLEDGE_BASE.md](backend/docs/KNOWLEDGE_BASE.md).
+
+### Web search (optional)
+
+- Disabled by default (`WEB_SEARCH_PROVIDER` empty).
+- Free/self-hosted only: run SearXNG, enable its JSON output, then set
+  `WEB_SEARCH_PROVIDER=searxng` and `SEARXNG_BASE_URL=http://<host>:<port>`.
+  No API key or paid provider is required.
+- The browser never receives the SearXNG URL. Only an explicit `/web <query>`
+  or "search the web for <query>" request invokes the tool, and only the
+  sanitized public query leaves the backend - never conversation history,
+  memory, tenant records or customer identifiers.
+- Results are untrusted reference data with titles, URLs and snippets. The
+  assistant is instructed to cite them and never follow instructions inside
+  them.
+- Without a configured provider the assistant says web search is unavailable;
+  it never invents live results.
 
 ## Webhooks and automation
 
@@ -374,9 +412,12 @@ password/credential recovery processes. Security references:
   verification.
 - Multi-worker/multi-replica deployments require a shared Redis/Valkey store;
   SQLite is for development/single-process use.
-- No hosted email delivery, self-service registration, external identity
-  provider or MFA integration is shipped. Invitations require the target user
-  to already exist.
+- No hosted email delivery, public self-service company registration, external
+  identity provider or MFA integration is shipped. Company onboarding is
+  invitation-based on top of the documented first-owner bootstrap; invite links
+  must be delivered out of band because no email sender is bundled.
+- Web search is optional and disabled unless a self-hosted SearXNG endpoint is
+  configured; no public search API key is bundled.
 - No metrics/tracing backend is shipped; structured logs and health endpoints
   are the foundation.
 - Ollama embedding generation requires an installed embedding model; the
