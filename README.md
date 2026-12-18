@@ -67,6 +67,12 @@ Key boundaries:
 - Profile and onboarding: self-service display name, avatar, password change
   and memberships, plus single-use, hashed, expiring company access
   invitations.
+- Customer platform: a separate customer identity (`customer_accounts`) with
+  SMTP email-verification codes, an authenticated five-company discovery
+  catalogue, AI recommendations grounded in persisted services/packages, and
+  company-specific support with backend-verified customer codes. Customers
+  never receive a `CompanyMembership`; company staff keep their own login.
+  See [backend/docs/CUSTOMER_PLATFORM.md](backend/docs/CUSTOMER_PLATFORM.md).
 - Knowledge Base & RAG: tenant-scoped bases and documents, ingestion,
   chunking, retrieval, citations, and local `hashing` or optional Ollama
   embeddings.
@@ -239,7 +245,8 @@ For plain-HTTP localhost experimentation, use
 
 Alembic is the single production schema authority. Revision chain:
 `db205ce4fdf1` (baseline) -> `a1b2c3d4e5f6` (conversations/memory) ->
-`b2c3d4e5f6a7` (profile fields) -> `c3d4e5f6a7b8` (invitations, current head).
+`b2c3d4e5f6a7` (profile fields) -> `c3d4e5f6a7b8` (invitations) ->
+`d4e5f6a7b8c9` (customer platform, company catalogue, discovery data, current head).
 
 - Fresh database / Compose stack: `alembic upgrade head` runs automatically via
   the one-shot `migrate` service, or explicitly:

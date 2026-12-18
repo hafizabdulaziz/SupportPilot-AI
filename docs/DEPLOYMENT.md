@@ -188,6 +188,33 @@ web search is off unless `WEB_SEARCH_PROVIDER=searxng` and `SEARXNG_BASE_URL`
 are set; `/web <query>` then uses it explicitly. See
 `backend/docs/AGENT_PLATFORM.md` and `backend/.env.example`.
 
+### Customer portal
+
+The browser entry offers customer **Create Account / Login** and a link to the
+existing company-staff sign-in. Customer accounts are separate from staff
+memberships (`backend/docs/CUSTOMER_PLATFORM.md`). Registration emails a
+six-digit verification code, so SMTP must be configured first:
+
+```bash
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=...
+SMTP_PASSWORD=...
+SMTP_FROM_EMAIL=support@example.com
+SMTP_USE_TLS=true
+```
+
+Without SMTP, registration fails honestly with `503` and nothing else breaks.
+Seed the five fictional demonstration companies (idempotent, never overwrites
+the owner company/account) with:
+
+```bash
+cd backend
+python seed_customer_demo.py
+```
+
+All seeded companies, prices and customers are fictional demonstration data.
+
 ## Manual deployment
 
 Backend:

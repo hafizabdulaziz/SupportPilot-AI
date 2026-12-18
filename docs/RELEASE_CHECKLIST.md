@@ -130,8 +130,8 @@ logs. Start from `deploy/.env.example` (production) or
   Alembic revision chain to fresh PostgreSQL 16; container exited `0`.
 - [x] **[Disposable-verified locally]** Backend `/health/ready` returned `200`
   after migration; `alembic current` reported the head revision
-  (`c3d4e5f6a7b8` after conversation-memory, profile-field and invitation
-  revisions).
+  (`d4e5f6a7b8c9` after conversation-memory, profile-field, invitation and
+  customer-platform revisions).
 - [x] **[Disposable-verified locally]** Disposable SQLite upgrade/downgrade/
   upgrade across the revision chain passed (`upgrade head` ->
   `downgrade db205ce4fdf1` -> `upgrade head`); new tables, columns and indexes
@@ -306,7 +306,7 @@ References: `backend/docs/BACKUP_AND_RECOVERY.md` and
 | Symptom | Checks and action |
 |---|---|
 | Stack will not start in production | Inspect startup validation errors. Set `APP_ENV=production`, `COOKIE_SECURE=true`, explicit `CORS_ORIGINS`, strong `JWT_SECRET`, valid `INTEGRATION_ENCRYPTION_KEY`, non-empty `TRUSTED_PROXY_IPS` if trusting proxy headers, and valid `RATE_LIMIT_STORAGE_URI`. |
-| `/health/ready` returns `503` | Check database reachability/credentials; confirm `alembic current` equals the shipped head (`c3d4e5f6a7b8`) and the migrate service succeeded. If an existing schema predates the later revisions, back up then `alembic stamp db205ce4fdf1` and `alembic upgrade head`; only run `alembic stamp head` when all head tables/columns already exist. Avoid reserved characters in `POSTGRES_PASSWORD` unless URL-safe/percent-encoded. |
+| `/health/ready` returns `503` | Check database reachability/credentials; confirm `alembic current` equals the shipped head (`d4e5f6a7b8c9`) and the migrate service succeeded. If an existing schema predates the later revisions, back up then `alembic stamp db205ce4fdf1` and `alembic upgrade head`; only run `alembic stamp head` when all head tables/columns already exist. Avoid reserved characters in `POSTGRES_PASSWORD` unless URL-safe/percent-encoded. |
 | Migrate container fails/exits non-zero | Read `docker compose ... logs migrate`; check DB health first. Never delete volumes or run destructive SQL to "fix" migration state; restore from backup or coordinate a reviewed migration. |
 | Rate-limited endpoints return `503` | Shared Redis/Valkey is unreachable or misconfigured (`RATE_LIMIT_REQUIRE_SHARED_STORAGE=true`). Check `docker compose ... ps redis`, Redis health/credentials/TLS; fail-closed behavior is intentional. |
 | Login succeeds but refresh/logout/cookies fail | Confirm HTTPS in production, `COOKIE_SECURE=true`, exact browser `Origin` in `CORS_ORIGINS`, no `Domain` on `__Host-` cookie, and proxy forwards `Host`/`Origin` properly. Do not weaken production cookie policy. |
@@ -417,3 +417,25 @@ error responses.
 - [ ] Authenticate/authorize the remote GitHub Actions run and any external
   deployment pipeline **[Authorization]**.
 - [ ] Review rollback/recovery runbook with the on-call/operations owner.
+
+## 16. Customer portal (five-company discovery and support)
+
+- [x] **[Verified locally]** Customer identity is separate from company staff:
+  `customer_accounts` with `ptype=customer` tokens, never a
+  `CompanyMembership`; staff and customer tokens are mutually rejected.
+- [x] **[Verified locally]** Registration requires a real SMTP-configured
+  verification email. Codes are CSPRNG-generated, Argon2id-hashed, expiring,
+  single-use, attempt-limited and resend-limited; no code appears in API
+  responses or logs.
+- [x] **[Verified locally]** Authenticated directory, company details,
+  services/packages/pricing, grounded discovery recommendations, customer
+  code verification, purchase history and company-scoped support.
+- [x] **[Verified locally]** Five fictional companies and ten fictional demo
+  customers seeded idempotently; the existing owner company/account is
+  untouched.
+- [ ] **[Operator]** Configure SMTP (`SMTP_HOST`, `SMTP_PORT`,
+  `SMTP_FROM_EMAIL`, TLS/SSL and credentials as needed) before enabling
+  self-service customer signup. Without it, registration returns an honest
+  `503` configuration error.
+- [ ] **[Operator]** Run `python seed_customer_demo.py` in the backend
+  environment if the five demonstration companies should be present.

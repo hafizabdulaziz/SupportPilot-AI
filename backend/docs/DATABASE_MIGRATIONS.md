@@ -66,7 +66,8 @@ The shipped chain is linear and additive:
 | `db205ce4fdf1` | Baseline schema |
 | `a1b2c3d4e5f6` | Server-side `conversations`, `conversation_messages`, `user_memories` (indexes for company/user scoping) |
 | `b2c3d4e5f6a7` | `users.display_name`, `avatar_data`, `avatar_content_type`, `avatar_updated_at` (batch mode for SQLite) |
-| `c3d4e5f6a7b8` | `company_access_invitations` (hashed token, target email/role, expiry/status indexes) — **current head** |
+| `c3d4e5f6a7b8` | `company_access_invitations` (hashed token, target email/role, expiry/status indexes) |
+| `d4e5f6a7b8c9` | Customer platform and company catalogue: public company profile columns, `company_services`, `company_packages`, `company_policies`, `customer_accounts`, `customer_email_verifications`, `customer_sessions`, `customer_access_tokens`, `customer_refresh_tokens`, `customer_company_relationships`, `customer_purchases`, `customer_conversations`, `customer_conversation_messages` — **current head** |
 
 `alembic upgrade head` on a fresh database therefore applies all four
 revisions. The chain was verified on a disposable SQLite database:
@@ -96,7 +97,7 @@ A database that already has **all tables/columns of the current head** but no
 
 ```bash
 alembic stamp head     # records the current head; runs NO DDL
-alembic current        # should print c3d4e5f6a7b8 (head)
+alembic current        # should print d4e5f6a7b8c9 (head)
 ```
 
 If the existing schema predates the conversation/profile/invitation
