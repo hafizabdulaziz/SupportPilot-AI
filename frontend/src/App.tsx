@@ -51,6 +51,7 @@ import {
   listConversations,
 } from './services/conversationService';
 import { NAV_ITEMS, navItemById, type NavItemDefinition, type ViewId } from './navigation';
+import { parseApiDate } from './utils/format';
 
 const SIDEBAR_PREFERENCE_KEY = 'supportpilot:nav-collapsed';
 
@@ -67,7 +68,7 @@ function toUiConversation(summary: ConversationOut): Conversation {
     id: summary.id,
     title: summary.title,
     messages: [],
-    updatedAt: summary.updated_at ? new Date(summary.updated_at) : new Date(),
+    updatedAt: parseApiDate(summary.updated_at) ?? new Date(),
   };
 }
 
@@ -75,12 +76,12 @@ function toUiConversationDetail(detail: ConversationDetailOut): Conversation {
   return {
     id: detail.id,
     title: detail.title,
-    updatedAt: detail.updated_at ? new Date(detail.updated_at) : new Date(),
+    updatedAt: parseApiDate(detail.updated_at) ?? new Date(),
     messages: (detail.messages ?? []).map((message) => ({
       id: `server-${message.id}`,
       sender: message.role === 'assistant' ? 'assistant' : 'user',
       text: message.content,
-      timestamp: message.created_at ? new Date(message.created_at) : new Date(),
+      timestamp: parseApiDate(message.created_at) ?? new Date(),
       status: 'sent',
       agentId: message.agent_id ?? undefined,
       executionId: message.execution_id ?? undefined,

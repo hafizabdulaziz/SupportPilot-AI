@@ -27,6 +27,7 @@ import {
 } from '../services/invitationService.ts';
 import { LogoMark } from '../components/ui/Logo.tsx';
 import { AiCoreIllustration } from '../components/ui/AiCoreIllustration.tsx';
+import { parseApiDate } from '../utils/format.ts';
 
 const CAPABILITIES = [
   {
@@ -317,7 +318,7 @@ export function LoginPage() {
                           <div className="mt-0.5 text-[10px] text-ink-500">
                             {invite.email_hint} · role {invite.role}
                             {invite.expires_at
-                              ? ` · expires ${new Date(invite.expires_at).toLocaleDateString()}`
+                              ? ` · expires ${parseApiDate(invite.expires_at)?.toLocaleDateString() ?? 'n/a'}`
                               : ''}
                           </div>
                           <div className="mt-1 text-[10px] leading-relaxed text-ink-400">
