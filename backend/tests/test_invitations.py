@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Dict
@@ -190,6 +191,71 @@ def test_existing_user_accepts_invitation_and_can_switch_company():
         (m["company_id"], m["company_name"], m["role"]) for m in me["memberships"]
     }
     assert (company_b["company_id"], company_b["company_name"], "owner") in memberships
+
+
+def test_invitation_never_duplicates_an_existing_membership():
+    company_a = seed_tenant(slug="company-a", email="owner-a@example.com")
+    seed_tenant(slug="company-b", email="owner-b@example.com")
+    token_a = login("owner-a@example.com")
+    token_b = login("owner-b@example.com")
+
+    # A legitimate cross-company invite creates exactly one membership.
+    created = create_invitation(token_a, "owner-b@example.com").json()
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=headers(token_b),
+        json={"token": created["invite_token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    # Now that owner-b is an active member of company A, another invitation
+    # for the same company is rejected instead of creating a duplicate row.
+    duplicate = create_invitation(token_a, "owner-b@example.com")
+    assert duplicate.status_code == 409, duplicate.text
+
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(CompanyMembership)
+            .filter(
+                CompanyMembership.company_id == company_a["company_id"],
+                CompanyMembership.user_id
+                == db.query(User.id).filter(User.email == "owner-b@example.com").scalar(),
+            )
+            .all()
+        )
+        assert len(rows) == 1
+        assert rows[0].role == "agent"
+    finally:
+        db.close()
+
+    # Even a previously minted pending invitation cannot duplicate an active
+    # membership when accepted.
+    raw = "duplicate-membership-token-0123456789abcdef"
+    db = SessionLocal()
+    try:
+        owner_a_id = (
+            db.query(User.id).filter(User.email == "owner-a@example.com").scalar()
+        )
+        db.add(
+            CompanyAccessInvitation(
+                company_id=company_a["company_id"],
+                email="owner-b@example.com",
+                role="analyst",
+                token_hash=hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+                status="pending",
+                invited_by_user_id=owner_a_id,
+                expires_at=datetime.now(timezone.utc).replace(tzinfo=None)
+                + timedelta(hours=1),
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+    duplicate_accept = client.post(
+        "/api/invitations/accept", headers=headers(token_b), json={"token": raw}
+    )
+    assert duplicate_accept.status_code == 409, duplicate_accept.text
 
 
 def test_invitation_revocation_expiry_and_cross_company_isolation():
