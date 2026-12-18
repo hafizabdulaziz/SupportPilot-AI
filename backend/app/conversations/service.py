@@ -100,6 +100,7 @@ def append_message(
     agent_id: Optional[str] = None,
     execution_id: Optional[str] = None,
     metadata: Optional[dict] = None,
+    commit: bool = True,
 ) -> ConversationMessage:
     normalized_role = (role or "").strip().lower()
     if normalized_role not in ("user", "assistant"):
@@ -143,6 +144,11 @@ def append_message(
     )
     conversation.updated_at = now
     db.add(message)
+    if not commit:
+        # Callers persisting a complete turn commit once so a failed request
+        # can never leave an orphaned user message in the transcript.
+        db.flush()
+        return message
     db.commit()
     db.refresh(message)
     return message

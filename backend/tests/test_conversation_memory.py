@@ -239,6 +239,47 @@ def test_memory_crud_is_user_scoped_injected_and_really_deleted(fake_llm_for_tes
     assert "preferred_name: Abdul Aziz" not in fake_llm_for_tests.calls[-1][0][0].content
 
 
+def test_failed_execution_leaves_no_orphan_user_message_and_retry_is_clean(
+    fake_llm_for_tests,
+):
+    from app.agents.contracts import AgentExecutionError
+    from app.agents.orchestrator import orchestrator
+
+    tenant = seed_tenant(slug="company-a", email="owner-a@example.com")
+    token = login(str(tenant["email"]))
+    conversation_id = client.post(
+        "/api/conversations", headers=headers(token), json={}
+    ).json()["id"]
+
+    original_execute = orchestrator.execute
+    attempts = {"count": 0}
+
+    def fail_once(*args, **kwargs):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise AgentExecutionError("simulated failure", error_code="provider_error")
+        return original_execute(*args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(orchestrator, "execute", fail_once)
+        failed = execute(token, message="Hi", conversation_id=conversation_id)
+        assert failed.status_code == 502, failed.text
+
+    detail = client.get(
+        f"/api/conversations/{conversation_id}", headers=headers(token)
+    ).json()
+    assert detail["messages"] == []
+
+    retried = execute(token, message="Hi", conversation_id=conversation_id)
+    assert retried.status_code == 200, retried.text
+    detail = client.get(
+        f"/api/conversations/{conversation_id}", headers=headers(token)
+    ).json()
+    assert [message["role"] for message in detail["messages"]] == ["user", "assistant"]
+    assert detail["messages"][0]["content"] == "Hi"
+    assert detail["messages"][1]["content"] == "TEST-LLM response."
+
+
 def test_deleting_a_conversation_removes_its_messages():
     tenant = seed_tenant(slug="company-a", email="owner-a@example.com")
     token = login(str(tenant["email"]))

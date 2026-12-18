@@ -232,13 +232,6 @@ def execute_agent(
         memories = conversation_service.memory_context(
             db, company_id=int(company.id), user_id=int(user.id)
         )
-        conversation_service.append_message(
-            db,
-            conversation,
-            role="user",
-            content=payload.message,
-            user_id=int(user.id),
-        )
     except conversation_service.ConversationNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found."
@@ -345,6 +338,17 @@ def execute_agent(
         )
 
     try:
+        # Persist the completed user/assistant turn atomically. A failed
+        # execution leaves no orphaned user message, so retrying the request
+        # cannot duplicate the conversation transcript.
+        conversation_service.append_message(
+            db,
+            conversation,
+            role="user",
+            content=payload.message,
+            user_id=int(user.id),
+            commit=False,
+        )
         conversation_service.append_message(
             db,
             conversation,
@@ -357,7 +361,9 @@ def execute_agent(
                 "grounding_status": outcome.grounding_status,
                 "requires_human_review": outcome.requires_human_review,
             },
+            commit=False,
         )
+        db.commit()
     except Exception:
         db.rollback()
         logger.warning(
