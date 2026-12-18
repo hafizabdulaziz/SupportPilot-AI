@@ -10,5 +10,9 @@ export default defineConfig({
     include: ['tests/components/**/*.test.tsx'],
     setupFiles: ['./tests/components/setup.ts'],
     restoreMocks: true,
+    // jsdom setup plus a render can exceed the 5s default on a busy or
+    // low-powered developer machine, which produced rotating false failures.
+    testTimeout: 20000,
+    hookTimeout: 20000,
   },
 });
