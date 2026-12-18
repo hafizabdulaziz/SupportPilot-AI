@@ -60,7 +60,12 @@ def seed_tenant(
             )
         )
         db.commit()
-        return {"user_id": user.id, "company_id": company.id, "email": email}
+        return {
+            "user_id": user.id,
+            "company_id": company.id,
+            "company_name": company.name,
+            "email": email,
+        }
     finally:
         db.close()
 
@@ -181,8 +186,10 @@ def test_existing_user_accepts_invitation_and_can_switch_company():
     assert me["role"] == "analyst"
 
     # The original company membership is untouched.
-    memberships = {(m["company_id"], m["role"]) for m in me["memberships"]}
-    assert (company_b["company_id"], "owner") in memberships
+    memberships = {
+        (m["company_id"], m["company_name"], m["role"]) for m in me["memberships"]
+    }
+    assert (company_b["company_id"], company_b["company_name"], "owner") in memberships
 
 
 def test_invitation_revocation_expiry_and_cross_company_isolation():

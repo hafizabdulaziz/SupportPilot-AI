@@ -99,6 +99,7 @@ def test_profile_read_update_and_me_projection():
     assert body["role"] == "owner"
     assert body["company_name"] == "Acme Support"
     assert len(body["memberships"]) == 1
+    assert body["memberships"][0]["company_name"] == "Acme Support"
     assert "hashed_password" not in profile.text
     assert "avatar_data" not in profile.text
 

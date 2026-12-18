@@ -15,7 +15,7 @@ from app.auth_routes import _clear_refresh_cookie, get_auth_context
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
-from app.models import CompanyMembership, User
+from app.models import Company, CompanyMembership, User
 from app.refresh_tokens import revoke_access_tokens_for_user, revoke_user_tokens
 from app.schemas import (
     CompanyMembershipOut,
@@ -42,8 +42,9 @@ def _profile_out(db: Session, context: dict) -> ProfileOut:
     user = context["user"]
     company = context["company"]
     membership = context["membership"]
-    memberships = (
-        db.query(CompanyMembership)
+    membership_rows = (
+        db.query(CompanyMembership, Company.name)
+        .join(Company, CompanyMembership.company_id == Company.id)
         .filter(CompanyMembership.user_id == user.id)
         .order_by(CompanyMembership.id.asc())
         .all()
@@ -64,10 +65,11 @@ def _profile_out(db: Session, context: dict) -> ProfileOut:
                 id=row.id,
                 user_id=row.user_id,
                 company_id=row.company_id,
+                company_name=company_name,
                 role=row.role,
                 status=row.status,
             )
-            for row in memberships
+            for row, company_name in membership_rows
         ],
     )
 

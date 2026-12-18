@@ -104,7 +104,9 @@ def test_three_companies_have_independent_identity_and_data():
         assert profile["company_id"] == data["company_id"]
         assert profile["company_name"] == data["company_name"]
         assert profile["role"] == "owner"
-        assert [m["company_id"] for m in profile["memberships"]] == [data["company_id"]]
+        assert [(m["company_id"], m["company_name"]) for m in profile["memberships"]] == [
+            (data["company_id"], data["company_name"])
+        ]
 
     # Each company owns an independent conversation and memory entry.
     artifacts: Dict[str, Dict[str, str]] = {}

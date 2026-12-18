@@ -290,7 +290,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                         >
                           <Building2 className="h-3.5 w-3.5 shrink-0 text-ink-500" />
                           <span className="min-w-0 flex-1 truncate">
-                            {current ? user.company_name : `Workspace #${membership.company_id}`}
+                            {current
+                              ? user.company_name
+                              : membership.company_name || `Workspace #${membership.company_id}`}
                             <span className="ml-1 text-ink-500">· {membership.role}</span>
                           </span>
                           {switchingTo === membership.company_id ? (

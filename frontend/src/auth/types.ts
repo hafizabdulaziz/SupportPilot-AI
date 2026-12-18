@@ -19,6 +19,7 @@ export interface CompanyMembershipOut {
   id: number;
   user_id: number;
   company_id: number;
+  company_name?: string | null;
   role: string;
   status: string;
 }

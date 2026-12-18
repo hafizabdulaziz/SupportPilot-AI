@@ -90,6 +90,7 @@ class CompanyMembershipOut(BaseModel):
     id: int
     user_id: int
     company_id: int
+    company_name: Optional[str] = None
     role: str
     status: str
 

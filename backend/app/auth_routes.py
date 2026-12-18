@@ -17,7 +17,7 @@ from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
 from app.membership import MembershipError, resolve_company_membership
-from app.models import CompanyMembership, RefreshTokenFamily, User
+from app.models import Company, CompanyMembership, RefreshTokenFamily, User
 from app.refresh_tokens import (
     InvalidRefreshTokenError,
     RefreshTokenReplayError,
@@ -489,9 +489,13 @@ def me(request: Request, context: dict = Depends(get_auth_context), db: Session 
     membership = context["membership"]
     company = context["company"]
 
-    memberships = db.query(CompanyMembership).filter(
-        CompanyMembership.user_id == user.id
-    ).all()
+    membership_rows = (
+        db.query(CompanyMembership, Company.name)
+        .join(Company, CompanyMembership.company_id == Company.id)
+        .filter(CompanyMembership.user_id == user.id)
+        .order_by(CompanyMembership.id.asc())
+        .all()
+    )
 
     return AuthMeResponse(
         user_id=user.id,
@@ -507,10 +511,11 @@ def me(request: Request, context: dict = Depends(get_auth_context), db: Session 
                 id=m.id,
                 user_id=m.user_id,
                 company_id=m.company_id,
+                company_name=company_name,
                 role=m.role,
                 status=m.status,
             )
-            for m in memberships
+            for m, company_name in membership_rows
         ],
     )
 

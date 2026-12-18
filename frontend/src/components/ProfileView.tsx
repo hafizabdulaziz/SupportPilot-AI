@@ -439,7 +439,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <span className="min-w-0 flex-1 truncate text-ink-300">
                       {membership.company_id === profile.company_id
                         ? profile.company_name
-                        : `Workspace #${membership.company_id}`}
+                        : membership.company_name || `Workspace #${membership.company_id}`}
                     </span>
                     <span className="capitalize text-ink-500">{membership.role}</span>
                     <StatusPill status={membership.status} />
