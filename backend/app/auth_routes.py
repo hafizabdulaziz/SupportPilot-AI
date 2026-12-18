@@ -499,6 +499,9 @@ def me(request: Request, context: dict = Depends(get_auth_context), db: Session 
         company_id=company.id,
         company_name=company.name,
         role=membership.role,
+        display_name=user.display_name,
+        has_avatar=bool(user.avatar_data),
+        avatar_updated_at=user.avatar_updated_at,
         memberships=[
             CompanyMembershipOut(
                 id=m.id,

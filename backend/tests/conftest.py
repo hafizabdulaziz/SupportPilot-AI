@@ -21,6 +21,8 @@ import tempfile
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import pytest
+
 # Keep in sync with tests/db_utils.py (duplicated so conftest has no import
 # dependency on pytest's sys.path layout).
 TEST_DIR_PREFIX = "supportpilot_pytest_"
@@ -119,3 +121,48 @@ if _POSTGRES_URL:
 
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     shutil.rmtree(_TEST_ROOT, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def fake_llm_for_tests(monkeypatch):
+    """Keep the suite deterministic and offline; never the application's AI.
+
+    The real Ollama provider is covered by its own transport-level tests and an
+    opt-in live test. Agent tests exercise orchestration with this test double.
+    """
+
+    from app.llm.contracts import LLMResponse, LLMStatus
+    import app.agents.agents as agents_module
+    import app.ai_routes as ai_routes_module
+
+    class _FakeLLM:
+        def __init__(self) -> None:
+            self.calls = []
+
+        def chat(self, messages, **kwargs):
+            self.calls.append((tuple(messages), kwargs))
+            user_text = ""
+            for message in reversed(messages):
+                if message.role == "user":
+                    user_text = message.content
+                    break
+            return LLMResponse(
+                content="TEST-LLM response.",
+                model="test-model",
+                provider="test",
+                duration_ms=1,
+            )
+
+        def status(self):
+            return LLMStatus(
+                provider="test",
+                available=True,
+                model="test-model",
+                installed_models=("test-model",),
+                detail="Test AI provider.",
+            )
+
+    fake = _FakeLLM()
+    monkeypatch.setattr(agents_module, "llm_service", fake)
+    monkeypatch.setattr(ai_routes_module, "llm_service", fake)
+    yield fake

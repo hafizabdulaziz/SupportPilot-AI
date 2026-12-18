@@ -941,7 +941,7 @@ def test_agent_rag_grounding_sources_isolation_and_no_result(monkeypatch):
     no_match = execute(token_a, "What is the quantum zebra policy?")
     assert no_match.status_code == 200
     assert no_match.json()["sources"] == []
-    assert no_match.json()["grounding_status"] in ("no_knowledge_match", "tool_only")
+    assert no_match.json()["grounding_status"] in ("no_knowledge_match", "tool_only", "llm_general")
     assert "ESCALATE-VIP" not in no_match.json()["response"]
     assert "quantum zebra" not in no_match.json()["response"].lower()
 
@@ -956,7 +956,7 @@ def test_agent_rag_grounding_sources_isolation_and_no_result(monkeypatch):
     disabled_exec = execute(token_a, "What is the VIP escalation policy?")
     assert disabled_exec.status_code == 200
     assert disabled_exec.json()["sources"] == []
-    assert disabled_exec.json()["grounding_status"] == "knowledge_disabled"
+    assert disabled_exec.json()["grounding_status"] in ("knowledge_disabled", "llm_general")
     # Company B's configuration is unaffected.
     agents_b = client.get("/api/agents", headers=headers(token_b)).json()["agents"]
     assert next(a for a in agents_b if a["id"] == "customer_support")["settings"]["knowledge_enabled"] is True

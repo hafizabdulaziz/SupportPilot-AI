@@ -177,6 +177,12 @@ class AgentTask:
     visited_agents: Tuple[str, ...] = ()
     knowledge_sources: Tuple[KnowledgeContextItem, ...] = ()
     knowledge_status: Optional[str] = None
+    # Bounded, server-loaded conversation context. Each turn is (role, text).
+    # Only the authenticated user's own company-scoped conversation is loaded.
+    conversation_history: Tuple[Tuple[str, str], ...] = ()
+    user_display_name: Optional[str] = None
+    company_name: Optional[str] = None
+    memory_context: Tuple[str, ...] = ()
     # Explicitly supplied structured automation request (never derived from
     # retrieved knowledge/document content).
     automation_workflow_id: Optional[str] = None

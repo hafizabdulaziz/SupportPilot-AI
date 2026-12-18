@@ -101,6 +101,66 @@ class AuthMeResponse(BaseModel):
     company_name: str
     role: str
     memberships: List[CompanyMembershipOut]
+    display_name: Optional[str] = None
+    has_avatar: bool = False
+    avatar_updated_at: Optional[datetime] = None
+
+
+class ProfileOut(BaseModel):
+    user_id: int
+    email: str
+    display_name: Optional[str] = None
+    has_avatar: bool = False
+    avatar_updated_at: Optional[datetime] = None
+    is_active: bool
+    created_at: Optional[datetime] = None
+    company_id: int
+    company_name: str
+    role: str
+    memberships: List[CompanyMembershipOut]
+
+
+class ProfileUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    display_name: str = Field(..., min_length=1, max_length=120)
+
+    @field_validator("display_name")
+    @classmethod
+    def display_name_is_safe(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("Display name cannot be blank.")
+        if any(ord(character) < 32 for character in cleaned):
+            raise ValueError("Display name contains unsupported characters.")
+        return cleaned
+
+
+class PasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(..., min_length=1, max_length=1024)
+    new_password: str = Field(..., min_length=12, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def new_password_must_be_strong(cls, value: str) -> str:
+        if not any(character.isalpha() for character in value):
+            raise ValueError("New password must contain a letter.")
+        if not any(character.isdigit() for character in value):
+            raise ValueError("New password must contain a digit.")
+        return value
+
+    @model_validator(mode="after")
+    def new_password_must_differ(self):
+        if self.current_password == self.new_password:
+            raise ValueError("New password must differ from the current password.")
+        return self
+
+
+class PasswordChangeResponse(BaseModel):
+    success: bool
+    sessions_revoked: bool
 
 
 class RefreshResponse(BaseModel):
@@ -156,6 +216,12 @@ class AgentExecuteRequest(BaseModel):
     )
     customer_id: Optional[str] = Field(None, max_length=50)
     order_id: Optional[str] = Field(None, max_length=50)
+    # Server-persisted conversation this turn belongs to. Ownership and
+    # company scope are validated by the backend; the browser cannot select
+    # another user's conversation.
+    conversation_id: Optional[str] = Field(
+        None, max_length=36, pattern=r"^[0-9a-fA-F-]{32,36}$"
+    )
     # Optional echo of the caller's active company. Never trusted: a mismatch
     # with the authenticated session is rejected by the route.
     company_id: Optional[int] = Field(None, gt=0)
@@ -259,6 +325,7 @@ class AgentExecuteResponse(BaseModel):
     sources: List[KnowledgeSourceOut] = Field(default_factory=list)
     grounding_status: str = "tool_only"
     automation_actions: List[AgentAutomationActionOut] = Field(default_factory=list)
+    conversation_id: Optional[str] = None
 
 
 class AgentExecutionOut(BaseModel):
@@ -713,6 +780,165 @@ class CompanyInvitationOut(BaseModel):
 
 class CompanyInvitationListResponse(BaseModel):
     invitations: List[CompanyInvitationOut]
+
+
+# ---------------------------------------------------------------------------
+# Secure access invitations (invite by link, registration, existing-user accept)
+# ---------------------------------------------------------------------------
+
+INVITABLE_ROLES = Literal["admin", "agent", "analyst"]
+
+
+class AccessInvitationCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    email: str = Field(
+        ...,
+        min_length=3,
+        max_length=254,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+    )
+    role: INVITABLE_ROLES = "agent"
+
+    @field_validator("email")
+    @classmethod
+    def normalize_invitation_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+class AccessInvitationOut(BaseModel):
+    id: int
+    company_id: int
+    company_name: str
+    email: str
+    role: str
+    status: str
+    created_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+    accepted_at: Optional[datetime] = None
+
+
+class AccessInvitationCreatedOut(AccessInvitationOut):
+    # Returned exactly once. Only its digest is stored server-side.
+    invite_token: str
+
+
+class AccessInvitationListResponse(BaseModel):
+    invitations: List[AccessInvitationOut]
+
+
+class InvitationTokenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(..., min_length=32, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class AccessInvitationPublicOut(BaseModel):
+    company_name: str
+    role: str
+    email_hint: str
+    expires_at: Optional[datetime] = None
+    requires_registration: bool
+
+
+class AccessInvitationRegisterRequest(InvitationTokenRequest):
+    display_name: str = Field(..., min_length=1, max_length=120)
+    password: str = Field(..., min_length=12, max_length=128)
+
+    @field_validator("display_name")
+    @classmethod
+    def display_name_is_safe(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("Display name cannot be blank.")
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def registration_password_must_be_strong(cls, value: str) -> str:
+        if not any(character.isalpha() for character in value):
+            raise ValueError("Password must contain a letter.")
+        if not any(character.isdigit() for character in value):
+            raise ValueError("Password must contain a digit.")
+        return value
+
+
+class InvitationRegistrationResponse(BaseModel):
+    success: bool
+    email: str
+    company_id: int
+    company_name: str
+
+
+class InvitationAcceptanceResponse(BaseModel):
+    membership_id: int
+    company_id: int
+    company_name: str
+    role: str
+    status: str
+
+
+# ---------------------------------------------------------------------------
+# Server-side conversation memory
+# ---------------------------------------------------------------------------
+
+
+class ConversationCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+
+
+class ConversationUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(..., min_length=1, max_length=200)
+
+
+class ConversationOut(BaseModel):
+    id: str
+    title: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    message_count: int = 0
+    last_message_preview: Optional[str] = None
+
+
+class ConversationListResponse(BaseModel):
+    conversations: List[ConversationOut]
+    has_more: bool = False
+
+
+class ConversationMessageOut(BaseModel):
+    id: int
+    role: str
+    content: str
+    agent_id: Optional[str] = None
+    execution_id: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class ConversationDetailOut(ConversationOut):
+    messages: List[ConversationMessageOut]
+
+
+class UserMemoryCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    key: str = Field(..., min_length=1, max_length=80, pattern=r"^[a-z0-9][a-z0-9_.-]*$")
+    value: str = Field(..., min_length=1, max_length=2000)
+
+
+class UserMemoryOut(BaseModel):
+    id: int
+    key: str
+    value: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class UserMemoryListResponse(BaseModel):
+    memories: List[UserMemoryOut]
 
 
 class ActivityEventOut(BaseModel):

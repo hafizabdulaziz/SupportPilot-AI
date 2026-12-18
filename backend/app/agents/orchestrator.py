@@ -88,6 +88,10 @@ class OrchestrationRequest:
     execution_id: Optional[str] = None
     automation_workflow_id: Optional[str] = None
     automation_input: Dict[str, object] = field(default_factory=dict)
+    conversation_history: Tuple[Tuple[str, str], ...] = ()
+    user_display_name: Optional[str] = None
+    company_name: Optional[str] = None
+    memory_context: Tuple[str, ...] = ()
 
 
 @dataclass
@@ -592,6 +596,10 @@ class AgentOrchestrator:
                     knowledge_status=knowledge_status,
                     automation_workflow_id=request.automation_workflow_id,
                     automation_input=dict(request.automation_input or {}),
+                    conversation_history=tuple(request.conversation_history or ()),
+                    user_display_name=request.user_display_name,
+                    company_name=request.company_name,
+                    memory_context=tuple(request.memory_context or ()),
                 )
 
                 logger.info(
@@ -757,6 +765,10 @@ class AgentOrchestrator:
                     visited_agents=tuple(visited + [current_id]),
                     knowledge_sources=tuple(fallback_knowledge),
                     knowledge_status=fallback_knowledge_status,
+                    conversation_history=tuple(request.conversation_history or ()),
+                    user_display_name=request.user_display_name,
+                    company_name=request.company_name,
+                    memory_context=tuple(request.memory_context or ()),
                 )
                 try:
                     fallback_result = self._execute_agent_once(

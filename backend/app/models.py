@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Index, Integer, String, Text, Boolean, UniqueConstraint, ForeignKeyConstraint
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, Boolean, UniqueConstraint, ForeignKeyConstraint
 from sqlalchemy.orm import relationship, validates
 from app.database import Base
 
@@ -29,6 +29,10 @@ class User(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    display_name = Column(String(120), nullable=True)
+    avatar_data = Column(LargeBinary, nullable=True)
+    avatar_content_type = Column(String(64), nullable=True)
+    avatar_updated_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
@@ -635,3 +639,121 @@ class CompanyAuditEvent(Base):
         default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
         index=True,
     )
+
+
+# ---------------------------------------------------------------------------
+# Conversation memory (server-side, user + company scoped)
+# ---------------------------------------------------------------------------
+
+
+class Conversation(Base):
+    """One private support conversation owned by a user inside a company."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        Index('ix_conversations_company_user_updated', 'company_id', 'user_id', 'updated_at'),
+        {'extend_existing': True},
+    )
+
+    id = Column(String(36), primary_key=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    title = Column(String(200), nullable=False, default="New conversation")
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+    archived_at = Column(DateTime, nullable=True)
+
+    messages = relationship(
+        "ConversationMessage",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="ConversationMessage.id",
+    )
+
+
+class ConversationMessage(Base):
+    """A bounded chat turn persisted for conversation memory.
+
+    Content is the user's own conversation text. It is never copied into
+    structured application logs, and queries always filter by company + owner.
+    """
+
+    __tablename__ = "conversation_messages"
+    __table_args__ = (
+        Index('ix_conversation_messages_conv_created', 'conversation_id', 'created_at'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    conversation_id = Column(
+        String(36),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    role = Column(String(16), nullable=False)  # user, assistant
+    content = Column(Text, nullable=False)
+    agent_id = Column(String(64), nullable=True)
+    execution_id = Column(String(64), nullable=True, index=True)
+    metadata_json = Column(Text, nullable=True)  # safe metadata only
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+    conversation = relationship("Conversation", back_populates="messages")
+
+
+class UserMemory(Base):
+    """Explicit user-scoped memory entries included in bounded LLM context."""
+
+    __tablename__ = "user_memories"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'user_id', 'key', name='_company_user_memory_key_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    key = Column(String(80), nullable=False)
+    value = Column(Text, nullable=False)
+    source_conversation_id = Column(String(36), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+
+
+class CompanyAccessInvitation(Base):
+    """Single-use, expiring invitation that can create a user account.
+
+    Only a SHA-256 digest of the bearer token is stored. The raw token is
+    returned exactly once to the inviting owner/admin.
+    """
+
+    __tablename__ = "company_access_invitations"
+    __table_args__ = (
+        Index('ix_company_access_invitations_company_status', 'company_id', 'status'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    email = Column(String(254), nullable=False, index=True)
+    role = Column(String(16), nullable=False)
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    status = Column(String(16), default="pending", nullable=False)
+    invited_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    accepted_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    expires_at = Column(DateTime, nullable=False)
+    accepted_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+
+    company = relationship("Company")

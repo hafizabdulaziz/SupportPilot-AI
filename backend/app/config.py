@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     auth_rate_limit_per_minute: int = 5
     # Optional per-account login throttle (in-memory, single process)
     login_account_rate_limit_per_minute: int = 10
+    # Secure, single-use access invitations (registration/company onboarding).
+    invitation_ttl_hours: int = 168
     # Limit for authenticated token-processing endpoints such as /api/auth/me
     authenticated_rate_limit_per_minute: int = 120
     # Optional shared storage for multi-worker deployments (e.g. redis://...).
@@ -81,6 +83,28 @@ class Settings(BaseSettings):
     agent_timeout_seconds: float = 15.0
     agent_tool_timeout_seconds: float = 5.0
     agent_max_handoffs: int = 2
+    # Real server-side LLM provider for conversational responses. The browser
+    # never receives the provider URL or credentials. Ollama is the only
+    # implemented provider; model names are resolved against what is actually
+    # installed at runtime.
+    llm_provider: str = "ollama"
+    llm_model: str = ""
+    llm_model_preferences: str = (
+        "llama3.2:3b,llama3.2:latest,llama3.2:1b-instruct-q4_K_M"
+    )
+    llm_temperature: float = 0.3
+    llm_max_output_tokens: int = 512
+    llm_timeout_seconds: float = 60.0
+    llm_health_timeout_seconds: float = 5.0
+    llm_context_messages: int = 20
+    llm_max_context_chars: int = 12000
+    llm_max_parameters_b: float = 8.0
+    # Optional web search (free/self-hosted SearXNG). Empty provider disables
+    # the capability; the browser never receives the search URL.
+    web_search_provider: str = ""
+    searxng_base_url: str = ""
+    web_search_timeout_seconds: float = 8.0
+    web_search_max_results: int = 5
     # Knowledge Base & RAG Platform (Phase 7)
     # "hashing" is a free, fully local deterministic lexical embedding provider.
     # Set EMBEDDING_PROVIDER=ollama and EMBEDDING_MODEL=nomic-embed-text (after

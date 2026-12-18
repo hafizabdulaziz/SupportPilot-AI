@@ -29,6 +29,7 @@ from app.agents.contracts import (
 from app.agents.orchestrator import OrchestrationRequest, orchestrator
 from app.auth_routes import get_auth_context
 from app.config import settings
+from app.conversations import service as conversation_service
 from app.database import get_db
 from app.limiter import limiter
 from app.models import AgentExecution
@@ -208,6 +209,50 @@ def execute_agent(
             detail="Company context mismatch.",
         )
 
+    try:
+        if payload.conversation_id:
+            conversation = conversation_service.get_owned_conversation(
+                db,
+                payload.conversation_id,
+                company_id=int(company.id),
+                user_id=int(user.id),
+            )
+        else:
+            conversation = conversation_service.create_conversation(
+                db,
+                company_id=int(company.id),
+                user_id=int(user.id),
+            )
+        history = conversation_service.recent_history(
+            db,
+            conversation,
+            max_messages=int(settings.llm_context_messages),
+            max_chars=int(settings.llm_max_context_chars),
+        )
+        memories = conversation_service.memory_context(
+            db, company_id=int(company.id), user_id=int(user.id)
+        )
+        conversation_service.append_message(
+            db,
+            conversation,
+            role="user",
+            content=payload.message,
+            user_id=int(user.id),
+        )
+    except conversation_service.ConversationNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found."
+        )
+    except Exception:
+        db.rollback()
+        logger.error(
+            "agent.route.conversation_prepare_failed company_id=%s", company.id
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Internal server error.",
+        )
+
     orchestration_request = OrchestrationRequest(
         company_id=int(company.id),
         user_id=int(user.id),
@@ -224,6 +269,10 @@ def execute_agent(
         automation_input=(
             dict(payload.automation.input) if payload.automation is not None else {}
         ),
+        conversation_history=history,
+        memory_context=memories,
+        company_name=getattr(company, "name", None),
+        user_display_name=getattr(user, "display_name", None),
     )
 
     try:
@@ -263,7 +312,17 @@ def execute_agent(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
             detail="Agent request timed out. Please try again later.",
         )
-    except AgentExecutionError:
+    except AgentExecutionError as exc:
+        if exc.error_code in ("llm_unavailable", "llm_configuration_error", "llm_model_not_found"):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="The AI provider is temporarily unavailable.",
+            )
+        if exc.error_code == "llm_timeout":
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="The AI provider timed out. Please try again.",
+            )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Agent execution failed.",
@@ -283,6 +342,28 @@ def execute_agent(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Internal server error.",
+        )
+
+    try:
+        conversation_service.append_message(
+            db,
+            conversation,
+            role="assistant",
+            content=outcome.response,
+            agent_id=outcome.agent_id,
+            execution_id=outcome.execution_id,
+            metadata={
+                "request_id": outcome.request_id,
+                "grounding_status": outcome.grounding_status,
+                "requires_human_review": outcome.requires_human_review,
+            },
+        )
+    except Exception:
+        db.rollback()
+        logger.warning(
+            "agent.route.conversation_reply_persist_failed company_id=%s execution_id=%s",
+            company.id,
+            outcome.execution_id,
         )
 
     return AgentExecuteResponse(
@@ -326,6 +407,7 @@ def execute_agent(
             )
             for action in outcome.automation_actions
         ],
+        conversation_id=conversation.id,
     )
 
 

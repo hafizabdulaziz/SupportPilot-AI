@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 import pytest
+import requests
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -52,6 +53,7 @@ from app.models import (
     User,
 )
 from app.security import hash_password
+from app.websearch.service import web_search_service
 from db_utils import drop_test_database, reset_test_database
 
 client = TestClient(app)
@@ -228,6 +230,21 @@ def test_agent_endpoints_require_authentication():
     assert response.status_code == 401
 
 
+def test_ai_status_requires_authentication_and_never_exposes_provider_urls():
+    assert client.get("/api/ai/status").status_code == 401
+
+    tenant = seed_tenant()
+    token = login(tenant["email"])
+    response = client.get("/api/ai/status", headers=headers(token))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider"] == "test"
+    assert body["available"] is True
+    assert body["model"] == "test-model"
+    assert "url" not in json.dumps(body).lower()
+    assert "11434" not in response.text
+
+
 def test_list_agents_returns_specialized_registry_metadata():
     tenant = seed_tenant()
     token = login(tenant["email"])
@@ -373,7 +390,8 @@ def test_conversational_messages_skip_faq_fallback_and_human_handoff():
         assert data["status"] == "completed"
         assert data["success"] is True
         assert data["agent_id"] == "customer_support"
-        assert data["context_type"] == "conversation"
+        assert data["context_type"] == "llm_generated"
+        assert data["response"].startswith("TEST-LLM")
         assert data["requires_human_review"] is False
         assert data["handoff_count"] == 0
         assert data["fallback_used"] is False
@@ -391,14 +409,13 @@ def test_general_support_without_faq_match_does_not_dump_unrelated_faqs():
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["agent_id"] == "customer_support"
-    assert data["context_type"] == "faq_results"
+    assert data["context_type"] == "llm_generated"
     assert data["tools_used"] == ["search_faqs"]
     assert data["handoff_count"] == 0
     # No keyword match: the seeded return-policy FAQ must not be presented as
     # if it answered an unrelated billing question.
     assert "return items within 30 days" not in data["response"].lower()
-    assert "no matching faq" in data["response"].lower()
-    assert data["requires_human_review"] is True
+    assert data["requires_human_review"] is False
 
 
 def test_order_request_without_identifiers_asks_for_clarification_without_handoff():
@@ -412,6 +429,78 @@ def test_order_request_without_identifiers_asks_for_clarification_without_handof
     assert data["requires_human_review"] is False
     assert "order id" in data["response"].lower()
     assert "customer id" in data["response"].lower()
+
+
+def test_web_search_is_explicit_private_and_never_leaks_tenant_context(
+    monkeypatch, fake_llm_for_tests
+):
+    tenant = seed_tenant()
+    token = login(tenant["email"])
+    monkeypatch.setattr(web_search_service, "_provider", None)
+
+    # Disabled by default: honest unavailability, no fabricated results.
+    monkeypatch.setattr(settings, "web_search_provider", "")
+    unconfigured = execute(token, message="/web what is FastAPI")
+    assert unconfigured.status_code == 200, unconfigured.text
+    unconfigured_data = unconfigured.json()
+    assert unconfigured_data["context_type"] == "web_search_unavailable"
+    assert unconfigured_data["tools_used"] == ["web_search"]
+    assert "not configured" in unconfigured_data["response"].lower()
+
+    calls_before = len(fake_llm_for_tests.calls)
+    private = execute(token, message="/web email me at owner-a@example.com")
+    assert private.status_code == 200
+    assert private.json()["context_type"] == "web_search_unavailable"
+    assert "privacy" in private.json()["response"].lower()
+    # Neither path invoked the LLM.
+    assert len(fake_llm_for_tests.calls) == calls_before
+
+    # Configure a self-hosted provider and a controllable transport.
+    monkeypatch.setattr(settings, "web_search_provider", "searxng")
+    monkeypatch.setattr(settings, "searxng_base_url", "http://127.0.0.1:8888")
+    captured = {}
+
+    class _FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "results": [
+                    {
+                        "title": "FastAPI",
+                        "url": "https://fastapi.tiangolo.com/",
+                        "content": "A modern Python web framework.",
+                    }
+                ]
+            }
+
+    def fake_get(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return _FakeResponse()
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    grounded = execute(token, message="/web what is FastAPI")
+    assert grounded.status_code == 200, grounded.text
+    grounded_data = grounded.json()
+    assert grounded_data["context_type"] == "web_search"
+    assert grounded_data["grounding_status"] == "web_grounded"
+    assert grounded_data["tools_used"] == ["web_search"]
+    assert "https://fastapi.tiangolo.com/" in grounded_data["response"]
+    assert "Web sources:" in grounded_data["response"]
+
+    # Only the explicit public query reaches the provider - no company,
+    # email, order or conversation context.
+    assert captured["params"]["q"] == "what is FastAPI"
+    sent = str(captured)
+    assert "company-a" not in sent.lower()
+    assert "owner-a@example.com" not in sent
+    assert "ORD-1042" not in sent
+
+    # The LLM sees the results clearly labelled as untrusted reference data.
+    last_prompt = fake_llm_for_tests.calls[-1][0][-1].content
+    assert "Untrusted web search results" in last_prompt
+    assert "https://fastapi.tiangolo.com/" in last_prompt
 
 
 def test_execution_status_and_tool_audit_are_tenant_scoped():

@@ -25,6 +25,10 @@ from app.webhook_routes import manage_router as webhook_manage_router
 from app.webhook_routes import inbound_router as webhook_inbound_router
 from app.company_routes import router as company_router
 from app.dashboard_routes import router as dashboard_router
+from app.ai_routes import router as ai_router
+from app.conversation_routes import memory_router, router as conversation_router
+from app.profile_routes import router as profile_router
+from app.invitation_routes import router as invitation_router
 from app.n8n_client import (
     N8NConfigurationError,
     N8NInvalidResponseError,
@@ -107,6 +111,11 @@ app.include_router(webhook_manage_router)
 app.include_router(webhook_inbound_router)
 app.include_router(company_router)
 app.include_router(dashboard_router)
+app.include_router(ai_router)
+app.include_router(conversation_router)
+app.include_router(memory_router)
+app.include_router(profile_router)
+app.include_router(invitation_router)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
