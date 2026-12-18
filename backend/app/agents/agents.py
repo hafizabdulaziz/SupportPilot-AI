@@ -213,6 +213,18 @@ class ToolAgent(BaseAgent):
         )
 
 
+def _contains_private_context(task: AgentTask, text: str) -> bool:
+    """Conservative guard before text can leave for a public search provider."""
+    lowered = (text or "").lower()
+    if "@" in lowered:
+        return True
+    for marker in (task.company_name, task.user_display_name):
+        cleaned = (marker or "").strip().lower()
+        if len(cleaned) >= 3 and cleaned in lowered:
+            return True
+    return False
+
+
 class CustomerSupportAgent(ToolAgent):
     """General support agent backed by the configured LLM.
 
@@ -313,6 +325,21 @@ class CustomerSupportAgent(ToolAgent):
         )
 
     def _web_result(self, task: AgentTask, tools: ToolRegistry, query: str) -> AgentResult:
+        if _contains_private_context(task, query):
+            return AgentResult(
+                agent_id=self.definition.agent_id,
+                status="completed",
+                success=False,
+                category=task.category,
+                response=(
+                    "For privacy, web search cannot include your company or account "
+                    "identity. Rephrase the query without private details."
+                ),
+                context_type="web_search_unavailable",
+                requires_human_review=False,
+                tools_used=(),
+                grounding_status="web_search_private_blocked",
+            )
         tool_context = ToolContext(
             execution_id=task.execution_id,
             request_id=task.request_id,

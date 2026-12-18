@@ -57,6 +57,7 @@ from app.agents.contracts import (
     ToolTimeoutError,
     ToolValidationError,
 )
+from app.agents.conversation import explicit_web_query
 from app.agents.intent import classify_intent, normalize_category
 from app.agents.registry import AgentRegistry, AgentStatus, BaseAgent
 from app.agents.tools import ToolRegistry
@@ -476,6 +477,12 @@ class AgentOrchestrator:
             raise AgentPermissionError("Role is not permitted to execute support agents.")
 
         category = normalize_category(request.category) or classify_intent(request.message)
+        if request.agent_id is None and explicit_web_query(request.message) is not None:
+            # An explicit public web request is handled by the general support
+            # agent, which owns the web_search tool. Keywords inside the query
+            # ("refund", "delivery", ...) must not route it to a specialist
+            # agent that has no web access.
+            category = "general_support"
         execution_id = request.execution_id or uuid.uuid4().hex
         request_id = request.request_id or uuid.uuid4().hex
 
