@@ -14,5 +14,9 @@ export default defineConfig({
     // low-powered developer machine, which produced rotating false failures.
     testTimeout: 20000,
     hookTimeout: 20000,
+    // Each jsdom environment costs real memory. Spawning one worker per file
+    // starved this machine and produced "failed to start forks worker" errors,
+    // so keep the pool bounded instead of unbounded.
+    maxWorkers: 2,
   },
 });
