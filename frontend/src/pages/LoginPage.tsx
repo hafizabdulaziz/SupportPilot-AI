@@ -268,13 +268,13 @@ export function LoginPage() {
         {/* Authentication panel */}
         <section className="flex min-w-0 items-center justify-center">
           <div className="w-full max-w-md animate-fade-in">
-            <div className="mb-6 flex items-center justify-center gap-3 lg:hidden">
-              <LogoMark size={42} />
-              <div>
-                <div className="text-sm font-semibold tracking-tight">
+            <div className="mb-6 flex min-w-0 items-center justify-center gap-3 lg:hidden">
+              <LogoMark size={42} className="shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold tracking-tight">
                   Support<span className="text-brand-400">Pilot</span>
                 </div>
-                <div className="text-[9px] font-medium uppercase tracking-[0.16em] text-ink-500">
+                <div className="truncate text-[9px] font-medium uppercase tracking-[0.16em] text-ink-500">
                   AI Support Operations Platform
                 </div>
               </div>
