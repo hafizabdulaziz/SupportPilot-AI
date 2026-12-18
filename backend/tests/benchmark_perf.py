@@ -1,77 +1,95 @@
-import time
-import requests
+"""Manual performance probe for the support-context API and the real LLM path.
+
+Not part of the automated suite (no ``test_`` prefix). It resolves the chat
+model at runtime exactly like the application, so it never benchmarks a model
+that is not actually configured.
+
+    python tests/benchmark_perf.py
+"""
+
 import json
+import time
+
 from fastapi.testclient import TestClient
-from app.main import app
+
 from app.config import settings
+from app.llm.contracts import ChatMessage
+from app.llm.service import llm_service
+from app.main import app
 
 client = TestClient(app)
 headers = {"X-API-Key": settings.api_key}
 
+
 def run_benchmarks():
     print("=== SupportPilot-AI Performance & Grounding Benchmark ===")
-    
+    status = llm_service.status()
+    if not status.available:
+        raise SystemExit(f"AI provider unavailable: {status.error_code}")
+    print(f"Resolved chat model: {status.model}")
+
     payload = {
         "customer_id": "CUST-1001",
         "order_id": "ORD-1042",
         "customer_message": "Can you please tell me the current status of my order ORD-1042?",
-        "category": "delivery_issue"
+        "category": "delivery_issue",
     }
 
     backend_timings = []
-    ollama_timings = []
+    llm_timings = []
     total_timings = []
 
-    print("\nRunning 5 benchmark iterations (Cold-start + 4 Warm runs)...")
+    print("\nRunning 5 benchmark iterations (cold-start + 4 warm runs)...")
     for i in range(1, 6):
-        # 1. Backend context retrieval timing
         t0 = time.time()
         resp = client.post("/api/support/context", json=payload, headers=headers)
-        t1 = time.time()
-        backend_duration = (t1 - t0) * 1000 # ms
+        backend_duration = (time.time() - t0) * 1000
         backend_timings.append(backend_duration)
-        
         assert resp.status_code == 200
-        data = resp.json()
-        context = data["context"]
+        context = resp.json()["context"]
 
-        # 2. Ollama generation timing using llama3.2:1b-instruct-q4_K_M
-        prompt = f"Context: {json.dumps(context)}\nUser: {payload['customer_message']}\nAnswer:"
-        ollama_payload = {
-            "model": "llama3.2:1b-instruct-q4_K_M",
-            "stream": False,
-            "messages": [
-                {"role": "system", "content": "You are a helpful customer support agent. Answer using ONLY the provided context."},
-                {"role": "user", "content": prompt}
-            ]
-        }
-        
-        t2 = time.time()
-        ollama_resp = requests.post("http://localhost:11434/api/chat", json=ollama_payload, timeout=30)
-        t3 = time.time()
-        ollama_duration = (t3 - t2) * 1000 # ms
-        ollama_timings.append(ollama_duration)
-        
-        total_duration = backend_duration + ollama_duration
-        total_timings.append(total_duration)
+        messages = [
+            ChatMessage(
+                "system",
+                "You are a helpful customer support agent. Answer using ONLY the provided context.",
+            ),
+            ChatMessage(
+                "user",
+                f"Context: {json.dumps(context)}\nUser: {payload['customer_message']}\nAnswer:",
+            ),
+        ]
+        t1 = time.time()
+        response = llm_service.chat(messages)
+        llm_duration = (time.time() - t1) * 1000
+        llm_timings.append(llm_duration)
 
-        print(f"Run {i}: Backend context retrieval = {backend_duration:.2f}ms | Ollama generation (1b model) = {ollama_duration:.2f}ms | Total = {total_duration:.2f}ms")
-        print(f"   -> Response snippet: {ollama_resp.json().get('message', {}).get('content', '')[:100]}...")
+        total = backend_duration + llm_duration
+        total_timings.append(total)
+        print(
+            f"Run {i}: context={backend_duration:.2f}ms | "
+            f"LLM round-trip={llm_duration:.2f}ms (provider reported "
+            f"{response.duration_ms}ms, {response.completion_tokens} tokens) | total={total:.2f}ms"
+        )
 
-    print("\n--- Summary Statistics ---")
-    for name, timings in [("Backend Context Retrieval", backend_timings), ("Ollama Generation (1b model)", ollama_timings), ("Total End-to-End", total_timings)]:
-        timings_sorted = sorted(timings)
-        avg = sum(timings) / len(timings)
-        med = timings_sorted[len(timings)//2]
-        mn = timings_sorted[0]
-        mx = timings_sorted[-1]
-        print(f"{name}:")
-        print(f"  - Min: {mn:.2f}ms")
-        print(f"  - Max: {mx:.2f}ms")
-        print(f"  - Avg: {avg:.2f}ms")
-        print(f"  - Median: {med:.2f}ms")
-        print(f"  - Cold-start (Run 1): {timings[0]:.2f}ms")
-        print(f"  - Warm-runs (Avg 2-5): {sum(timings[1:])/4:.2f}ms")
+    print("\n--- Summary Statistics (milliseconds) ---")
+    for name, timings in [
+        ("Backend context retrieval", backend_timings),
+        ("LLM provider round-trip", llm_timings),
+        ("Total (context + LLM)", total_timings),
+    ]:
+        ordered = sorted(timings)
+        average = sum(timings) / len(timings)
+        median = ordered[len(ordered) // 2]
+        print(
+            f"{name}: min={ordered[0]:.2f} max={ordered[-1]:.2f} "
+            f"avg={average:.2f} median={median:.2f} "
+            f"cold={timings[0]:.2f} warm_avg={sum(timings[1:]) / max(1, len(timings) - 1):.2f}"
+        )
+    print(
+        "\nNote: these are server-side measurements only. The full user-visible "
+        "latency also includes browser rendering and network time."
+    )
+
 
 if __name__ == "__main__":
     run_benchmarks()
