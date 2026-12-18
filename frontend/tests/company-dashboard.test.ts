@@ -45,6 +45,7 @@ import {
   isAsyncEmpty,
   type AsyncState,
 } from '../src/services/asyncState.ts';
+import { parseApiDate } from '../src/utils/format.ts';
 
 function makeRequest<T>(
   responder: (path: string, init?: RequestInit) => Promise<T>,
@@ -381,4 +382,21 @@ test('dashboard service surfaces safe errors and empty activity payloads', async
   const empty = await listActivity(request);
   assert.deepEqual(empty.events, []);
   assert.equal(empty.has_more, false);
+});
+
+test('API timestamps without an offset are interpreted as UTC', () => {
+  assert.equal(
+    parseApiDate('2026-12-18T12:00:00')?.toISOString(),
+    '2026-12-18T12:00:00.000Z',
+  );
+  assert.equal(
+    parseApiDate('2026-12-18T12:00:00Z')?.toISOString(),
+    '2026-12-18T12:00:00.000Z',
+  );
+  assert.equal(
+    parseApiDate('2026-12-18T12:00:00+05:00')?.toISOString(),
+    '2026-12-18T07:00:00.000Z',
+  );
+  assert.equal(parseApiDate(null), null);
+  assert.equal(parseApiDate('not-a-date'), null);
 });
