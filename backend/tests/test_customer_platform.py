@@ -83,10 +83,24 @@ class Mailbox:
         self.sent: List[dict] = []
         self.error = error
 
-    def send_verification_code(self, to_email: str, code: str, *, ttl_minutes: int) -> None:
+    def send_verification_code(
+        self,
+        to_email: str,
+        code: str,
+        *,
+        ttl_minutes: int,
+        full_name: Optional[str] = None,
+    ) -> None:
         if self.error is not None:
             raise self.error
-        self.sent.append({"to": to_email, "code": code, "ttl": ttl_minutes})
+        self.sent.append(
+            {
+                "to": to_email,
+                "code": code,
+                "ttl": ttl_minutes,
+                "full_name": full_name,
+            }
+        )
 
 
 @pytest.fixture
@@ -347,6 +361,11 @@ def test_register_verify_login_and_single_use_otp(mailbox):
     # Single use: the same code cannot verify again.
     assert verify("new.customer@example.com", latest_code(mailbox)).status_code == 409
     assert login_customer().startswith("ey")
+
+
+def test_registration_passes_the_registered_name_to_the_mailer(mailbox):
+    assert register(name="Abdul Aziz").status_code == 201
+    assert mailbox.sent[0]["full_name"] == "Abdul Aziz"
 
 
 def test_duplicate_email_is_rejected_before_and_after_verification(mailbox):

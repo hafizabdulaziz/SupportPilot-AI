@@ -86,7 +86,10 @@ def _new_verification(db, account: CustomerAccount) -> Tuple[str, CustomerEmailV
 
 def _send_code(account: CustomerAccount, code: str) -> None:
     email_service.send_verification_code(
-        account.email, code, ttl_minutes=int(settings.customer_otp_ttl_minutes)
+        account.email,
+        code,
+        ttl_minutes=int(settings.customer_otp_ttl_minutes),
+        full_name=account.full_name,
     )
 
 
