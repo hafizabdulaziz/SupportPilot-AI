@@ -327,10 +327,22 @@ Also tunable: `SMTP_TIMEOUT_SECONDS`, `CUSTOMER_OTP_TTL_MINUTES`,
 `CUSTOMER_OTP_RESEND_COOLDOWN_SECONDS`, `CUSTOMER_OTP_MAX_SENDS_PER_HOUR`,
 `CUSTOMER_OTP_MAX_ATTEMPTS`.
 
-Use your own provider's settings; no paid email service is selected by this
-project. **SMTP is not configured in this local environment**, so registration
-currently returns an honest `503` configuration error. No live delivery has
-been claimed or verified.
+Use your own provider's settings; SMTP is not bundled and each deployment must
+provide its own SMTP credentials. No paid or managed email delivery service is
+included. If SMTP is not configured, registration fails honestly with a `503`
+instead of pretending to send mail.
+
+Gmail SMTP (STARTTLS) was configured in the development environment and real
+OTP delivery was verified: a customer verification email sent by
+SupportPilot's `EmailService` was received in the recipient's Gmail inbox. The
+verification email includes a personalized greeting from the registered full
+name (with a generic fallback when the name is missing or blank), the six-digit
+code, its 15-minute expiry, single-use wording, a security notice for
+recipients who did not request the code, and both plain-text and HTML bodies
+(`multipart/alternative`) with customer-provided values HTML-escaped.
+
+SMTP credentials are secrets and stay in the git-ignored `deploy/.env`; never
+commit them to the repository.
 
 ## Optional Mailpit development email testing
 
@@ -418,8 +430,9 @@ real external destinations.
 
 ## Current limitations
 
-- SMTP is not configured locally; customer registration stays disabled until
-  an operator supplies credentials. No hosted email delivery is included.
+- SMTP credentials are environment-specific and are not included in the
+  repository. Customer registration requires a properly configured SMTP
+  provider, and no managed email delivery service is bundled.
 - No open self-service signup for company workspaces, no platform-admin
   company-creation UI, no MFA, no device/session listing.
 - Demo customer accounts are records only (inactive, unusable password); there
