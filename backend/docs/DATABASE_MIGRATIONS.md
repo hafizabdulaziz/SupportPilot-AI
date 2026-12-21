@@ -67,10 +67,11 @@ The shipped chain is linear and additive:
 | `a1b2c3d4e5f6` | Server-side `conversations`, `conversation_messages`, `user_memories` (indexes for company/user scoping) |
 | `b2c3d4e5f6a7` | `users.display_name`, `avatar_data`, `avatar_content_type`, `avatar_updated_at` (batch mode for SQLite) |
 | `c3d4e5f6a7b8` | `company_access_invitations` (hashed token, target email/role, expiry/status indexes) |
-| `d4e5f6a7b8c9` | Customer platform and company catalogue: public company profile columns, `company_services`, `company_packages`, `company_policies`, `customer_accounts`, `customer_email_verifications`, `customer_sessions`, `customer_access_tokens`, `customer_refresh_tokens`, `customer_company_relationships`, `customer_purchases`, `customer_conversations`, `customer_conversation_messages` — **current head** |
+| `d4e5f6a7b8c9` | Customer platform and company catalogue: public company profile columns, `company_services`, `company_packages`, `company_policies`, `customer_accounts`, `customer_email_verifications`, `customer_sessions`, `customer_access_tokens`, `customer_refresh_tokens`, `customer_company_relationships`, `customer_purchases`, `customer_conversations`, `customer_conversation_messages` |
+| `e5f6a7b8c9d0` | Rich catalogue profile columns on `companies`/`company_services`/`company_packages`, `company_testimonials`, `customer_orders`, `customer_order_items`, `customer_order_events` - **current head** |
 
-`alembic upgrade head` on a fresh database therefore applies all four
-revisions. The chain was verified on a disposable SQLite database:
+`alembic upgrade head` on a fresh database therefore applies all revisions.
+The chain was verified on a disposable SQLite database:
 `upgrade head` -> `downgrade db205ce4fdf1` -> `upgrade head`, checking the new
 tables/columns/indexes at each step. Downgrades are additive reversals only;
 never run them against production data without a verified backup.
@@ -97,12 +98,22 @@ A database that already has **all tables/columns of the current head** but no
 
 ```bash
 alembic stamp head     # records the current head; runs NO DDL
-alembic current        # should print d4e5f6a7b8c9 (head)
+alembic current        # should print e5f6a7b8c9d0 (head)
+```
+
+If the existing schema matches an earlier revision (for example a `create_all`
+database from before the rich catalogue/orders revision), do **not** stamp
+head. Stamp the revision it actually matches and upgrade so the additive DDL
+runs without touching existing rows:
+
+```bash
+alembic stamp d4e5f6a7b8c9
+alembic upgrade head
+alembic current        # e5f6a7b8c9d0 (head)
 ```
 
 If the existing schema predates the conversation/profile/invitation
-revisions, do **not** stamp head (that would skip real DDL). Stamp the
-baseline revision instead and upgrade:
+revisions, stamp the baseline revision instead and upgrade:
 
 ```bash
 alembic stamp db205ce4fdf1
@@ -162,10 +173,11 @@ guards are unchanged.
 ## Status
 
 - Implemented and tested: baseline upgrade on a fresh SQLite database,
-  additive conversation/profile/invitation revisions
-  (`upgrade head` / `downgrade db205ce4fdf1` / `upgrade head` verified on a
-  disposable SQLite database), stamping an existing populated database without
-  data loss, revision classification (ok/missing/outdated/unexpected),
+  additive conversation/profile/invitation/customer-platform/catalogue-orders
+  revisions (`upgrade head` / `downgrade db205ce4fdf1` / `upgrade head`
+  verified on disposable SQLite databases), stamping an existing populated
+  database at its matching revision without data loss, revision classification
+  (ok/missing/outdated/unexpected),
   production readiness gating, disabling automatic schema creation in
   production, and opt-in full-suite execution against disposable PostgreSQL 16
   using Alembic migrations.

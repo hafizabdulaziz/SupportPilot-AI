@@ -70,10 +70,18 @@ It is never part of the production stack and holds no persistent data.
   the company-scoped `customers` record.
 - `customer_purchases` - purchased services for a company customer record.
 - `companies` public profile columns (`tagline`, `description`, `industry`,
-  `founded_year`, `is_demo`).
+  `founded_year`, `about`, `mission`, `vision`, `support_email`, `support_phone`,
+  `website`, `location`, `is_demo`).
 - `company_services`, `company_packages`, `company_policies` - public catalogue.
+  Services and packages include rich fields (full description, features,
+  deliverables, duration, revisions, requirements, terms, pricing notes,
+  quote-based flags, sort order). `company_testimonials` holds fictional demo
+  testimonials.
 - `customer_conversations` / `customer_conversation_messages` - one private
   support conversation per relationship.
+- `customer_orders`, `customer_order_items`, `customer_order_events` - order
+  and quotation requests, server-resolved line items, manual quotation fields
+  and the append-only status history.
 
 Existing staff tables (`users`, `company_memberships`, `conversations`,
 `support_faqs`, knowledge tables, ...) are unchanged in meaning.
@@ -98,7 +106,9 @@ lookup filters by the authenticated customer account **and** the company, so:
 | Relationships | `GET /api/customer/relationships`, `GET /api/customer/relationships/{company_id}` |
 | Codes | `POST /api/customer/companies/{id}/verify-code` |
 | Purchases | `GET /api/customer/companies/{id}/purchases` |
-| Support | `POST /api/customer/companies/{id}/support`, `GET .../support/history` |
+| Support | `POST /api/customer/companies/{id}/support`, `POST .../support/stream`, `GET .../support/history` |
+| Orders | `POST /api/customer/orders`, `GET /api/customer/orders`, `GET /api/customer/orders/{id}`, `POST /api/customer/orders/{id}/{confirm,requirements,cancel,accept-quotation}` |
+| Staff orders | `GET /api/orders`, `GET /api/orders/{id}`, `POST /api/orders/{id}/{status,quotation}`, `PUT /api/orders/{id}/notes` |
 
 Only demo/discoverable companies are exposed. The existing owner company is
 not part of the customer directory.
@@ -106,10 +116,62 @@ not part of the customer directory.
 ## Discovery grounding
 
 `app/discovery/service.py` ranks companies deterministically from persisted
-service/package/profile text. The bounded catalogue text is the only company
-information sent to the model, which is instructed to quote the exact listed
-prices and never invent services. Recommendations returned to the client come
-from the backend ranking, not from the model.
+service/package/profile text. The bounded matched catalogue text and recent
+conversation history are the only company information sent to the model,
+which is instructed to quote the exact listed prices and never invent
+services. Recommendations returned to the client come from the backend
+ranking, not from the model. Responses include intent, model and latency
+metadata.
+
+## Support streaming and bounded requests
+
+`POST /api/customer/companies/{id}/support/stream` returns
+`application/x-ndjson` events:
+
+- `meta` - intent, model and verification state;
+- `delta` - incremental answer text;
+- `done` - final answer, order/action state and latency metadata;
+- `error` - a safe error code and message.
+
+General company Q&A uses a compact retrieval-grounded prompt with bounded
+conversation history, `llm_support_max_output_tokens` (default 220),
+`llm_support_timeout_seconds` (default 45) and
+`llm_stream_timeout_seconds` (default 60). Order and quotation intents are
+detected and answered deterministically by the backend. The frontend applies
+both a total timeout (70s) and an idle timeout (50s) while reading the stream,
+shows elapsed time and lets the customer cancel at any point.
+
+## Orders and quotations
+
+Order requests are backend-enforced:
+
+1. `POST /api/customer/orders` accepts a company id plus a package or service
+   id and optional sanitized requirement answers/notes. It resolves the name,
+   price, currency, duration, features and deliverables server-side from
+   company-scoped catalogue rows; any client price field is ignored.
+2. The order is stored as a `draft`. Nothing is submitted or charged until the
+   customer explicitly confirms it through `POST .../confirm` (or an explicit
+   confirmation message in the company support chat).
+3. Confirming a fixed-price order moves it to `pending_payment` with
+   `manual_payment_pending` (no card charge is attempted). Confirming a
+   quote-based package/service moves it to `quotation_requested`.
+4. Staff with owner/admin/agent role can send or revise a manual quotation
+   via `POST /api/orders/{id}/quotation` (`quotation_sent`, amount/ref/notes)
+   and record status transitions or internal notes. The company is derived
+   from the verified staff token, never from a client-supplied id.
+5. The customer accepts a sent quotation (`accept-quotation` ->
+   `quotation_requested` -> customer accept -> `pending_payment`) or cancels
+   before completion. Staff move `pending_payment` -> `in_progress` ->
+   `completed` or cancel. Every transition is appended to
+   `customer_order_events`.
+6. Payment status remains honest: `not_applicable` for drafts/quotes,
+   `manual_payment_pending` after acceptance/confirmation,
+   `manual_or_offline` once fulfilment is in progress/completed. No payment
+   gateway or fake transaction exists.
+
+Customers only see their own orders; staff only see orders for the active
+company. All company roles may read orders; only owner/admin/agent may mutate
+status, quotations or internal notes.
 
 ## Five fictional companies and ten demo customers
 

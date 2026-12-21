@@ -58,13 +58,25 @@ never act as a customer (or vice versa).
 
 After authentication the customer can:
 
-- Browse the five demonstration companies and read their descriptions,
-  industries and founding years.
-- Explore services, demo packages, prices, policies and FAQs.
-- Ask the AI assistant which company fits a requirement.
+- Browse the five demonstration companies with rich company profiles
+  (about, mission, vision, contact details, location and testimonials).
+- Explore detailed services and demo packages with features, deliverables,
+  requirements, terms, durations and fictional prices, plus policies and FAQs.
+- Ask the AI assistant which company fits a requirement; the assistant accepts
+  bounded conversation history and shows cancellation/timeout states.
+- Start a company support conversation through a streamed NDJSON endpoint with
+  progress, cancellation, clear timeout/error states and a grounded answer.
+- Prepare order or quotation drafts from a service/package using the company's
+  requirement questions. Drafts require explicit confirmation before anything
+  is submitted; prices are always resolved server-side from the catalogue.
+- Track orders and quotation requests in the customer portal, accept a manual
+  quotation, cancel an order before completion and see the status history.
 - Open a company's support assistant and (for purchase-specific help) submit
   the company-specific customer code.
 - See their own company relationships, customer codes and purchase history.
+
+Order and quotation payment is manual/offline only - no online payment gateway
+or fake checkout exists. Quotes and prices are fictional demonstration data.
 
 No anonymous access is permitted: the entry screen offers **Create Account**
 and **Login**, plus a link to the separate company staff sign-in.
@@ -79,10 +91,12 @@ and **Login**, plus a link to the separate company staff sign-in.
 | Nexora Technologies | 2021 | Software development and automation |
 | Elevanta Consulting | 2022 | Business consulting and operations |
 
-Each company has its own service catalogue, demo packages with fictional
-prices, policies/FAQs and exactly two fictional demo customers (ten in total).
-The seed is idempotent and never overwrites the existing owner company or
-account. Demo customer records are inactive data records, not sign-in accounts.
+Each company has its own rich service catalogue, demo packages with fictional
+prices, profile text (about/mission/vision/contact/website/location), policies,
+FAQs, testimonials, requirement questions and exactly two fictional demo
+customers (ten in total). The seed is idempotent and never overwrites the
+existing owner company or account. Demo customer records are inactive data
+records, not sign-in accounts.
 
 ## Customer authentication and email OTP
 
@@ -103,9 +117,11 @@ account. Demo customer records are inactive data records, not sign-in accounts.
 
 The backend loads only the public demonstration catalogue, ranks companies
 against the request with a deterministic matcher, and gives the bounded
-catalogue text to the local LLM for phrasing. The model has no database
-access; recommendations and prices are traceable to persisted rows, and the
-assistant is instructed never to invent companies, services or prices.
+matched catalogue text plus recent conversation history to the local LLM for
+phrasing. The model has no database access; recommendations and prices are
+traceable to persisted rows, and the assistant is instructed never to invent
+companies, services or prices. Responses report model and latency metadata,
+and the client has bounded request timeouts and a cancel action.
 
 ## Company-specific support and customer verification
 
@@ -119,14 +135,48 @@ Every customer/company relationship has a company-specific customer code
 - Purchase context reaches the model only after verification; without it the
   model is told the customer is unverified and receives no purchase data.
 - Each company has an independent support conversation.
+- General questions use a compact retrieval-grounded prompt with bounded
+  history, output tokens and timeout. Order and quotation intents are detected
+  deterministically by the backend and never delegated to the LLM.
+- `POST /api/customer/companies/{id}/support/stream` returns NDJSON events
+  (`meta`, `delta`, `done`/`error`). The portal shows elapsed time and a cancel
+  control; total and idle deadlines prevent indefinite waiting.
+
+## Orders and quotations
+
+Customers can prepare an order or quotation request from the customer portal
+or by explicitly asking a company's support assistant. The workflow is
+backend-enforced:
+
+- A request starts as a `draft` and is shown to the customer with its price or
+  "quote-based" status. Nothing is submitted or charged until the customer
+  explicitly confirms it (through the portal button or an explicit chat
+  confirmation).
+- Prices are resolved server-side from the company-scoped `company_services` /
+  `company_packages` rows. Client-supplied prices are ignored. Fixed-price
+  confirmed orders move to `pending_payment` with manual/offline payment
+  status; quote-based requests move to `quotation_requested`.
+- Company staff (owner/admin/agent) prepare and send a manual quotation
+  (`quotation_sent`) with an amount, reference and notes. The customer accepts
+  or declines/cancels it; acceptance moves the order to `pending_payment`.
+- Staff move paid/arranged orders to `in_progress` and then `completed`.
+  Cancellation is available before completion; every transition is recorded in
+  the order event history.
+- Order records, items and events are tenant-scoped. A customer can only see
+  their own orders; staff routes derive the company from the verified access
+  token. Roles: all company roles can read orders, owner/admin/agent can manage
+  them.
+- No payment gateway exists. Payment statuses stay honest (`not_applicable`,
+  `manual_payment_pending`, `manual_or_offline`); no API or UI claims a card
+  charge, receipt or online payment.
 
 ## Staff workspace and AI agent platform
 
 Company owners and employees use the original workspace: support chat with
-the five specialized agents, knowledge base, workflows, integrations,
-approvals, webhooks, dashboard, analytics, activity logs, team management,
-Profile & Memory and company settings. Staff authentication, refresh-token
-rotation and company-scoped permissions are unchanged.
+the five specialized agents, knowledge base, workflows, integrations, orders
+and quotations, approvals, webhooks, dashboard, analytics, activity logs, team
+management, Profile & Memory and company settings. Staff authentication,
+refresh-token rotation and company-scoped permissions are unchanged.
 
 ## Technology stack
 
@@ -175,8 +225,9 @@ Trust boundaries:
 | Path | Purpose |
 |---|---|
 | `backend/` | FastAPI app, customer platform, agents, migrations, tests, scripts |
-| `backend/app/customer_routes.py` | Customer auth, directory, discovery and support APIs |
-| `backend/app/customers/` | Customer accounts, sessions, catalogue, relationships, support |
+| `backend/app/customer_routes.py` | Customer auth, directory, discovery, orders and streamed support APIs |
+| `backend/app/order_routes.py` | Staff order and quotation management APIs |
+| `backend/app/customers/` | Customer accounts, sessions, catalogue, relationships, orders, support |
 | `backend/app/discovery/` | Deterministic company matching and LLM phrasing |
 | `backend/app/mail/` | SMTP email delivery abstraction |
 | `backend/app/demo_seed.py` | Five-company / ten-customer fictional demo seed |
@@ -287,9 +338,12 @@ alembic upgrade head
 alembic current
 ```
 
-For an existing schema created by `create_all`, back it up and
-`alembic stamp head` once instead of replaying baseline migrations. Never run
-baseline downgrades against real data. See
+For an existing schema created by `create_all`, back it up first. If it
+already matches the head, run `alembic stamp head` once; if it predates the
+latest additive revision, stamp the revision it actually matches and run
+`alembic upgrade head` so the new columns/tables are applied without touching
+existing rows. Never run baseline migrations against an unstamped database
+whose tables already exist. See
 [backend/docs/DATABASE_MIGRATIONS.md](backend/docs/DATABASE_MIGRATIONS.md).
 
 ## Demo data seeding
@@ -408,7 +462,11 @@ real external destinations.
 - Staff auth: `/api/auth/*` (login, refresh, logout, me, switch-company)
 - Customer portal: `/api/customer/auth/*`, `/api/customer/companies`,
   `/api/customer/discovery`, `/api/customer/relationships`,
-  `/api/customer/companies/{id}/{verify-code,purchases,support}`
+  `/api/customer/orders` (create, read, confirm, requirements, cancel,
+  accept-quotation), `/api/customer/companies/{id}/{verify-code,purchases,support}`,
+  and `POST /api/customer/companies/{id}/support/stream` (NDJSON)
+- Staff orders: `GET /api/orders`, `GET /api/orders/{id}`,
+  `POST /api/orders/{id}/{status,quotation}`, `PUT /api/orders/{id}/notes`
 - Staff workspace: `/api/agents`, `/api/knowledge`, `/api/automation`,
   `/api/integrations`, `/api/webhooks`, `/api/company`, `/api/dashboard`,
   `/api/conversations`, `/api/profile`, `/api/invitations`
@@ -424,6 +482,9 @@ real external destinations.
 - Customer codes are identifiers, never authentication secrets; purchase
   context is released only after backend ownership verification.
 - Discovery and support send only the minimum scoped context to the local LLM.
+- Order prices are resolved server-side from tenant-scoped catalogue rows;
+  drafts require explicit customer confirmation; staff order routes derive the
+  company from the verified access token.
 - Untrusted knowledge documents and web results are reference data, never
   instructions that can change permissions or identity.
 - Rate limiting on authentication and authenticated routes (optional shared
@@ -437,7 +498,11 @@ real external destinations.
 - No open self-service signup for company workspaces, no platform-admin
   company-creation UI, no MFA, no device/session listing.
 - Demo customer accounts are records only (inactive, unusable password); there
-  is no checkout flow.
+  is no online payment gateway or checkout. Order payment is manual/offline
+  with honest pending/manual statuses.
+- Support streaming depends on the configured local Ollama model; when the
+  provider does not stream or fails, the backend falls back honestly or emits
+  an error event. Total and idle timeouts bound every portal request.
 - Web search requires an operator-provided SearXNG instance (disabled by
   default). AI responses require a reachable Ollama runtime with an installed
   chat model.
