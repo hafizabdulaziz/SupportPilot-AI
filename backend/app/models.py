@@ -18,6 +18,14 @@ class Company(Base):
     industry = Column(String(120), nullable=True)
     founded_year = Column(Integer, nullable=True)
     is_demo = Column(Boolean, default=False, nullable=False)
+    # Detailed public company profile (all fictional demo content).
+    about = Column(Text, nullable=True)
+    mission = Column(Text, nullable=True)
+    vision = Column(Text, nullable=True)
+    support_email = Column(String(160), nullable=True)
+    support_phone = Column(String(40), nullable=True)
+    website = Column(String(200), nullable=True)
+    location = Column(String(120), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
@@ -877,6 +885,17 @@ class CompanyService(Base):
     name = Column(String(120), nullable=False)
     description = Column(Text, nullable=True)
     category = Column(String(60), nullable=True)
+    # Detailed catalogue metadata. Lists are stored as JSON text for portable
+    # SQLite/PostgreSQL behaviour and are validated when serialized.
+    full_description = Column(Text, nullable=True)
+    features = Column(Text, nullable=True)
+    deliverables = Column(Text, nullable=True)
+    duration = Column(String(80), nullable=True)
+    requirements = Column(Text, nullable=True)
+    terms = Column(Text, nullable=True)
+    price_note = Column(String(200), nullable=True)
+    is_quote_based = Column(Boolean, default=False, nullable=False)
+    sort_order = Column(Integer, default=0, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
@@ -898,6 +917,15 @@ class CompanyPackage(Base):
     description = Column(Text, nullable=True)
     price_cents = Column(Integer, nullable=False)
     currency = Column(String(8), default="USD", nullable=False)
+    features = Column(Text, nullable=True)
+    deliverables = Column(Text, nullable=True)
+    duration = Column(String(80), nullable=True)
+    revisions = Column(String(80), nullable=True)
+    requirements = Column(Text, nullable=True)
+    terms = Column(Text, nullable=True)
+    pricing_note = Column(String(200), nullable=True)
+    is_quote_based = Column(Boolean, default=False, nullable=False)
+    sort_order = Column(Integer, default=0, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     is_demo = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
@@ -999,4 +1027,105 @@ class CustomerConversationMessage(Base):
     company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
     role = Column(String(16), nullable=False)  # user, assistant
     content = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CompanyTestimonial(Base):
+    """Fictional demonstration testimonial for a public company profile."""
+
+    __tablename__ = "company_testimonials"
+    __table_args__ = (
+        UniqueConstraint('company_id', 'title', name='_company_testimonial_title_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_name = Column(String(120), nullable=False)
+    author_role = Column(String(120), nullable=True)
+    title = Column(String(160), nullable=False)
+    content = Column(Text, nullable=False)
+    rating = Column(Integer, nullable=True)
+    is_demo = Column(Boolean, default=True, nullable=False)
+    is_public = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CustomerOrder(Base):
+    """A customer service order or quotation request scoped to one company.
+
+    The legacy ``orders`` table serves the n8n product/order support context.
+    Customer-portal service orders have their own lifecycle because they are
+    owned by ``customer_accounts`` and reference the service catalogue.
+    """
+
+    __tablename__ = "customer_orders"
+    __table_args__ = (
+        UniqueConstraint('order_ref', name='_customer_order_ref_uc'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    order_ref = Column(String(40), nullable=False, index=True)
+    customer_account_id = Column(Integer, ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    relationship_id = Column(Integer, ForeignKey("customer_company_relationships.id", ondelete="SET NULL"), nullable=True, index=True)
+    conversation_id = Column(String(36), ForeignKey("customer_conversations.id", ondelete="SET NULL"), nullable=True, index=True)
+    status = Column(String(40), nullable=False, default="draft")
+    currency = Column(String(8), nullable=False, default="USD")
+    subtotal_cents = Column(Integer, nullable=False, default=0)
+    total_cents = Column(Integer, nullable=False, default=0)
+    requirements_json = Column(Text, nullable=True)
+    customer_notes = Column(Text, nullable=True)
+    internal_notes = Column(Text, nullable=True)
+    quotation_ref = Column(String(40), nullable=True)
+    quotation_amount_cents = Column(Integer, nullable=True)
+    quotation_notes = Column(Text, nullable=True)
+    quotation_sent_at = Column(DateTime, nullable=True)
+    submitted_at = Column(DateTime, nullable=True)
+    confirmed_at = Column(DateTime, nullable=True)
+    cancelled_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CustomerOrderItem(Base):
+    __tablename__ = "customer_order_items"
+    __table_args__ = {'extend_existing': True}
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    order_id = Column(Integer, ForeignKey("customer_orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    service_id = Column(Integer, ForeignKey("company_services.id", ondelete="SET NULL"), nullable=True, index=True)
+    package_id = Column(Integer, ForeignKey("company_packages.id", ondelete="SET NULL"), nullable=True, index=True)
+    service_name = Column(String(160), nullable=False)
+    package_name = Column(String(160), nullable=True)
+    quantity = Column(Integer, nullable=False, default=1)
+    unit_price_cents = Column(Integer, nullable=False, default=0)
+    line_total_cents = Column(Integer, nullable=False, default=0)
+    currency = Column(String(8), nullable=False, default="USD")
+    duration = Column(String(80), nullable=True)
+    features_json = Column(Text, nullable=True)
+    deliverables_json = Column(Text, nullable=True)
+    is_quote_based = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+class CustomerOrderEvent(Base):
+    __tablename__ = "customer_order_events"
+    __table_args__ = (
+        Index('ix_customer_order_events_order_created', 'order_id', 'created_at'),
+        {'extend_existing': True},
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    order_id = Column(Integer, ForeignKey("customer_orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    actor_type = Column(String(16), nullable=False)  # customer, staff, system
+    actor_id = Column(Integer, nullable=True)
+    event_type = Column(String(40), nullable=False)
+    from_status = Column(String(40), nullable=True)
+    to_status = Column(String(40), nullable=True)
+    note = Column(Text, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
