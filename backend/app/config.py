@@ -112,7 +112,7 @@ class Settings(BaseSettings):
     )
     llm_temperature: float = 0.3
     llm_max_output_tokens: int = 512
-    llm_timeout_seconds: float = 60.0
+    llm_timeout_seconds: float = 90.0
     llm_health_timeout_seconds: float = 5.0
     llm_context_messages: int = 20
     llm_max_context_chars: int = 12000
