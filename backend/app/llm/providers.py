@@ -7,10 +7,11 @@ or upstream error text to callers.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
-from typing import List, Optional, Sequence
+from typing import Iterator, List, Optional, Sequence
 from urllib.parse import urlparse
 
 import requests
@@ -74,7 +75,19 @@ class BaseChatProvider:
         model: str,
         temperature: float,
         max_tokens: int,
+        timeout_seconds: Optional[float] = None,
     ) -> LLMResponse:  # pragma: no cover - interface
+        raise NotImplementedError
+
+    def chat_stream(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        timeout_seconds: Optional[float] = None,
+    ) -> Iterator[str]:  # pragma: no cover - interface
         raise NotImplementedError
 
 
@@ -158,14 +171,26 @@ class OllamaChatProvider(BaseChatProvider):
 
     # -- chat ----------------------------------------------------------
 
-    def chat(
+    def _effective_timeout(self, timeout_seconds: Optional[float]) -> float:
+        if timeout_seconds is None:
+            return self.timeout_seconds
+        try:
+            value = float(timeout_seconds)
+        except (TypeError, ValueError):
+            return self.timeout_seconds
+        if value <= 0:
+            return self.timeout_seconds
+        return min(value, 300.0)
+
+    def _request_payload(
         self,
         messages: Sequence[ChatMessage],
         *,
         model: str,
         temperature: float,
         max_tokens: int,
-    ) -> LLMResponse:
+        stream: bool,
+    ) -> dict:
         clean_model = (model or "").strip()
         if not _MODEL_NAME_RE.match(clean_model):
             raise LLMModelNotFoundError("The configured AI model is not available.")
@@ -180,11 +205,10 @@ class OllamaChatProvider(BaseChatProvider):
             token_limit = max(1, min(int(max_tokens), 4096))
         except (TypeError, ValueError):
             token_limit = 512
-
         payload = {
             "model": clean_model,
             "messages": [message.as_dict() for message in normalized],
-            "stream": False,
+            "stream": stream,
             "options": {
                 "temperature": temperature_value,
                 "num_predict": token_limit,
@@ -192,13 +216,32 @@ class OllamaChatProvider(BaseChatProvider):
         }
         if self.keep_alive:
             payload["keep_alive"] = self.keep_alive
+        return payload
+
+    def chat(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        timeout_seconds: Optional[float] = None,
+    ) -> LLMResponse:
+        payload = self._request_payload(
+            messages,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            stream=False,
+        )
+        clean_model = payload["model"]
         started = time.monotonic()
         try:
             response = requests.post(
                 f"{self.base_url}/api/chat",
                 json=payload,
                 headers={"Accept": "application/json"},
-                timeout=self.timeout_seconds,
+                timeout=self._effective_timeout(timeout_seconds),
                 allow_redirects=False,
             )
         except requests.Timeout as exc:
@@ -242,6 +285,88 @@ class OllamaChatProvider(BaseChatProvider):
             result.completion_tokens,
         )
         return result
+
+    def chat_stream(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        timeout_seconds: Optional[float] = None,
+    ) -> Iterator[str]:
+        """Streams NDJSON chat deltas from Ollama with an overall deadline."""
+        payload = self._request_payload(
+            messages,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            stream=True,
+        )
+        clean_model = payload["model"]
+        timeout_value = self._effective_timeout(timeout_seconds)
+        started = time.monotonic()
+        deadline = started + timeout_value
+        try:
+            response = requests.post(
+                f"{self.base_url}/api/chat",
+                json=payload,
+                headers={"Accept": "application/x-ndjson"},
+                timeout=timeout_value,
+                stream=True,
+                allow_redirects=False,
+            )
+        except requests.Timeout as exc:
+            raise LLMTimeoutError("AI provider timed out.") from exc
+        except requests.RequestException as exc:
+            raise LLMUnavailableError("AI provider is unavailable.") from exc
+
+        emitted = 0
+        try:
+            if response.status_code == 404:
+                raise LLMModelNotFoundError("The configured AI model is not available.")
+            if response.status_code < 200 or response.status_code >= 300:
+                raise LLMUnavailableError("AI provider returned an error.")
+            for raw_line in response.iter_lines(decode_unicode=True):
+                if time.monotonic() > deadline:
+                    raise LLMTimeoutError("AI provider timed out.")
+                if not raw_line:
+                    continue
+                try:
+                    data = json.loads(raw_line)
+                except (TypeError, ValueError) as exc:
+                    raise LLMResponseError("AI provider returned invalid JSON.") from exc
+                if not isinstance(data, dict):
+                    raise LLMResponseError("AI provider returned an invalid response.")
+                if data.get("error"):
+                    raise LLMUnavailableError("AI provider returned an error.")
+                message = data.get("message")
+                piece = message.get("content") if isinstance(message, dict) else None
+                if isinstance(piece, str) and piece:
+                    emitted += len(piece)
+                    yield piece
+                if data.get("done") is True:
+                    break
+            if emitted == 0:
+                raise LLMResponseError("AI provider returned an empty response.")
+        except requests.Timeout as exc:
+            raise LLMTimeoutError("AI provider timed out.") from exc
+        except requests.RequestException as exc:
+            raise LLMUnavailableError("AI provider is unavailable.") from exc
+        finally:
+            close = getattr(response, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # pragma: no cover - best-effort cleanup
+                    pass
+        logger.info(
+            "llm.chat_stream.completed provider=%s model=%s duration_ms=%s chars=%s",
+            self.provider_id,
+            clean_model,
+            int((time.monotonic() - started) * 1000),
+            emitted,
+        )
 
 
 def create_chat_provider(

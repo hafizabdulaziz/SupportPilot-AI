@@ -42,6 +42,7 @@ class LLMService:
         self._provider: Optional[BaseChatProvider] = None
         self._models: List[ModelInfo] = []
         self._models_at: float = 0.0
+        self.last_stream_model: Optional[str] = None
 
     # -- provider lifecycle -------------------------------------------
 
@@ -149,21 +150,12 @@ class LLMService:
 
     # -- chat ----------------------------------------------------------
 
-    def chat(
+    def _generation_options(
         self,
-        messages: Sequence[ChatMessage],
         *,
-        model: Optional[str] = None,
-        temperature: Optional[float] = None,
-        max_tokens: Optional[int] = None,
-    ) -> LLMResponse:
-        if not messages:
-            raise LLMConfigurationError("At least one chat message is required.")
-        models = self.installed_models()
-        selected = (model or "").strip() or self.resolve_model(models)
-        installed_names = {item.name for item in models}
-        if installed_names and selected not in installed_names:
-            raise LLMModelNotFoundError("The configured AI model is not available.")
+        temperature: Optional[float],
+        max_tokens: Optional[int],
+    ) -> tuple[float, int]:
         try:
             temperature_value = (
                 float(temperature)
@@ -180,15 +172,87 @@ class LLMService:
             )
         except (TypeError, ValueError):
             token_limit = 512
+        return temperature_value, token_limit
+
+    def _resolve_chat_model(self, model: Optional[str]) -> str:
+        models = self.installed_models()
+        selected = (model or "").strip() or self.resolve_model(models)
+        installed_names = {item.name for item in models}
+        if installed_names and selected not in installed_names:
+            raise LLMModelNotFoundError("The configured AI model is not available.")
+        return selected
+
+    def chat(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        model: Optional[str] = None,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        timeout_seconds: Optional[float] = None,
+    ) -> LLMResponse:
+        if not messages:
+            raise LLMConfigurationError("At least one chat message is required.")
+        selected = self._resolve_chat_model(model)
+        temperature_value, token_limit = self._generation_options(
+            temperature=temperature, max_tokens=max_tokens
+        )
         response = self.provider().chat(
             messages,
             model=selected,
             temperature=temperature_value,
             max_tokens=token_limit,
+            timeout_seconds=timeout_seconds,
         )
         if not isinstance(response, LLMResponse) or not response.content.strip():
             raise LLMResponseError("AI provider returned an empty response.")
         return response
+
+    def chat_stream(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        model: Optional[str] = None,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+        timeout_seconds: Optional[float] = None,
+    ):
+        """Yields content deltas. Falls back to a single non-streaming answer
+        when the configured provider does not implement streaming."""
+        if not messages:
+            raise LLMConfigurationError("At least one chat message is required.")
+        selected = self._resolve_chat_model(model)
+        temperature_value, token_limit = self._generation_options(
+            temperature=temperature, max_tokens=max_tokens
+        )
+        provider = self.provider()
+        self.last_stream_model = selected
+        stream_method = getattr(provider, "chat_stream", None)
+        if not callable(stream_method):
+            response = provider.chat(
+                messages,
+                model=selected,
+                temperature=temperature_value,
+                max_tokens=token_limit,
+                timeout_seconds=timeout_seconds,
+            )
+            if not response.content.strip():
+                raise LLMResponseError("AI provider returned an empty response.")
+            yield response.content
+            return
+        emitted = 0
+        for piece in stream_method(
+            messages,
+            model=selected,
+            temperature=temperature_value,
+            max_tokens=token_limit,
+            timeout_seconds=timeout_seconds,
+        ):
+            if piece:
+                emitted += len(piece)
+                yield piece
+        if emitted == 0:
+            raise LLMResponseError("AI provider returned an empty response.")
 
 
 llm_service = LLMService()

@@ -1105,6 +1105,10 @@ class CompanySummaryOut(BaseModel):
     description: Optional[str] = None
     industry: Optional[str] = None
     founded_year: Optional[int] = None
+    location: Optional[str] = None
+    website: Optional[str] = None
+    support_email: Optional[str] = None
+    support_phone: Optional[str] = None
     is_demo: bool = True
 
 
@@ -1122,6 +1126,14 @@ class CompanyPackageOut(BaseModel):
     currency: str
     service_id: int
     service_name: str
+    features: List[str] = []
+    deliverables: List[str] = []
+    duration: Optional[str] = None
+    revisions: Optional[str] = None
+    requirements: List[str] = []
+    terms: Optional[str] = None
+    pricing_note: Optional[str] = None
+    is_quote_based: bool = False
 
 
 class CompanyServiceOut(BaseModel):
@@ -1129,7 +1141,15 @@ class CompanyServiceOut(BaseModel):
     code: str
     name: str
     description: Optional[str] = None
+    full_description: Optional[str] = None
     category: Optional[str] = None
+    features: List[str] = []
+    deliverables: List[str] = []
+    duration: Optional[str] = None
+    requirements: List[str] = []
+    terms: Optional[str] = None
+    price_note: Optional[str] = None
+    is_quote_based: bool = False
     packages: List[CompanyPackageOut] = []
 
 
@@ -1140,10 +1160,25 @@ class CompanyPolicyOut(BaseModel):
     content: str
 
 
+class CompanyTestimonialOut(BaseModel):
+    id: int
+    author_name: str
+    author_role: Optional[str] = None
+    title: str
+    content: str
+    rating: Optional[int] = None
+    is_demo: bool = True
+
+
 class CompanyDetailOut(CompanySummaryOut):
+    about: Optional[str] = None
+    mission: Optional[str] = None
+    vision: Optional[str] = None
     packages: List[CompanyPackageOut] = []
     services: List[CompanyServiceOut] = []
     policies: List[CompanyPolicyOut] = []
+    testimonials: List[CompanyTestimonialOut] = []
+    requirement_questions: List[dict] = []
     demo_data: bool = True
 
 
@@ -1181,8 +1216,14 @@ class CustomerCodeVerifyResponse(BaseModel):
     customer_code: Optional[str] = None
 
 
+class DiscoveryHistoryMessage(BaseModel):
+    role: str = Field(..., pattern="^(user|assistant)$")
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
 class CustomerDiscoveryRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
+    history: List[DiscoveryHistoryMessage] = []
 
 
 class CustomerDiscoveryRecommendation(BaseModel):
@@ -1197,11 +1238,120 @@ class CustomerDiscoveryResponse(BaseModel):
     answer: str
     recommendations: List[CustomerDiscoveryRecommendation] = []
     model: Optional[str] = None
+    latency_ms: Optional[int] = None
 
 
 class CustomerSupportRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
     customer_code: Optional[str] = Field(default=None, max_length=20)
+
+
+class CustomerOrderItemOut(BaseModel):
+    id: int
+    service_id: Optional[int] = None
+    package_id: Optional[int] = None
+    service_name: str
+    package_name: Optional[str] = None
+    quantity: int = 1
+    unit_price_cents: int = 0
+    line_total_cents: int = 0
+    currency: str = "USD"
+    duration: Optional[str] = None
+    features: List[str] = []
+    deliverables: List[str] = []
+    is_quote_based: bool = False
+
+
+class CustomerOrderEventOut(BaseModel):
+    id: int
+    actor_type: str
+    event_type: str
+    from_status: Optional[str] = None
+    to_status: Optional[str] = None
+    note: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class CustomerOrderOut(BaseModel):
+    id: int
+    order_ref: str
+    company_id: int
+    company_name: str = ""
+    status: str
+    currency: str = "USD"
+    subtotal_cents: int = 0
+    total_cents: int = 0
+    requirements: dict = {}
+    customer_notes: Optional[str] = None
+    quotation_ref: Optional[str] = None
+    quotation_amount_cents: Optional[int] = None
+    quotation_notes: Optional[str] = None
+    quotation_sent_at: Optional[datetime] = None
+    payment_status: str = "not_applicable"
+    submitted_at: Optional[datetime] = None
+    confirmed_at: Optional[datetime] = None
+    cancelled_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    items: List[CustomerOrderItemOut] = []
+    events: List[CustomerOrderEventOut] = []
+
+
+class CustomerOrderSummaryOut(BaseModel):
+    id: int
+    order_ref: str
+    company_id: int
+    company_name: str = ""
+    status: str
+    currency: str = "USD"
+    total_cents: int = 0
+    quotation_amount_cents: Optional[int] = None
+    payment_status: str = "not_applicable"
+    item_summary: str = ""
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class CustomerOrderCreateRequest(BaseModel):
+    company_id: int
+    package_id: Optional[int] = None
+    service_id: Optional[int] = None
+    requirements: dict = {}
+    customer_notes: Optional[str] = Field(default=None, max_length=4000)
+    request_quotation: bool = False
+
+
+class CustomerOrderRequirementsRequest(BaseModel):
+    requirements: dict = {}
+    customer_notes: Optional[str] = Field(default=None, max_length=4000)
+
+
+class CustomerOrderCancelRequest(BaseModel):
+    reason: Optional[str] = Field(default=None, max_length=1000)
+
+
+class StaffOrderStatusUpdateRequest(BaseModel):
+    status: str = Field(..., min_length=3, max_length=40)
+    note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class StaffOrderQuotationRequest(BaseModel):
+    quotation_amount_cents: int = Field(..., ge=0)
+    quotation_notes: Optional[str] = Field(default=None, max_length=4000)
+    send: bool = True
+
+
+class StaffOrderNotesRequest(BaseModel):
+    internal_notes: str = Field(..., min_length=1, max_length=4000)
+
+
+class StaffOrderOut(CustomerOrderOut):
+    internal_notes: Optional[str] = None
+
+
+class StaffOrderListOut(BaseModel):
+    orders: List[StaffOrderOut] = []
 
 
 class CustomerSupportResponse(BaseModel):
@@ -1210,12 +1360,19 @@ class CustomerSupportResponse(BaseModel):
     conversation_id: str
     company_id: int
     company_name: str
+    intent: Optional[str] = None
+    order: Optional[CustomerOrderOut] = None
+    model: Optional[str] = None
+    latency_ms: Optional[int] = None
+    actions: List[str] = []
 
 
 class CustomerSupportMessageOut(BaseModel):
     role: str
     content: str
     created_at: Optional[datetime] = None
+    intent: Optional[str] = None
+    order_ref: Optional[str] = None
 
 
 class CustomerSupportHistoryOut(BaseModel):

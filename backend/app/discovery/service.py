@@ -112,6 +112,7 @@ def match_companies(
         score = 0
         matched_services: List[str] = []
         matched_packages: List[str] = []
+        profile_hits = 0
         for token in tokens:
             service_hits = [name for name in company.services if token in name.lower()]
             if service_hits:
@@ -127,7 +128,22 @@ def match_companies(
                 )
                 continue
             if token in profile:
-                score += 1
+                profile_hits += 1
+        # Reward focused matches where one service name covers several query
+        # terms (for example "business strategy" or "market research") so
+        # broad catalogues do not outweigh a specialist on alphabetical ties.
+        coherence_bonus = 0
+        for service_name in company.services:
+            lowered = service_name.lower()
+            hits = sum(1 for token in tokens if token in lowered)
+            if hits >= 2:
+                coherence_bonus += hits
+        score += min(coherence_bonus, 8)
+        score += min(profile_hits, 2)
+        for first, second in zip(tokens, tokens[1:]):
+            phrase = f"{first} {second}"
+            if phrase in profile or any(phrase in name.lower() for name in company.services):
+                score += 3
         if score > 0:
             matches.append(
                 CompanyMatch(
@@ -166,3 +182,59 @@ def catalogue_prompt(companies: Iterable[CatalogueCompany]) -> str:
             )
         lines.append("")
     return "\n".join(lines)[:9000]
+
+
+def matched_catalogue_prompt(
+    companies: Sequence[CatalogueCompany],
+    matches: Sequence[CompanyMatch],
+    *,
+    max_chars: int = 2600,
+) -> str:
+    """Compact catalogue prompt: full packages for the top matches and a
+    short summary for the others. Keeps local CPU prompts fast while every
+    fact remains traceable to persisted rows."""
+    matched_by_id = {match.company_id: match for match in matches}
+    detailed_ids = {match.company_id for match in matches[:2]}
+    detailed: List[str] = []
+    compact: List[str] = []
+    for company in companies:
+        header = (
+            f"Company: {company.name} - {company.industry or 'General'}"
+            if company.industry
+            else f"Company: {company.name}"
+        )
+        if company.company_id in detailed_ids:
+            match = matched_by_id[company.company_id]
+            lines = [header]
+            if company.description:
+                lines.append(f"About: {company.description[:200]}")
+            if company.services:
+                lines.append("Services: " + "; ".join(company.services[:8]))
+            matched_package_names = set(match.matched_packages)
+            ordered_packages = sorted(
+                company.packages,
+                key=lambda package: (
+                    0 if package.name in matched_package_names else 1,
+                    package.price_cents,
+                    package.name,
+                ),
+            )
+            for package in ordered_packages[:5]:
+                lines.append(
+                    f"Package: {package.name} - {format_price(package.price_cents, package.currency)}"
+                    f" ({package.service_name})"
+                )
+            detailed.append("\n".join(lines))
+        else:
+            compact.append(f"- {company.name}" + (f" ({company.industry})" if company.industry else ""))
+    parts = []
+    if detailed:
+        parts.append("Companies matching the request (fictional demo catalogue):\n" + "\n\n".join(detailed))
+    if compact:
+        parts.append("Other companies (names only):\n" + "\n".join(compact))
+    prompt = "\n\n".join(parts)
+    prompt += (
+        "\n\nAll companies, services and prices above are fictional demonstration "
+        "data, not market quotations."
+    )
+    return prompt[:max_chars]

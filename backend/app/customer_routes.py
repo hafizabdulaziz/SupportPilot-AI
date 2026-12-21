@@ -5,22 +5,26 @@ scope always comes from the backend relationship rows, never from the browser.
 """
 
 import logging
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.auth_routes import _require_csrf, get_bearer_token
 from app.config import settings
-from app.customers import accounts, relationships, sessions, support
+from app.customers import accounts, orders as orders_module, relationships, sessions, support
 from app.customers.catalogue import (
     company_packages,
     company_public_policies,
+    company_requirement_questions,
     company_services,
+    company_testimonials,
     demo_companies,
     get_demo_company,
+    json_list,
 )
-from app.database import get_db
+from app.database import SessionLocal, get_db
 from app.discovery.assistant import answer_discovery
 from app.limiter import limiter
 from app.llm.errors import (
@@ -30,7 +34,13 @@ from app.llm.errors import (
     LLMTimeoutError,
     LLMUnavailableError,
 )
-from app.models import Company, CustomerAccount, CustomerCompanyRelationship
+from app.models import (
+    Company,
+    CompanyPackage,
+    CompanyService,
+    CustomerAccount,
+    CustomerCompanyRelationship,
+)
 from app.schemas import (
     CompanyDetailOut,
     CompanyDirectoryOut,
@@ -38,6 +48,7 @@ from app.schemas import (
     CompanyPolicyOut,
     CompanyServiceOut,
     CompanySummaryOut,
+    CompanyTestimonialOut,
     CustomerAuthResponse,
     CustomerCodeVerifyRequest,
     CustomerCodeVerifyResponse,
@@ -46,6 +57,11 @@ from app.schemas import (
     CustomerLoginRequest,
     CustomerMeOut,
     CustomerMessageResponse,
+    CustomerOrderCancelRequest,
+    CustomerOrderCreateRequest,
+    CustomerOrderOut,
+    CustomerOrderRequirementsRequest,
+    CustomerOrderSummaryOut,
     CustomerPurchaseOut,
     CustomerRegisterRequest,
     CustomerRegisterResponse,
@@ -299,7 +315,57 @@ def _summary(company: Company) -> CompanySummaryOut:
         description=company.description,
         industry=company.industry,
         founded_year=company.founded_year,
+        location=company.location,
+        website=company.website,
+        support_email=company.support_email,
+        support_phone=company.support_phone,
         is_demo=bool(company.is_demo),
+    )
+
+
+def _package_out(
+    package: CompanyPackage, *, service_name: str
+) -> CompanyPackageOut:
+    return CompanyPackageOut(
+        id=package.id,
+        code=package.code,
+        name=package.name,
+        description=package.description,
+        price_cents=package.price_cents,
+        currency=package.currency,
+        service_id=package.service_id,
+        service_name=service_name,
+        features=json_list(package.features),
+        deliverables=json_list(package.deliverables),
+        duration=package.duration,
+        revisions=package.revisions,
+        requirements=json_list(package.requirements),
+        terms=package.terms,
+        pricing_note=package.pricing_note,
+        is_quote_based=bool(
+            package.is_quote_based or int(package.price_cents or 0) <= 0
+        ),
+    )
+
+
+def _service_out(
+    service: CompanyService, packages: List[CompanyPackageOut]
+) -> CompanyServiceOut:
+    return CompanyServiceOut(
+        id=service.id,
+        code=service.code,
+        name=service.name,
+        description=service.description,
+        full_description=service.full_description,
+        category=service.category,
+        features=json_list(service.features),
+        deliverables=json_list(service.deliverables),
+        duration=service.duration,
+        requirements=json_list(service.requirements),
+        terms=service.terms,
+        price_note=service.price_note,
+        is_quote_based=bool(service.is_quote_based),
+        packages=packages,
     )
 
 
@@ -330,15 +396,8 @@ def company_detail(
     package_rows = company_packages(db, company.id)
     service_names = {service.id: service.name for service in services}
     packages = [
-        CompanyPackageOut(
-            id=package.id,
-            code=package.code,
-            name=package.name,
-            description=package.description,
-            price_cents=package.price_cents,
-            currency=package.currency,
-            service_id=package.service_id,
-            service_name=service_names.get(package.service_id, ""),
+        _package_out(
+            package, service_name=service_names.get(package.service_id, "")
         )
         for package in package_rows
     ]
@@ -347,16 +406,12 @@ def company_detail(
         by_service.setdefault(package.service_id, []).append(package)
     return CompanyDetailOut(
         **_summary(company).model_dump(),
+        about=company.about,
+        mission=company.mission,
+        vision=company.vision,
         packages=packages,
         services=[
-            CompanyServiceOut(
-                id=service.id,
-                code=service.code,
-                name=service.name,
-                description=service.description,
-                category=service.category,
-                packages=by_service.get(service.id, []),
-            )
+            _service_out(service, by_service.get(service.id, []))
             for service in services
         ],
         policies=[
@@ -368,6 +423,19 @@ def company_detail(
             )
             for policy in company_public_policies(db, company.id)
         ],
+        testimonials=[
+            CompanyTestimonialOut(
+                id=item.id,
+                author_name=item.author_name,
+                author_role=item.author_role,
+                title=item.title,
+                content=item.content,
+                rating=item.rating,
+                is_demo=bool(item.is_demo),
+            )
+            for item in company_testimonials(db, company.id)
+        ],
+        requirement_questions=company_requirement_questions(company.slug),
     )
 
 
@@ -511,9 +579,178 @@ def discover_companies(
     db: Session = Depends(get_db),
 ):
     try:
-        return answer_discovery(db, payload.message)
+        return answer_discovery(db, payload.message, payload.history)
     except LLMError as exc:
         raise _llm_http_error(exc)
+
+
+# ---------------------------------------------------------------------------
+# Orders and quotations (customer-owned, company-scoped)
+# ---------------------------------------------------------------------------
+
+
+def _raise_order_error(exc: orders_module.OrderError):
+    raise HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+def _order_out(db: Session, order) -> CustomerOrderOut:
+    return CustomerOrderOut(**orders_module.serialize_order(db, order))
+
+
+@router.get("/orders", response_model=List[CustomerOrderSummaryOut])
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def list_customer_orders(
+    request: Request,
+    company_id: Optional[int] = None,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    rows = orders_module.list_customer_orders(db, account, company_id=company_id)
+    return [
+        CustomerOrderSummaryOut(**orders_module.serialize_order_summary(db, row))
+        for row in rows
+    ]
+
+
+@router.post(
+    "/orders", response_model=CustomerOrderOut, status_code=status.HTTP_201_CREATED
+)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def create_customer_order(
+    request: Request,
+    payload: CustomerOrderCreateRequest,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    company = get_demo_company(db, payload.company_id)
+    if company is None:
+        raise HTTPException(status_code=404, detail="Company not found.")
+    try:
+        relationship = relationships.get_or_create_relationship(db, account, company)
+    except relationships.CustomerRelationshipError as exc:
+        _raise_relationship_error(exc)
+    try:
+        order = orders_module.create_order(
+            db,
+            account=account,
+            company=company,
+            relationship=relationship,
+            package_id=payload.package_id,
+            service_id=payload.service_id,
+            requirements=payload.requirements,
+            customer_notes=payload.customer_notes,
+            request_quotation=payload.request_quotation,
+        )
+    except orders_module.OrderError as exc:
+        db.rollback()
+        _raise_order_error(exc)
+    return _order_out(db, order)
+
+
+@router.get("/orders/{order_id}", response_model=CustomerOrderOut)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def get_customer_order(
+    request: Request,
+    order_id: int,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    order = orders_module.get_customer_order(db, _account(context), order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    return _order_out(db, order)
+
+
+@router.post("/orders/{order_id}/confirm", response_model=CustomerOrderOut)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def confirm_customer_order(
+    request: Request,
+    order_id: int,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    order = orders_module.get_customer_order(db, account, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    try:
+        orders_module.confirm_customer_order(db, account, order)
+    except orders_module.OrderError as exc:
+        db.rollback()
+        _raise_order_error(exc)
+    return _order_out(db, order)
+
+
+@router.put("/orders/{order_id}/requirements", response_model=CustomerOrderOut)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def update_customer_order_requirements(
+    request: Request,
+    order_id: int,
+    payload: CustomerOrderRequirementsRequest,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    order = orders_module.get_customer_order(db, account, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    try:
+        orders_module.update_order_requirements(
+            db,
+            account,
+            order,
+            requirements=payload.requirements,
+            customer_notes=payload.customer_notes,
+        )
+    except orders_module.OrderError as exc:
+        db.rollback()
+        _raise_order_error(exc)
+    return _order_out(db, order)
+
+
+@router.post("/orders/{order_id}/cancel", response_model=CustomerOrderOut)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def cancel_customer_order(
+    request: Request,
+    order_id: int,
+    payload: Optional[CustomerOrderCancelRequest] = None,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    order = orders_module.get_customer_order(db, account, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    try:
+        orders_module.cancel_customer_order(
+            db, account, order, reason=payload.reason if payload else None
+        )
+    except orders_module.OrderError as exc:
+        db.rollback()
+        _raise_order_error(exc)
+    return _order_out(db, order)
+
+
+@router.post("/orders/{order_id}/accept-quotation", response_model=CustomerOrderOut)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def accept_customer_quotation(
+    request: Request,
+    order_id: int,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    order = orders_module.get_customer_order(db, account, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    try:
+        orders_module.accept_quotation(db, account, order)
+    except orders_module.OrderError as exc:
+        db.rollback()
+        _raise_order_error(exc)
+    return _order_out(db, order)
 
 
 # ---------------------------------------------------------------------------
@@ -551,7 +788,7 @@ def company_support(
             is not None
         )
     try:
-        conversation, assistant_text = support.generate_support_reply(
+        result = support.process_support_message(
             db,
             account=account,
             company=company,
@@ -562,18 +799,120 @@ def company_support(
     except LLMError as exc:
         db.rollback()
         raise _llm_http_error(exc)
+    except orders_module.OrderError as exc:
+        db.rollback()
+        _raise_order_error(exc)
     logger.info(
-        "customer.support.replied company_id=%s customer_account_id=%s verified=%s",
+        "customer.support.replied company_id=%s customer_account_id=%s verified=%s intent=%s latency_ms=%s",
         company.id,
         account.id,
         verified,
+        result.get("intent"),
+        result.get("latency_ms"),
     )
+    order_payload = result.get("order")
     return CustomerSupportResponse(
-        response=assistant_text,
+        response=result["response"],
         verified=verified,
-        conversation_id=conversation.id,
+        conversation_id=result["conversation"].id,
         company_id=company.id,
         company_name=company.name,
+        intent=result.get("intent"),
+        order=CustomerOrderOut(**order_payload) if order_payload else None,
+        model=result.get("model"),
+        latency_ms=result.get("latency_ms"),
+        actions=result.get("actions", []),
+    )
+
+
+@router.post("/companies/{company_id}/support/stream")
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def company_support_stream(
+    request: Request,
+    company_id: int,
+    payload: CustomerSupportRequest,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    """Streams NDJSON events (meta, delta, done/error) for the support chat."""
+    account = _account(context)
+    company = get_demo_company(db, company_id)
+    if company is None:
+        raise HTTPException(status_code=404, detail="Company not found.")
+    try:
+        relationship = relationships.get_or_create_relationship(db, account, company)
+    except relationships.CustomerRelationshipError as exc:
+        _raise_relationship_error(exc)
+    verified = False
+    if payload.customer_code:
+        verified = (
+            relationships.verify_customer_code(
+                db, account, company.id, payload.customer_code
+            )
+            is not None
+        )
+    account_id = account.id
+    relationship_id = relationship.id
+    message = payload.message
+
+    def event_stream():
+        stream_db = SessionLocal()
+        try:
+            stream_account = (
+                stream_db.query(CustomerAccount)
+                .filter(CustomerAccount.id == account_id)
+                .first()
+            )
+            stream_company = get_demo_company(stream_db, company_id)
+            stream_relationship = (
+                stream_db.query(CustomerCompanyRelationship)
+                .filter(
+                    CustomerCompanyRelationship.id == relationship_id,
+                    CustomerCompanyRelationship.customer_account_id == account_id,
+                    CustomerCompanyRelationship.company_id == company_id,
+                )
+                .first()
+            )
+            if stream_account is None or stream_company is None or stream_relationship is None:
+                yield support._sse_event(
+                    {
+                        "type": "error",
+                        "code": "not_found",
+                        "detail": "This company conversation is no longer available.",
+                    }
+                )
+                return
+            try:
+                yield from support.stream_support_events(
+                    stream_db,
+                    account=stream_account,
+                    company=stream_company,
+                    relationship=stream_relationship,
+                    message=message,
+                    verified=verified,
+                )
+            except orders_module.OrderError as exc:
+                stream_db.rollback()
+                yield support._sse_event(
+                    {"type": "error", "code": "order_error", "detail": str(exc)}
+                )
+            except Exception:  # pragma: no cover - defensive boundary
+                logger.exception("customer.support.stream_failed company_id=%s", company_id)
+                stream_db.rollback()
+                yield support._sse_event(
+                    {
+                        "type": "error",
+                        "code": "stream_failed",
+                        "detail": "The assistant response failed. Please try again.",
+                    }
+                )
+        finally:
+            stream_db.close()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 

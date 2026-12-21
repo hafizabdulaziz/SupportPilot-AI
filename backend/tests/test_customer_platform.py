@@ -6,6 +6,7 @@ No real email is sent and the fictional demo data lives only in the test DB.
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
@@ -550,14 +551,20 @@ def test_directory_and_detail_expose_only_seeded_public_data(mailbox):
     ).json()
     assert detail["industry"] == "Web Development and Digital Marketing"
     assert detail["founded_year"] == 2018
-    assert len(detail["services"]) == 7
+    assert len(detail["services"]) >= 12
     business = next(
         package for package in detail["packages"] if package["name"] == "Business Website"
     )
     assert business["price_cents"] == 29900
     assert business["service_name"] == "Business Website Development"
+    assert business["features"]
+    assert business["duration"] == "3-4 weeks"
     assert any(policy["kind"] == "policy" for policy in detail["policies"])
     assert any(policy["kind"] == "faq" for policy in detail["policies"])
+    assert detail["about"] and detail["mission"] and detail["vision"]
+    assert len(detail["testimonials"]) == 3
+    assert detail["testimonials"][0]["is_demo"] is True
+    assert detail["requirement_questions"]
 
     assert (
         client.get("/api/customer/companies/999999", headers=auth(token)).status_code
@@ -873,3 +880,349 @@ def test_demo_seed_never_overwrites_a_non_demo_company():
         )
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# Customer orders, quotations, staff management and streaming
+# ---------------------------------------------------------------------------
+
+
+def make_demo_staff(slug: str, email: str, role: str = "owner") -> dict:
+    db = SessionLocal()
+    try:
+        company = db.query(Company).filter(Company.slug == slug).one()
+        user = User(email=email, hashed_password=STAFF_HASH, is_active=True)
+        db.add(user)
+        db.flush()
+        db.add(
+            CompanyMembership(
+                user_id=user.id,
+                company_id=company.id,
+                role=role,
+                status="active",
+            )
+        )
+        db.commit()
+        return {"user_id": user.id, "company_id": company.id, "email": email}
+    finally:
+        db.close()
+
+
+def webora_company_and_packages(mailbox):
+    seed_demo()
+    token = register_and_login(mailbox)
+    companies = client.get("/api/customer/companies", headers=auth(token)).json()["companies"]
+    webora = next(c for c in companies if c["slug"] == "webora-digital")
+    detail = client.get(
+        f"/api/customer/companies/{webora['id']}", headers=auth(token)
+    ).json()
+    return token, webora, detail
+
+
+def test_chat_order_intent_prepares_draft_and_requires_explicit_confirmation(
+    mailbox, fake_llm
+):
+    token, webora, detail = webora_company_and_packages(mailbox)
+    business = next(p for p in detail["packages"] if p["name"] == "Business Website")
+
+    response = support_message(
+        token, webora["id"], "I want to order the Business Website package for my company"
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["intent"] == "order_draft"
+    assert body["order"]["status"] == "draft"
+    assert body["order"]["total_cents"] == 29900
+    assert body["order"]["payment_status"] == "not_applicable"
+    assert body["order"]["items"][0]["package_id"] == business["id"]
+    assert "not submitted" in body["response"].lower() or "nothing has been ordered" in body["response"].lower()
+    assert "confirm_order" in body["actions"]
+    # Order intents are handled deterministically from the database.
+    assert fake_llm.calls == []
+
+    order_id = body["order"]["id"]
+    listed = client.get(
+        f"/api/customer/orders?company_id={webora['id']}", headers=auth(token)
+    )
+    assert listed.status_code == 200, listed.text
+    assert [row["order_ref"] for row in listed.json()] == [body["order"]["order_ref"]]
+
+    confirmed = client.post(
+        f"/api/customer/orders/{order_id}/confirm", headers=auth(token)
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    confirmed_body = confirmed.json()
+    assert confirmed_body["status"] == "pending_payment"
+    assert confirmed_body["payment_status"] == "manual_payment_pending"
+    assert [event["event_type"] for event in confirmed_body["events"]] == [
+        "draft_created",
+        "confirmed",
+    ]
+    # Repeating confirmation is rejected and never claims payment.
+    again = client.post(f"/api/customer/orders/{order_id}/confirm", headers=auth(token))
+    assert again.status_code == 409
+
+    # A status question is not an order intent and still goes to the LLM.
+    question = support_message(token, webora["id"], "Where is my order?")
+    assert question.status_code == 200, question.text
+    assert question.json()["intent"] == "general"
+    assert len(fake_llm.calls) == 1
+    all_orders = client.get("/api/customer/orders", headers=auth(token)).json()
+    assert len(all_orders) == 1
+
+
+def test_chat_can_confirm_a_draft_explicitly_without_creating_duplicates(mailbox, fake_llm):
+    token, webora, _detail = webora_company_and_packages(mailbox)
+    first = support_message(token, webora["id"], "Please order the SEO Starter package")
+    assert first.status_code == 200, first.text
+    ref = first.json()["order"]["order_ref"]
+    assert first.json()["order"]["status"] == "draft"
+
+    # Same package mentioned again reuses the draft instead of duplicating it.
+    again = support_message(token, webora["id"], "I want to order SEO Starter")
+    assert again.json()["order"]["order_ref"] == ref
+    assert len(client.get("/api/customer/orders", headers=auth(token)).json()) == 1
+
+    confirmed = support_message(token, webora["id"], f"confirm {ref}")
+    assert confirmed.status_code == 200, confirmed.text
+    body = confirmed.json()
+    assert body["intent"] == "order_confirmed"
+    assert body["order"]["status"] == "pending_payment"
+    assert "no online payment has been taken" in body["response"].lower()
+    assert fake_llm.calls == []
+
+
+def test_quote_based_order_staff_quotation_and_customer_acceptance(mailbox, fake_llm):
+    seed_demo()
+    make_demo_staff("nexora-technologies", "nexora.staff@example.com", role="owner")
+    token = register_and_login(mailbox, "buyer@example.com", "Buyer")
+    companies = client.get("/api/customer/companies", headers=auth(token)).json()["companies"]
+    nexora = next(c for c in companies if c["slug"] == "nexora-technologies")
+    detail = client.get(
+        f"/api/customer/companies/{nexora['id']}", headers=auth(token)
+    ).json()
+    quote_pkg = next(p for p in detail["packages"] if p["is_quote_based"])
+
+    response = support_message(
+        token, nexora["id"], f"I want to request a quote for {quote_pkg['name']}"
+    )
+    assert response.status_code == 200, response.text
+    draft = response.json()["order"]
+    assert draft["status"] == "draft"
+    assert draft["items"][0]["is_quote_based"] is True
+    assert draft["total_cents"] == 0
+    assert fake_llm.calls == []
+
+    order_id = draft["id"]
+    submitted = client.post(
+        f"/api/customer/orders/{order_id}/confirm", headers=auth(token)
+    )
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["status"] == "quotation_requested"
+    assert submitted.json()["payment_status"] == "not_applicable"
+
+    staff_token = staff_login("nexora.staff@example.com")
+    staff_orders = client.get("/api/orders", headers=auth(staff_token))
+    assert staff_orders.status_code == 200, staff_orders.text
+    assert [o["id"] for o in staff_orders.json()["orders"]] == [order_id]
+
+    # A staff member cannot skip the quotation workflow with a status change.
+    bad = client.post(
+        f"/api/orders/{order_id}/status",
+        headers=auth(staff_token),
+        json={"status": "in_progress"},
+    )
+    assert bad.status_code == 409, bad.text
+
+    quoted = client.post(
+        f"/api/orders/{order_id}/quotation",
+        headers=auth(staff_token),
+        json={"quotation_amount_cents": 125000, "quotation_notes": "Manual demo quotation.", "send": True},
+    )
+    assert quoted.status_code == 200, quoted.text
+    quoted_body = quoted.json()
+    assert quoted_body["status"] == "quotation_sent"
+    assert quoted_body["quotation_amount_cents"] == 125000
+    assert quoted_body["quotation_ref"] == draft["order_ref"].replace("-ORD-", "-QUO-")
+
+    # Customer sees the manual quotation and accepts it explicitly.
+    seen = client.get(f"/api/customer/orders/{order_id}", headers=auth(token))
+    assert seen.status_code == 200, seen.text
+    assert seen.json()["status"] == "quotation_sent"
+    assert seen.json()["quotation_amount_cents"] == 125000
+    assert seen.json()["payment_status"] == "not_applicable"
+
+    accepted = client.post(
+        f"/api/customer/orders/{order_id}/accept-quotation", headers=auth(token)
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["status"] == "pending_payment"
+    assert accepted.json()["payment_status"] == "manual_payment_pending"
+
+    in_progress = client.post(
+        f"/api/orders/{order_id}/status",
+        headers=auth(staff_token),
+        json={"status": "in_progress", "note": "Manual payment arranged offline."},
+    )
+    assert in_progress.status_code == 200, in_progress.text
+    assert in_progress.json()["status"] == "in_progress"
+    assert in_progress.json()["payment_status"] == "manual_or_offline"
+
+    completed = client.post(
+        f"/api/orders/{order_id}/status",
+        headers=auth(staff_token),
+        json={"status": "completed"},
+    )
+    assert completed.status_code == 200, completed.text
+    events = [event["event_type"] for event in completed.json()["events"]]
+    assert events == [
+        "draft_created",
+        "confirmed",
+        "quotation_sent",
+        "quotation_accepted",
+        "status_changed",
+        "status_changed",
+    ]
+    assert all(event["actor_type"] in {"customer", "staff"} for event in completed.json()["events"])
+
+
+def test_order_prices_are_server_side_and_tenant_isolated(mailbox):
+    token, webora, detail = webora_company_and_packages(mailbox)
+    business = next(p for p in detail["packages"] if p["name"] == "Business Website")
+    companies = client.get("/api/customer/companies", headers=auth(token)).json()["companies"]
+    elevanta = next(c for c in companies if c["slug"] == "elevanta-consulting")
+
+    # Browser-supplied price fields are ignored; the catalogue price wins.
+    created = client.post(
+        "/api/customer/orders",
+        headers=auth(token),
+        json={
+            "company_id": webora["id"],
+            "package_id": business["id"],
+            "price_cents": 1,
+            "total_cents": 1,
+            "requirements": {"business_name": "Demo Shop", "pages": 8},
+        },
+    )
+    assert created.status_code == 201, created.text
+    order = created.json()
+    assert order["total_cents"] == 29900
+    assert order["items"][0]["unit_price_cents"] == 29900
+    assert order["requirements"] == {"business_name": "Demo Shop", "pages": 8}
+
+    # Cross-company package ids are rejected.
+    wrong_company = client.post(
+        "/api/customer/orders",
+        headers=auth(token),
+        json={"company_id": elevanta["id"], "package_id": business["id"]},
+    )
+    assert wrong_company.status_code == 404
+
+    # A second customer cannot read or mutate the first customer's order.
+    other_token = register_and_login(mailbox, "other@example.com", "Other")
+    for method, path, body in (
+        ("get", f"/api/customer/orders/{order['id']}", None),
+        ("post", f"/api/customer/orders/{order['id']}/confirm", None),
+        ("post", f"/api/customer/orders/{order['id']}/cancel", {}),
+    ):
+        response = getattr(client, method)(
+            path,
+            headers=auth(other_token),
+            **({"json": body} if body is not None else {}),
+        )
+        assert response.status_code == 404, (method, path, response.text)
+    assert client.get("/api/customer/orders", headers=auth(other_token)).json() == []
+
+    # Staff are scoped to their own company too.
+    make_demo_staff("webora-digital", "webora.staff@example.com", role="agent")
+    make_demo_staff("elevanta-consulting", "elevanta.staff@example.com", role="owner")
+    webora_staff = staff_login("webora.staff@example.com")
+    elevanta_staff = staff_login("elevanta.staff@example.com")
+    assert [o["id"] for o in client.get("/api/orders", headers=auth(webora_staff)).json()["orders"]] == [order["id"]]
+    assert client.get("/api/orders", headers=auth(elevanta_staff)).json()["orders"] == []
+    assert client.get(f"/api/orders/{order['id']}", headers=auth(elevanta_staff)).status_code == 404
+
+    # Analyst can read but cannot mutate.
+    make_demo_staff("webora-digital", "webora.analyst@example.com", role="analyst")
+    analyst = staff_login("webora.analyst@example.com")
+    assert client.get("/api/orders", headers=auth(analyst)).status_code == 200
+    denied = client.post(
+        f"/api/orders/{order['id']}/status",
+        headers=auth(analyst),
+        json={"status": "cancelled"},
+    )
+    assert denied.status_code == 403
+
+    # Customer cancellation of a draft is allowed; closed orders reject changes.
+    cancelled = client.post(
+        f"/api/customer/orders/{order['id']}/cancel",
+        headers=auth(token),
+        json={"reason": "Changed my mind"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+    assert cancelled.json()["events"][-1]["event_type"] == "cancelled"
+    assert client.post(f"/api/customer/orders/{order['id']}/confirm", headers=auth(token)).status_code == 409
+
+
+def test_support_stream_emits_ndjson_events_for_chat(mailbox, fake_llm):
+    token, webora, _detail = webora_company_and_packages(mailbox)
+
+    order_stream = client.post(
+        f"/api/customer/companies/{webora['id']}/support/stream",
+        headers=auth(token),
+        json={"message": "I want to order the Business Website package"},
+    )
+    assert order_stream.status_code == 200, order_stream.text
+    events = [json.loads(line) for line in order_stream.text.splitlines() if line.strip()]
+    assert [event["type"] for event in events] == ["meta", "delta", "done"]
+    assert events[0]["intent"] == "order_draft"
+    assert events[-1]["order"]["status"] == "draft"
+    assert "draft" in events[1]["content"].lower()
+    assert fake_llm.calls == []
+
+    answer_stream = client.post(
+        f"/api/customer/companies/{webora['id']}/support/stream",
+        headers=auth(token),
+        json={"message": "Hello Webora, what do you do?"},
+    )
+    assert answer_stream.status_code == 200, answer_stream.text
+    answer_events = [json.loads(line) for line in answer_stream.text.splitlines() if line.strip()]
+    assert [event["type"] for event in answer_events] == ["meta", "delta", "done"]
+    assert answer_events[1]["content"] == "TEST-AI answer."
+    assert answer_events[-1]["model"] == "test-model"
+    assert len(fake_llm.calls) == 1
+    history = client.get(
+        f"/api/customer/companies/{webora['id']}/support/history",
+        headers=auth(token),
+    ).json()["messages"]
+    assert [(item["role"], item["content"]) for item in history[-2:]] == [
+        ("user", "Hello Webora, what do you do?"),
+        ("assistant", "TEST-AI answer."),
+    ]
+
+
+def test_discovery_uses_recent_history_and_reports_latency(mailbox, fake_llm):
+    seed_demo()
+    token = register_and_login(mailbox, "alpha@example.com")
+    response = client.post(
+        "/api/customer/discovery",
+        headers=auth(token),
+        json={
+            "message": "How much does it cost?",
+            "history": [
+                {"role": "user", "content": "I need a logo and brand identity"},
+                {"role": "assistant", "content": "Brandora Group can help."},
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["recommendations"][0]["company_name"] == "Brandora Group"
+    assert isinstance(body["latency_ms"], int)
+    messages = fake_llm.calls[-1]
+    assert [message.role for message in messages] == ["system", "user", "assistant", "user"]
+    prompt = messages[0].content
+    assert "Brandora Group" in prompt
+    assert "Logo Essentials" in prompt
+    assert "fictional demonstration" in prompt.lower()

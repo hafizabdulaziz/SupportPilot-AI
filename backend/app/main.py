@@ -30,6 +30,7 @@ from app.conversation_routes import memory_router, router as conversation_router
 from app.profile_routes import router as profile_router
 from app.invitation_routes import router as invitation_router
 from app.customer_routes import router as customer_router
+from app.order_routes import router as order_router
 from app.n8n_client import (
     N8NConfigurationError,
     N8NInvalidResponseError,
@@ -118,6 +119,7 @@ app.include_router(memory_router)
 app.include_router(profile_router)
 app.include_router(invitation_router)
 app.include_router(customer_router)
+app.include_router(order_router)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
