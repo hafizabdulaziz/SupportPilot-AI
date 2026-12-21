@@ -16,8 +16,9 @@ keep their own independent workspace login and role-based administration.
 > The existing owner company is separate from these demo records.
 
 **Project status:** engineering complete for the current scope, automated
-tests passing. **Manual browser testing and release sign-off are still
-pending** - the product is not declared finalized.
+tests passing and an isolated headless-browser verification performed.
+**Human visual sign-off and release approval are still pending** - the product
+is not declared finalized.
 
 Repository: <https://github.com/hafizabdulaziz/SupportPilot-AI>
 
@@ -449,8 +450,17 @@ real external destinations.
 - Automated verification: backend, disposable PostgreSQL, frontend service and
   component tests, TypeScript, production build, migrations and Compose
   configuration are run and reported in the release checklist.
-- **Manual browser testing has not been performed yet** and will be done in a
-  separate session. Release sign-off is pending that testing.
+- **Browser verification performed (2026-12-20/21):** headless Chrome 158 ran
+  the current build against an isolated disposable SQLite database and the real
+  local Ollama runtime. Customer entry/login, company discovery, customer
+  support and the complete staff workspace rendered; real model responses were
+  received; staff conversation memory survived a page refresh; and 11 staff
+  modules were checked at 1920x1080, 1366x768, 1024x768, 768x1024, 390x844 and
+  360x740 with zero horizontal overflow, no console exceptions and no failed
+  network requests (only expected pre-login refresh `401`s).
+- **Human visual sign-off is still pending.** Automated DOM, screenshot and
+  overflow checks are not a substitute for a designer/product owner reviewing
+  every screen against the reference. Release approval is not implied.
 - No external deployment is claimed; the repository is a local/self-hosted
   product.
 
