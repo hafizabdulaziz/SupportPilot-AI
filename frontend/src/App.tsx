@@ -6,6 +6,7 @@ import { AutomationPanel } from './components/AutomationPanel';
 import { DashboardView } from './components/DashboardView';
 import { AgentStudioView } from './components/AgentStudioView';
 import { AnalyticsView } from './components/AnalyticsView';
+import { OrdersView } from './components/OrdersView';
 import { SettingsView } from './components/SettingsView';
 import { ProfileView } from './components/ProfileView';
 import { TeamView } from './components/TeamView';
@@ -46,6 +47,8 @@ import {
 } from './services/automationService';
 import {
   canManageCompany,
+  canManageOrders,
+  canReadOrders,
   canViewActivity,
   canViewCompanyAdministration,
   canViewTeam,
@@ -262,6 +265,8 @@ function Workspace() {
           case 'agents':
           case 'analytics':
             return true;
+          case 'orders':
+            return canReadOrders(role);
           case 'workflows':
           case 'integrations':
             return canReadAutomation(role);
@@ -672,6 +677,14 @@ function Workspace() {
             onClose={() => handleNavigate('dashboard')}
           />
         </div>
+      )}
+
+      {activeView === 'orders' && canReadOrders(role) && (
+        <OrdersView
+          key={`orders-${companyId}`}
+          request={authorizedRequest}
+          canManage={canManageOrders(role)}
+        />
       )}
 
       {activeView === 'analytics' && (

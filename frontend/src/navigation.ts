@@ -5,6 +5,7 @@ import {
   BookOpen,
   Bot,
   Building2,
+  ClipboardList,
   LayoutDashboard,
   MessageSquare,
   Plug,
@@ -17,6 +18,7 @@ import {
 export type ViewId =
   | 'dashboard'
   | 'support'
+  | 'orders'
   | 'agents'
   | 'workflows'
   | 'integrations'
@@ -65,6 +67,15 @@ export const NAV_ITEMS: NavItemDefinition[] = [
     group: 'workspace',
     icon: MessageSquare,
     keywords: ['chat', 'conversation', 'ticket', 'assist'],
+  },
+  {
+    id: 'orders',
+    label: 'Orders & Quotations',
+    shortLabel: 'Orders',
+    description: 'Customer order requests, manual quotations and fulfilment',
+    group: 'operations',
+    icon: ClipboardList,
+    keywords: ['orders', 'quotations', 'quotes', 'fulfilment', 'customers'],
   },
   {
     id: 'agents',

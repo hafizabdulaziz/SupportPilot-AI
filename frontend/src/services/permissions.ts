@@ -44,6 +44,15 @@ export function canViewActivity(role: string | undefined | null): boolean {
   return isKnownRole(role);
 }
 
+/** All company roles can read customer orders; owner/admin/agent can manage them. */
+export function canReadOrders(role: string | undefined | null): boolean {
+  return isKnownRole(role);
+}
+
+export function canManageOrders(role: string | undefined | null): boolean {
+  return role === 'owner' || role === 'admin' || role === 'agent';
+}
+
 /** Company/membership audit events are visible to owner/admin only. */
 export function canViewSensitiveActivity(role: string | undefined | null): boolean {
   return isOwnerOrAdmin(role);

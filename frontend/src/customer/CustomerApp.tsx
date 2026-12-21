@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   BookOpen,
   Building2,
   CheckCircle2,
+  ClipboardList,
   Compass,
   Loader2,
   LogOut,
@@ -12,63 +12,43 @@ import {
   ShieldCheck,
   Sparkles,
   UserRound,
+  XCircle,
 } from 'lucide-react';
 import { useCustomerAuth, useCustomerAuthState } from './CustomerAuthContext.tsx';
-import type { CustomerAuthSession } from './session.ts';
+import { CompanyDetailView } from './CompanyDetailView.tsx';
+import { OrdersSection } from './OrdersSection.tsx';
+import {
+  DEFAULT_DISCOVERY_TIMEOUT_MS,
+  type CustomerAuthSession,
+} from './session.ts';
+import {
+  CustomerRequestAbortedError,
+} from './types.ts';
 import type {
-  CompanyDetail,
   CompanyDirectory,
   CompanySummary,
+  CustomerOrder,
+  CustomerOrderSummary,
   CustomerPurchase,
   CustomerRelationship,
   CustomerRelationshipDetail,
   DiscoveryResponse,
   SupportMessage,
-  SupportResponse,
+  SupportStreamEvent,
 } from './types.ts';
+import {
+  ErrorPanel,
+  LoadingPanel,
+  errorText,
+  money,
+  panelClass,
+  paymentLabel,
+  statusClass,
+  statusLabel,
+  useAsyncData,
+} from './ui.tsx';
 
-type Section = 'discover' | 'assistant' | 'account';
-
-interface AsyncData<T> {
-  status: 'loading' | 'success' | 'error';
-  data?: T;
-  error?: string;
-}
-
-function errorText(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
-
-function useAsyncData<T>(loader: () => Promise<T>, key: string): AsyncData<T> & { reload: () => void } {
-  const [state, setState] = useState<AsyncData<T>>({ status: 'loading' });
-  const [nonce, setNonce] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setState({ status: 'loading' });
-    loader()
-      .then((data) => {
-        if (active) setState({ status: 'success', data });
-      })
-      .catch((error: unknown) => {
-        if (active) setState({ status: 'error', error: errorText(error, 'Could not load data.') });
-      });
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, nonce]);
-  return { ...state, reload: () => setNonce((value) => value + 1) };
-}
-
-function money(cents: number, currency: string): string {
-  const amount = (cents / 100).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return currency === 'USD' ? `$${amount}` : `${currency} ${amount}`;
-}
-
-const panelClass = 'rounded-2xl border border-ink-800 bg-surface/60';
+type Section = 'discover' | 'assistant' | 'orders' | 'account';
 
 export function CustomerApp() {
   const session = useCustomerAuth();
@@ -117,6 +97,7 @@ export function CustomerApp() {
             [
               { id: 'discover', label: 'Discover companies', icon: Building2 },
               { id: 'assistant', label: 'AI assistant', icon: Sparkles },
+              { id: 'orders', label: 'Orders & quotes', icon: ClipboardList },
               { id: 'account', label: 'My companies', icon: UserRound },
             ] as const
           ).map((item) => {
@@ -140,8 +121,9 @@ export function CustomerApp() {
         </nav>
 
         <p className="rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2 text-[10px] leading-relaxed text-ink-500">
-          Demonstration environment: all five companies, their services, prices,
-          customers and support scenarios are fictional. Prices are not market quotations.
+          Demonstration environment: all five companies, their services, prices, customers and
+          support scenarios are fictional. Prices are not market quotations. No online payment
+          gateway is connected; order payment is manual/offline.
         </p>
 
         {section === 'discover' && (
@@ -163,8 +145,13 @@ export function CustomerApp() {
             }}
           />
         )}
+        {section === 'orders' && <OrdersSection session={session} />}
         {section === 'account' && (
-          <AccountSection session={session} onSupport={setSupportCompany} />
+          <AccountSection
+            session={session}
+            onSupport={setSupportCompany}
+            onOpenOrders={() => setSection('orders')}
+          />
         )}
       </main>
 
@@ -238,6 +225,9 @@ function DiscoverSection({
                 {company.industry}
                 {company.founded_year ? ` · est. ${company.founded_year}` : ''}
               </p>
+              {company.location && (
+                <p className="mt-0.5 text-[10px] text-ink-500">{company.location}</p>
+              )}
             </div>
             <span className="shrink-0 rounded-full border border-brand-500/25 bg-brand-500/10 px-2 py-0.5 text-[9px] text-brand-300">
               Demo
@@ -268,122 +258,6 @@ function DiscoverSection({
   );
 }
 
-function CompanyDetailView({
-  session,
-  companyId,
-  summary,
-  onBack,
-  onAsk,
-  onSupport,
-}: {
-  session: CustomerAuthSession;
-  companyId: number;
-  summary?: CompanySummary;
-  onBack: () => void;
-  onAsk: (prompt: string) => void;
-  onSupport: (company: CompanySummary) => void;
-}) {
-  const detail = useAsyncData(
-    () => session.request<CompanyDetail>(`/api/customer/companies/${companyId}`),
-    `company-${companyId}`,
-  );
-  if (detail.status === 'loading') return <LoadingPanel label="Loading company details…" />;
-  if (detail.status === 'error' || !detail.data) {
-    return <ErrorPanel message={detail.error ?? 'Could not load this company.'} onRetry={detail.reload} />;
-  }
-  const company = detail.data;
-  return (
-    <div className="space-y-3">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-[11px] text-ink-400 hover:text-ink-100">
-        <ArrowLeft className="h-3.5 w-3.5" /> All companies
-      </button>
-      <div className={`${panelClass} p-5`}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold">{company.name}</h1>
-            <p className="mt-0.5 text-[11px] text-ink-400">
-              {company.industry}
-              {company.founded_year ? ` · established ${company.founded_year}` : ''}
-            </p>
-            {company.tagline && <p className="mt-2 text-sm text-brand-200">{company.tagline}</p>}
-          </div>
-          <span className="rounded-full border border-brand-500/25 bg-brand-500/10 px-2 py-0.5 text-[9px] text-brand-300">
-            Fictional demo company
-          </span>
-        </div>
-        <p className="mt-3 text-[11px] leading-relaxed text-ink-400">{company.description}</p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" onClick={() => onSupport(summary ?? company)} className="sp-btn-primary px-3 py-1.5 text-[10px]">
-            <MessageSquare className="h-3 w-3" /> Open company support
-          </button>
-          <button
-            type="button"
-            onClick={() => onAsk(`I am interested in ${company.name}. What do they offer?`)}
-            className="sp-btn-secondary px-3 py-1.5 text-[10px]"
-          >
-            <Sparkles className="h-3 w-3" /> Ask the assistant
-          </button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.4fr_1fr]">
-        <section className={`${panelClass} p-4`}>
-          <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
-            <BookOpen className="h-3.5 w-3.5 text-brand-400" /> Services and demo packages
-          </h2>
-          <div className="mt-3 space-y-3">
-            {company.services.map((service) => (
-              <div key={service.id} className="rounded-xl border border-ink-800 bg-ink-950/40 p-3">
-                <div className="text-[11px] font-medium text-ink-100">{service.name}</div>
-                {service.description && <p className="mt-0.5 text-[10px] text-ink-500">{service.description}</p>}
-                {service.packages.length > 0 && (
-                  <ul className="mt-2 space-y-1">
-                    {service.packages.map((packageRow) => (
-                      <li key={packageRow.id} className="flex items-start justify-between gap-2 text-[10px]">
-                        <span className="text-ink-300">
-                          {packageRow.name}
-                          {packageRow.description && (
-                            <span className="block text-ink-500">{packageRow.description}</span>
-                          )}
-                        </span>
-                        <span className="shrink-0 rounded-md border border-ink-700 bg-ink-900 px-1.5 py-0.5 font-mono text-brand-200">
-                          {money(packageRow.price_cents, packageRow.currency)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className={`${panelClass} p-4`}>
-          <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
-            <ShieldCheck className="h-3.5 w-3.5 text-brand-400" /> Policies and FAQs
-          </h2>
-          <div className="mt-3 space-y-2">
-            {company.policies.map((policy) => (
-              <details key={policy.id} className="rounded-xl border border-ink-800 bg-ink-950/40 p-3">
-                <summary className="cursor-pointer text-[11px] font-medium text-ink-200">
-                  <span className="mr-1 rounded bg-ink-800 px-1 py-0.5 text-[8px] uppercase text-ink-400">
-                    {policy.kind}
-                  </span>
-                  {policy.title}
-                </summary>
-                <p className="mt-2 text-[10px] leading-relaxed text-ink-400">{policy.content}</p>
-              </details>
-            ))}
-            {company.policies.length === 0 && (
-              <p className="text-[10px] text-ink-500">No public policies are published.</p>
-            )}
-          </div>
-        </section>
-      </div>
-    </div>
-  );
-}
-
 function AssistantSection({
   session,
   initialPrompt,
@@ -396,33 +270,70 @@ function AssistantSection({
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([]);
   const [input, setInput] = useState(initialPrompt);
   const [busy, setBusy] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [lastRecommendations, setLastRecommendations] = useState<DiscoveryResponse['recommendations']>([]);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setInput(initialPrompt);
   }, [initialPrompt]);
 
+  useEffect(() => {
+    if (!busy) return;
+    const id = setInterval(() => setElapsed((value) => value + 1), 1000);
+    return () => clearInterval(id);
+  }, [busy]);
+
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
     const text = input.trim();
     if (!text || busy) return;
+    const history = messages.slice(-6).map((message) => ({
+      role: message.role,
+      content: message.content.slice(0, 4000),
+    }));
     setBusy(true);
+    setElapsed(0);
     setError(null);
+    setNotice(null);
     setMessages((current) => [...current, { role: 'user', content: text }]);
     setInput('');
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const result = await session.request<DiscoveryResponse>('/api/customer/discovery', {
-        method: 'POST',
-        body: JSON.stringify({ message: text }),
-      });
+      const result = await session.request<DiscoveryResponse>(
+        '/api/customer/discovery',
+        {
+          method: 'POST',
+          body: JSON.stringify({ message: text, history }),
+        },
+        { signal: controller.signal, timeoutMs: DEFAULT_DISCOVERY_TIMEOUT_MS },
+      );
       setMessages((current) => [...current, { role: 'assistant', content: result.answer }]);
       setLastRecommendations(result.recommendations);
     } catch (error: unknown) {
-      setError(errorText(error, 'The assistant could not answer right now.'));
+      if (error instanceof CustomerRequestAbortedError) {
+        setNotice('Request cancelled.');
+      } else {
+        setError(errorText(error, 'The assistant could not answer right now.'));
+      }
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
+  };
+
+  const cancel = () => {
+    abortRef.current?.abort();
   };
 
   return (
@@ -441,7 +352,7 @@ function AssistantSection({
         {messages.map((message, index) => (
           <div
             key={`${message.role}-${index}`}
-            className={`max-w-[85%] rounded-2xl px-3 py-2 text-[11px] leading-relaxed ${
+            className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-[11px] leading-relaxed ${
               message.role === 'user'
                 ? 'ml-auto bg-brand-500/15 text-brand-100'
                 : 'border border-ink-800 bg-ink-900/60 text-ink-200'
@@ -451,10 +362,19 @@ function AssistantSection({
           </div>
         ))}
         {busy && (
-          <div className="inline-flex items-center gap-1.5 text-[10px] text-ink-500">
-            <Loader2 className="h-3 w-3 animate-spin" /> Thinking with the company catalogue…
+          <div className="inline-flex items-center gap-2 text-[10px] text-ink-500">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            Thinking with the company catalogue… {elapsed}s
+            <button
+              type="button"
+              onClick={cancel}
+              className="inline-flex items-center gap-1 rounded-lg border border-ink-700 px-2 py-0.5 text-[9px] text-ink-300 hover:bg-ink-800 hover:text-ink-100"
+            >
+              <XCircle className="h-3 w-3" /> Cancel
+            </button>
           </div>
         )}
+        {notice && <p className="text-[10px] text-ink-400">{notice}</p>}
         {error && <p role="alert" className="text-[10px] text-rose-300">{error}</p>}
         {!busy && lastRecommendations.length > 0 && (
           <div className="flex flex-wrap gap-1.5 border-t border-ink-800 pt-2">
@@ -489,9 +409,11 @@ function AssistantSection({
 function AccountSection({
   session,
   onSupport,
+  onOpenOrders,
 }: {
   session: CustomerAuthSession;
   onSupport: (company: CompanySummary) => void;
+  onOpenOrders: () => void;
 }) {
   const relationships = useAsyncData(
     () => session.request<CustomerRelationship[]>('/api/customer/relationships'),
@@ -512,6 +434,19 @@ function AccountSection({
   }
   return (
     <div className="space-y-3">
+      <div className={`${panelClass} flex flex-wrap items-center justify-between gap-2 p-3`}>
+        <p className="text-[10px] leading-relaxed text-ink-400">
+          Your company relationships and purchase history. Orders and quotations live in a
+          dedicated tab.
+        </p>
+        <button
+          type="button"
+          onClick={onOpenOrders}
+          className="sp-btn-secondary px-2.5 py-1.5 text-[10px]"
+        >
+          <ClipboardList className="h-3 w-3" /> Open orders & quotes
+        </button>
+      </div>
       {rows.map((relationship) => (
         <RelationshipCard
           key={relationship.id}
@@ -596,6 +531,12 @@ function RelationshipCard({
   );
 }
 
+function orderItemLabel(order: CustomerOrder): string {
+  const first = order.items[0];
+  if (!first) return 'Order request';
+  return first.package_name ? `${first.package_name} (${first.service_name})` : first.service_name;
+}
+
 function SupportDrawer({
   session,
   company,
@@ -609,14 +550,26 @@ function SupportDrawer({
   const [input, setInput] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [streamText, setStreamText] = useState('');
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [verified, setVerified] = useState<boolean | null>(null);
+  const [activeOrder, setActiveOrder] = useState<CustomerOrder | null>(null);
+  const [orderBusy, setOrderBusy] = useState<string | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
     setMessages([]);
+    setInput('');
+    setStreamText('');
     setError(null);
+    setNotice(null);
     setVerified(null);
+    setActiveOrder(null);
+    setOrderError(null);
     void session
       .request<{ messages: SupportMessage[] }>(
         `/api/customer/companies/${company.id}/support/history`,
@@ -628,32 +581,63 @@ function SupportDrawer({
         /* history is optional; a new conversation starts empty */
       });
     void session
-      .request<CustomerRelationship[]>(`/api/customer/relationships`)
+      .request<CustomerRelationship[]>('/api/customer/relationships')
       .then((rows) => {
         const match = rows.find((row) => row.company_id === company.id);
-        if (active && match && !code) setCode(match.customer_code);
+        if (active && match) setCode(match.customer_code);
       })
       .catch(() => {
         /* code stays optional */
       });
+    void session
+      .request<CustomerOrderSummary[]>(`/api/customer/orders?company_id=${company.id}`)
+      .then(async (rows) => {
+        const candidate = rows.find((row) =>
+          ['draft', 'quotation_requested', 'quotation_sent', 'pending_payment'].includes(row.status),
+        );
+        if (!candidate) return null;
+        return session.request<CustomerOrder>(`/api/customer/orders/${candidate.id}`);
+      })
+      .then((order) => {
+        if (active && order) setActiveOrder(order);
+      })
+      .catch(() => {
+        /* the active-order card is optional */
+      });
     return () => {
       active = false;
+      abortRef.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company.id]);
+
+  useEffect(() => {
+    if (!busy) return;
+    const id = setInterval(() => setElapsed((value) => value + 1), 1000);
+    return () => clearInterval(id);
+  }, [busy]);
 
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
     const text = input.trim();
     if (!text || busy) return;
     setBusy(true);
+    setElapsed(0);
     setError(null);
-    const outgoing: SupportMessage = { role: 'user', content: text };
-    setMessages((current) => [...current, outgoing]);
+    setNotice(null);
+    setOrderError(null);
+    setStreamText('');
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setMessages((current) => [...current, { role: 'user', content: text }]);
     setInput('');
+    let collected = '';
+    let finished = false;
+    let doneEvent: SupportStreamEvent | null = null;
+    let streamError: string | null = null;
     try {
-      const result = await session.request<SupportResponse>(
-        `/api/customer/companies/${company.id}/support`,
+      await session.stream<SupportStreamEvent>(
+        `/api/customer/companies/${company.id}/support/stream`,
         {
           method: 'POST',
           body: JSON.stringify({
@@ -661,18 +645,129 @@ function SupportDrawer({
             customer_code: code.trim() || undefined,
           }),
         },
+        {
+          signal: controller.signal,
+          onEvent: (streamEvent) => {
+            if (streamEvent.type === 'meta') {
+              if (typeof streamEvent.verified === 'boolean') setVerified(streamEvent.verified);
+            } else if (streamEvent.type === 'delta') {
+              collected += streamEvent.content ?? '';
+              setStreamText(collected);
+            } else if (streamEvent.type === 'error') {
+              streamError = streamEvent.detail || 'The assistant could not answer right now.';
+            } else if (streamEvent.type === 'done') {
+              finished = true;
+              doneEvent = streamEvent;
+              if (typeof streamEvent.verified === 'boolean') setVerified(streamEvent.verified);
+              if (streamEvent.order) setActiveOrder(streamEvent.order);
+            }
+          },
+        },
       );
-      setVerified(result.verified);
-      setMessages((current) => [
-        ...current,
-        { role: 'assistant', content: result.response },
-      ]);
-    } catch (error: unknown) {
-      setError(errorText(error, 'Support is unavailable right now.'));
+      if (streamError) {
+        setError(streamError);
+        if (collected.trim()) {
+          setMessages((current) => [
+            ...current,
+            { role: 'assistant', content: `${collected.trim()}\n\n(Response interrupted.)` },
+          ]);
+        }
+        setStreamText('');
+        return;
+      }
+      const content = collected.trim();
+      if (!finished && !content) {
+        setError('The assistant returned no answer. Please try again.');
+        setStreamText('');
+        return;
+      }
+      if (content) {
+        setMessages((current) => [
+          ...current,
+          {
+            role: 'assistant',
+            content,
+            intent: doneEvent?.intent ?? null,
+            order_ref: doneEvent?.order?.order_ref ?? null,
+          },
+        ]);
+      }
+      setStreamText('');
+    } catch (caught: unknown) {
+      if (caught instanceof CustomerRequestAbortedError) {
+        if (collected.trim()) {
+          setMessages((current) => [
+            ...current,
+            {
+              role: 'assistant',
+              content: `${collected.trim()}\n\n(Request cancelled before completion.)`,
+            },
+          ]);
+        }
+        setNotice('Response cancelled.');
+      } else {
+        setError(errorText(caught, 'Support is unavailable right now.'));
+        if (collected.trim()) {
+          setMessages((current) => [
+            ...current,
+            { role: 'assistant', content: `${collected.trim()}\n\n(Response interrupted.)` },
+          ]);
+        }
+      }
+      setStreamText('');
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   };
+
+  const cancelStream = () => {
+    abortRef.current?.abort();
+  };
+
+  const actOnOrder = async (action: 'confirm' | 'cancel' | 'accept') => {
+    if (!activeOrder || orderBusy) return;
+    setOrderBusy(action);
+    setOrderError(null);
+    try {
+      let updated: CustomerOrder;
+      if (action === 'confirm') {
+        updated = await session.request<CustomerOrder>(
+          `/api/customer/orders/${activeOrder.id}/confirm`,
+          { method: 'POST' },
+        );
+      } else if (action === 'accept') {
+        updated = await session.request<CustomerOrder>(
+          `/api/customer/orders/${activeOrder.id}/accept-quotation`,
+          { method: 'POST' },
+        );
+      } else {
+        updated = await session.request<CustomerOrder>(
+          `/api/customer/orders/${activeOrder.id}/cancel`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ reason: 'Cancelled by customer in support chat.' }),
+          },
+        );
+      }
+      setActiveOrder(updated);
+      setNotice(
+        `${updated.order_ref} is now: ${statusLabel(updated.status)}. ${paymentLabel(updated.payment_status)}.`,
+      );
+    } catch (caught: unknown) {
+      setOrderError(errorText(caught, 'The order action failed. Please try again.'));
+    } finally {
+      setOrderBusy(null);
+    }
+  };
+
+  const showOrderCard =
+    activeOrder !== null &&
+    ['draft', 'quotation_requested', 'quotation_sent', 'pending_payment'].includes(
+      activeOrder.status,
+    );
+  const activeOrderQuoteBased =
+    activeOrder?.items.some((item) => item.is_quote_based) ?? false;
 
   return (
     <div className="fixed inset-0 z-[80] flex justify-end bg-ink-950/70 backdrop-blur-sm">
@@ -687,7 +782,10 @@ function SupportDrawer({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              abortRef.current?.abort();
+              onClose();
+            }}
             className="ml-auto rounded-lg border border-ink-700 px-2 py-1 text-[10px] text-ink-300 hover:bg-ink-800"
           >
             Close
@@ -695,24 +793,148 @@ function SupportDrawer({
         </header>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          {messages.length === 0 && (
+          {messages.length === 0 && !busy && (
             <p className="mx-auto max-w-sm py-8 text-center text-[11px] leading-relaxed text-ink-500">
-              Ask about services, pricing or an existing purchase. For purchase-specific
-              help, include the company-specific customer code shown in My companies.
+              Ask about services, pricing or an existing purchase, or say “order the Business Website
+              package” to prepare a draft. For purchase-specific help, include the company customer
+              code shown in My companies.
             </p>
           )}
           {messages.map((message, index) => (
             <div
               key={`${message.role}-${index}`}
-              className={`max-w-[88%] rounded-2xl px-3 py-2 text-[11px] leading-relaxed ${
+              className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-[11px] leading-relaxed ${
                 message.role === 'user'
                   ? 'ml-auto bg-brand-500/15 text-brand-100'
                   : 'border border-ink-800 bg-ink-900/60 text-ink-200'
               }`}
             >
               {message.content}
+              {message.order_ref && (
+                <div className="mt-1.5 font-mono text-[9px] text-brand-300">
+                  {message.order_ref}
+                </div>
+              )}
             </div>
           ))}
+          {busy && streamText && (
+            <div className="max-w-[88%] whitespace-pre-wrap rounded-2xl border border-ink-800 bg-ink-900/60 px-3 py-2 text-[11px] leading-relaxed text-ink-200">
+              {streamText}
+              <span className="ml-0.5 inline-block h-3 w-1 animate-pulse bg-brand-400 align-middle" />
+            </div>
+          )}
+          {busy && (
+            <div className="flex flex-wrap items-center gap-2 text-[10px] text-ink-500">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              {streamText
+                ? `Receiving answer… ${elapsed}s`
+                : `Contacting ${company.name} assistant… ${elapsed}s`}
+              <button
+                type="button"
+                onClick={cancelStream}
+                className="inline-flex items-center gap-1 rounded-lg border border-ink-700 px-2 py-0.5 text-[9px] text-ink-300 hover:bg-ink-800 hover:text-ink-100"
+              >
+                <XCircle className="h-3 w-3" /> Cancel
+              </button>
+            </div>
+          )}
+          {showOrderCard && activeOrder && (
+            <div className="rounded-xl border border-brand-500/25 bg-brand-500/5 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] text-brand-200">{activeOrder.order_ref}</span>
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[9px] ${statusClass(activeOrder.status)}`}
+                >
+                  {statusLabel(activeOrder.status)}
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] font-medium text-ink-100">
+                {orderItemLabel(activeOrder)}
+              </div>
+              <div className="mt-0.5 text-[10px] text-ink-400">
+                {activeOrder.status === 'draft' && (
+                  <>
+                    Draft only — nothing has been submitted or charged yet.{' '}
+                    {activeOrderQuoteBased
+                      ? 'Confirming submits a quotation request.'
+                      : 'Confirming submits the order request.'}
+                  </>
+                )}
+                {activeOrder.status === 'quotation_requested' &&
+                  'Quotation requested — waiting for the company to prepare a manual quotation. No payment has been taken.'}
+                {activeOrder.status === 'quotation_sent' && (
+                  <>
+                    Manual quotation:{' '}
+                    <span className="font-mono text-brand-200">
+                      {money(activeOrder.quotation_amount_cents ?? 0, activeOrder.currency)}
+                    </span>
+                    . Accepting moves it to manual/offline payment; no online payment is taken.
+                  </>
+                )}
+                {activeOrder.status === 'pending_payment' &&
+                  'Submitted — payment is manual/offline with the company. No online payment has been taken.'}
+              </div>
+              {activeOrder.quotation_notes && activeOrder.status === 'quotation_sent' && (
+                <p className="mt-2 whitespace-pre-wrap rounded-lg border border-ink-800 bg-ink-950/50 p-2 text-[10px] text-ink-300">
+                  {activeOrder.quotation_notes}
+                </p>
+              )}
+              <div className="mt-2 flex flex-wrap gap-2">
+                {activeOrder.status === 'draft' && (
+                  <button
+                    type="button"
+                    disabled={orderBusy !== null}
+                    onClick={() => void actOnOrder('confirm')}
+                    className="sp-btn-primary px-2.5 py-1.5 text-[10px]"
+                  >
+                    {orderBusy === 'confirm' ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-3 w-3" />
+                    )}
+                    Confirm and submit
+                  </button>
+                )}
+                {activeOrder.status === 'quotation_sent' && (
+                  <button
+                    type="button"
+                    disabled={orderBusy !== null}
+                    onClick={() => void actOnOrder('accept')}
+                    className="sp-btn-primary px-2.5 py-1.5 text-[10px]"
+                  >
+                    {orderBusy === 'accept' ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-3 w-3" />
+                    )}
+                    Accept quotation
+                  </button>
+                )}
+                {['draft', 'quotation_requested', 'quotation_sent', 'pending_payment'].includes(
+                  activeOrder.status,
+                ) && (
+                  <button
+                    type="button"
+                    disabled={orderBusy !== null}
+                    onClick={() => void actOnOrder('cancel')}
+                    className="sp-btn-secondary px-2.5 py-1.5 text-[10px]"
+                  >
+                    {orderBusy === 'cancel' ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <XCircle className="h-3 w-3" />
+                    )}
+                    {activeOrder.status === 'draft' ? 'Discard draft' : 'Cancel order'}
+                  </button>
+                )}
+              </div>
+              {orderError && (
+                <p role="alert" className="mt-2 text-[10px] text-rose-300">
+                  {orderError}
+                </p>
+              )}
+            </div>
+          )}
           {verified === true && (
             <p className="inline-flex items-center gap-1 rounded-full border border-brand-500/25 bg-brand-500/10 px-2 py-0.5 text-[9px] text-brand-300">
               <CheckCircle2 className="h-3 w-3" /> Customer code verified by the backend
@@ -723,12 +945,13 @@ function SupportDrawer({
               Customer code not verified. Purchase details stay hidden until it matches.
             </p>
           )}
-          {busy && (
-            <div className="inline-flex items-center gap-1.5 text-[10px] text-ink-500">
-              <Loader2 className="h-3 w-3 animate-spin" /> Contacting the company assistant…
-            </div>
-          )}
+          {notice && <p className="text-[10px] text-ink-400">{notice}</p>}
           {error && <p role="alert" className="text-[10px] text-rose-300">{error}</p>}
+          <p className="flex items-start gap-1 rounded-lg border border-ink-800/70 bg-ink-950/40 px-2 py-1.5 text-[9px] leading-relaxed text-ink-500">
+            <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0 text-ink-500" />
+            Answers use this company's catalogue and your verified records only. Order drafts need
+            your explicit confirmation; no online payment exists in this demo.
+          </p>
         </div>
 
         <form onSubmit={send} className="space-y-2 border-t border-ink-800 p-3">
@@ -745,31 +968,19 @@ function SupportDrawer({
               placeholder="Ask this company's support assistant…"
               className="min-w-0 flex-1 rounded-xl border border-ink-700 bg-ink-950/70 px-3 py-2 text-[11px] text-ink-100 placeholder-ink-500 outline-none focus:border-brand-400/60"
             />
-            <button type="submit" disabled={busy || !input.trim()} className="sp-btn-primary px-3 py-2 text-[10px]">
+            <button
+              type="submit"
+              disabled={busy || !input.trim()}
+              className="sp-btn-primary px-3 py-2 text-[10px]"
+            >
               <Send className="h-3.5 w-3.5" /> Send
             </button>
           </div>
+          <p className="text-[9px] leading-relaxed text-ink-500">
+            For example: “What does the Business Website package include?” or “Where is my order?”
+          </p>
         </form>
       </div>
-    </div>
-  );
-}
-
-function LoadingPanel({ label }: { label: string }) {
-  return (
-    <div className={`${panelClass} flex items-center justify-center gap-2 p-8 text-[11px] text-ink-400`}>
-      <Loader2 className="h-4 w-4 animate-spin text-brand-300" /> {label}
-    </div>
-  );
-}
-
-function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <div className={`${panelClass} flex flex-col items-center gap-2 p-6 text-center`}>
-      <p role="alert" className="text-[11px] text-rose-300">{message}</p>
-      <button type="button" onClick={onRetry} className="sp-btn-secondary px-3 py-1.5 text-[10px]">
-        Try again
-      </button>
     </div>
   );
 }

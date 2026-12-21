@@ -31,6 +31,10 @@ export interface CompanySummary {
   description?: string | null;
   industry?: string | null;
   founded_year?: number | null;
+  location?: string | null;
+  website?: string | null;
+  support_email?: string | null;
+  support_phone?: string | null;
   is_demo: boolean;
 }
 
@@ -48,6 +52,14 @@ export interface CompanyPackage {
   currency: string;
   service_id: number;
   service_name: string;
+  features: string[];
+  deliverables: string[];
+  duration?: string | null;
+  revisions?: string | null;
+  requirements: string[];
+  terms?: string | null;
+  pricing_note?: string | null;
+  is_quote_based: boolean;
 }
 
 export interface CompanyService {
@@ -55,7 +67,15 @@ export interface CompanyService {
   code: string;
   name: string;
   description?: string | null;
+  full_description?: string | null;
   category?: string | null;
+  features: string[];
+  deliverables: string[];
+  duration?: string | null;
+  requirements: string[];
+  terms?: string | null;
+  price_note?: string | null;
+  is_quote_based: boolean;
   packages: CompanyPackage[];
 }
 
@@ -66,10 +86,31 @@ export interface CompanyPolicy {
   content: string;
 }
 
+export interface CompanyTestimonial {
+  id: number;
+  author_name: string;
+  author_role?: string | null;
+  title: string;
+  content: string;
+  rating?: number | null;
+  is_demo: boolean;
+}
+
+export interface CompanyRequirementQuestion {
+  key: string;
+  label: string;
+  prompt: string;
+}
+
 export interface CompanyDetail extends CompanySummary {
+  about?: string | null;
+  mission?: string | null;
+  vision?: string | null;
   packages: CompanyPackage[];
   services: CompanyService[];
   policies: CompanyPolicy[];
+  testimonials: CompanyTestimonial[];
+  requirement_questions: CompanyRequirementQuestion[];
   demo_data: boolean;
 }
 
@@ -85,6 +126,7 @@ export interface DiscoveryResponse {
   answer: string;
   recommendations: DiscoveryRecommendation[];
   model?: string | null;
+  latency_ms?: number | null;
 }
 
 export interface CustomerRelationship {
@@ -123,12 +165,114 @@ export interface SupportResponse {
   conversation_id: string;
   company_id: number;
   company_name: string;
+  intent?: string | null;
+  order?: CustomerOrder | null;
+  model?: string | null;
+  latency_ms?: number | null;
+  actions?: string[];
 }
 
 export interface SupportMessage {
   role: string;
   content: string;
   created_at?: string | null;
+  intent?: string | null;
+  order_ref?: string | null;
+}
+
+export interface CustomerOrderItem {
+  id: number;
+  service_id?: number | null;
+  package_id?: number | null;
+  service_name: string;
+  package_name?: string | null;
+  quantity: number;
+  unit_price_cents: number;
+  line_total_cents: number;
+  currency: string;
+  duration?: string | null;
+  features: string[];
+  deliverables: string[];
+  is_quote_based: boolean;
+}
+
+export interface CustomerOrderEvent {
+  id: number;
+  actor_type: string;
+  event_type: string;
+  from_status?: string | null;
+  to_status?: string | null;
+  note?: string | null;
+  created_at?: string | null;
+}
+
+export interface CustomerOrder {
+  id: number;
+  order_ref: string;
+  company_id: number;
+  company_name: string;
+  status: string;
+  currency: string;
+  subtotal_cents: number;
+  total_cents: number;
+  requirements: Record<string, string | number | boolean | string[]>;
+  customer_notes?: string | null;
+  quotation_ref?: string | null;
+  quotation_amount_cents?: number | null;
+  quotation_notes?: string | null;
+  quotation_sent_at?: string | null;
+  payment_status: string;
+  submitted_at?: string | null;
+  confirmed_at?: string | null;
+  cancelled_at?: string | null;
+  completed_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  items: CustomerOrderItem[];
+  events: CustomerOrderEvent[];
+}
+
+export interface CustomerOrderSummary {
+  id: number;
+  order_ref: string;
+  company_id: number;
+  company_name: string;
+  status: string;
+  currency: string;
+  total_cents: number;
+  quotation_amount_cents?: number | null;
+  payment_status: string;
+  item_summary: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SupportStreamEvent {
+  type: 'meta' | 'delta' | 'done' | 'error';
+  content?: string;
+  conversation_id?: string;
+  intent?: string | null;
+  verified?: boolean;
+  order?: CustomerOrder | null;
+  model?: string | null;
+  latency_ms?: number | null;
+  actions?: string[];
+  code?: string;
+  detail?: string;
+}
+
+export class CustomerRequestTimeoutError extends Error {
+  constructor(message = 'The request took too long. Please try again.') {
+    super(message);
+    this.name = 'CustomerRequestTimeoutError';
+  }
+}
+
+export class CustomerRequestAbortedError extends Error {
+  constructor(message = 'Request cancelled.') {
+    super(message);
+    this.name = 'CustomerRequestAbortedError';
+  }
 }
 
 export type CustomerAuthStatus =
