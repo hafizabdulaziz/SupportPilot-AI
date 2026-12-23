@@ -362,15 +362,49 @@ def get_support_context(
         # may additionally constrain it, and a mismatch fails closed. Unknown
         # client-supplied identifiers must never silently fall back to an
         # arbitrary tenant.
-        resolved_company_id = None
+        order_company_id = None
         if payload.order_id:
-            order_obj = db.query(Order).filter(Order.order_id == payload.order_id).first()
-            if order_obj:
-                resolved_company_id = order_obj.company_id
-        if resolved_company_id is None and payload.customer_id:
-            cust_obj = db.query(Customer).filter(Customer.customer_id == payload.customer_id).first()
-            if cust_obj:
-                resolved_company_id = cust_obj.company_id
+            order_rows = (
+                db.query(Order)
+                .filter(Order.order_id == payload.order_id)
+                .limit(2)
+                .all()
+            )
+            if len(order_rows) > 1:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Ambiguous order identifier; include company context.",
+                )
+            if order_rows:
+                order_company_id = order_rows[0].company_id
+
+        customer_company_id = None
+        if payload.customer_id:
+            customer_rows = (
+                db.query(Customer)
+                .filter(Customer.customer_id == payload.customer_id)
+                .limit(2)
+                .all()
+            )
+            if len(customer_rows) > 1:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Ambiguous customer identifier; include company context.",
+                )
+            if customer_rows:
+                customer_company_id = customer_rows[0].company_id
+
+        if (
+            order_company_id is not None
+            and customer_company_id is not None
+            and order_company_id != customer_company_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Order and customer belong to different companies.",
+            )
+
+        resolved_company_id = order_company_id or customer_company_id
 
         if (payload.order_id or payload.customer_id) and resolved_company_id is None:
             logger.warning(

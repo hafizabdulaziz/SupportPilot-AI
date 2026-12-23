@@ -460,6 +460,48 @@ def test_cross_company_order_item_rejected():
     finally:
         db.close()
 
+def test_support_context_rejects_ambiguous_order_identifier_across_tenants():
+    db = SessionLocal()
+    try:
+        other = Company(name="Other Tenant", slug="other-tenant", status="active")
+        db.add(other)
+        db.flush()
+        db.add(
+            Customer(
+                company_id=other.id,
+                customer_id="CUST-OTHER",
+                name="Other Customer",
+            )
+        )
+        db.flush()
+        db.add(
+            Order(
+                company_id=other.id,
+                order_id="ORD-1042",  # same per-company id as the fixture order
+                customer_id="CUST-OTHER",
+                status="processing",
+                delivery_status="pending",
+                total_amount=10.0,
+                currency="USD",
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    response = client.post(
+        "/api/support/context",
+        headers={"X-API-Key": "test-secret-key"},
+        json={
+            "category": "order_issue",
+            "customer_message": "Check my order",
+            "order_id": "ORD-1042",
+        },
+    )
+    assert response.status_code == 400
+    assert "ambiguous" in response.json()["detail"].lower()
+
+
 def test_company_deletion_safety_soft_delete():
     db = SessionLocal()
     try:
@@ -542,10 +584,8 @@ def test_multi_tenant_isolation_company_a_and_b():
             "order_id": "ORD-BETA"
         }
     )
-    assert resp_cross.status_code == 200
-    data_cross = resp_cross.json()
-    assert data_cross["success"] is False
-    assert "mismatch" in data_cross["context"]["error"].lower() or "not found" in data_cross["context"]["error"].lower()
+    assert resp_cross.status_code == 400
+    assert "different companies" in resp_cross.json()["detail"].lower()
 
     # 4. Product inquiry isolation: Alpha product search should not return Beta products
     resp_prod_a = client.post(
