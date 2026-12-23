@@ -305,7 +305,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ request, canManage }) =>
                     </Badge>
                   </span>
                 }
-                description={`${detail.company_name} · created ${formatDate(detail.created_at)}`}
+                description={`${detail.company_name} · ${
+                  detail.customer_name || 'Customer'
+                }${detail.customer_email ? ` <${detail.customer_email}>` : ''} · created ${formatDate(
+                  detail.created_at,
+                )}`}
                 actions={
                   <span className="text-[10px] text-ink-400">
                     {PAYMENT_STATUS_LABELS[detail.payment_status] ?? humanize(detail.payment_status)}

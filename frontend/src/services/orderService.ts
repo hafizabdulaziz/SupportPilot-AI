@@ -40,6 +40,8 @@ export interface StaffOrder {
   order_ref: string;
   company_id: number;
   company_name: string;
+  customer_email?: string;
+  customer_name?: string;
   status: StaffOrderStatus;
   currency: string;
   subtotal_cents: number;

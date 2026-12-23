@@ -695,12 +695,21 @@ def serialize_order(
     db, order: CustomerOrder, *, include_events: bool = True
 ) -> dict:
     company = db.query(Company).filter(Company.id == order.company_id).first()
+    customer = (
+        db.query(CustomerAccount)
+        .filter(CustomerAccount.id == order.customer_account_id)
+        .first()
+    )
     items = order_items(db, order)
     data: Dict[str, Any] = {
         "id": order.id,
         "order_ref": order.order_ref,
         "company_id": order.company_id,
         "company_name": company.name if company else "",
+        # Staff need to know who requested the order. Customer-facing response
+        # models do not include these fields.
+        "customer_email": customer.email if customer else "",
+        "customer_name": customer.full_name if customer else "",
         "status": order.status,
         "currency": order.currency,
         "subtotal_cents": order.subtotal_cents,

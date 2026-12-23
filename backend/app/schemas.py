@@ -1362,6 +1362,8 @@ class StaffOrderNotesRequest(BaseModel):
 
 class StaffOrderOut(CustomerOrderOut):
     internal_notes: Optional[str] = None
+    customer_email: str = ""
+    customer_name: str = ""
 
 
 class StaffOrderListOut(BaseModel):
