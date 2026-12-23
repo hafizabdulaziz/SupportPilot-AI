@@ -7,11 +7,11 @@ scope always comes from the backend relationship rows, never from the browser.
 import logging
 from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, Security, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.auth_routes import _require_csrf, get_bearer_token
+from app.auth_routes import _require_csrf, bearer_scheme, get_bearer_token
 from app.config import settings
 from app.customers import accounts, orders as orders_module, relationships, sessions, support
 from app.customers.catalogue import (
@@ -129,7 +129,16 @@ def _account(context: dict) -> CustomerAccount:
 
 
 def _raise_account_error(exc: accounts.CustomerAccountError):
-    raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    headers = {}
+    if exc.code:
+        headers["X-Customer-Auth-Code"] = exc.code
+    if exc.retry_after is not None:
+        headers["Retry-After"] = str(int(exc.retry_after))
+    raise HTTPException(
+        status_code=exc.status_code,
+        detail=str(exc),
+        headers=headers or None,
+    )
 
 
 def _raise_relationship_error(exc: relationships.CustomerRelationshipError):
@@ -171,6 +180,7 @@ def register_customer(
     payload: CustomerRegisterRequest,
     db: Session = Depends(get_db),
 ):
+    _require_csrf(request, required=False)
     try:
         account = accounts.register_customer(
             db,
@@ -186,6 +196,7 @@ def register_customer(
         ),
         email=account.email,
         verification_required=True,
+        resend_cooldown_seconds=int(settings.customer_otp_resend_cooldown_seconds),
     )
 
 
@@ -197,15 +208,27 @@ def verify_customer_email(
     payload: CustomerVerifyEmailRequest,
     db: Session = Depends(get_db),
 ):
+    _require_csrf(request, required=False)
     try:
         account = accounts.verify_customer_email(
             db, email=payload.email, code=payload.code
         )
-        tokens = sessions.create_session(db, account)
     except accounts.CustomerAccountError as exc:
         _raise_account_error(exc)
+    try:
+        tokens = sessions.create_session(db, account)
     except sessions.CustomerAuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "customer.verify.failed reason=session_error error_type=%s",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is temporarily unavailable.",
+        )
     _set_refresh_cookie(response, tokens.refresh_token)
     return CustomerAuthResponse(access_token=tokens.access_token)
 
@@ -217,13 +240,15 @@ def resend_customer_code(
     payload: CustomerResendCodeRequest,
     db: Session = Depends(get_db),
 ):
+    _require_csrf(request, required=False)
     try:
         accounts.resend_verification(db, payload.email)
     except accounts.CustomerAccountError as exc:
         _raise_account_error(exc)
     # Same response for unknown/already-verified emails (no enumeration).
     return CustomerMessageResponse(
-        message="If an unverified account exists for this email, a new code has been sent."
+        message="If an unverified account exists for this email, a new code has been sent.",
+        resend_cooldown_seconds=int(settings.customer_otp_resend_cooldown_seconds),
     )
 
 
@@ -235,15 +260,27 @@ def login_customer(
     payload: CustomerLoginRequest,
     db: Session = Depends(get_db),
 ):
+    _require_csrf(request, required=False)
     try:
         account = accounts.login_customer(
             db, email=payload.email, password=payload.password
         )
-        tokens = sessions.create_session(db, account)
     except accounts.CustomerAccountError as exc:
         _raise_account_error(exc)
+    try:
+        tokens = sessions.create_session(db, account)
     except sessions.CustomerAuthError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "customer.login.failed reason=session_error error_type=%s",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is temporarily unavailable.",
+        )
     _set_refresh_cookie(response, tokens.refresh_token)
     logger.info("customer.login.succeeded customer_id=%s", account.id)
     return CustomerAuthResponse(access_token=tokens.access_token)
@@ -269,6 +306,16 @@ def refresh_customer_session(
     except sessions.CustomerAuthError as exc:
         _clear_refresh_cookie(response)
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "customer.refresh.failed reason=rotation_error error_type=%s",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is temporarily unavailable.",
+        )
     _set_refresh_cookie(response, tokens.refresh_token)
     return CustomerAuthResponse(access_token=tokens.access_token)
 
@@ -278,9 +325,33 @@ def refresh_customer_session(
 def logout_customer(
     request: Request,
     response: Response,
+    credentials=Security(bearer_scheme),
     db: Session = Depends(get_db),
 ):
-    sessions.logout_customer(db, request.cookies.get(_cookie_name()))
+    _require_csrf(request, required=False)
+    access_token: Optional[str] = None
+    if (
+        credentials is not None
+        and credentials.scheme.lower() == "bearer"
+        and credentials.credentials
+    ):
+        access_token = credentials.credentials
+    try:
+        sessions.logout_customer(
+            db,
+            request.cookies.get(_cookie_name()),
+            access_token=access_token,
+        )
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "customer.logout.failed reason=revocation_error error_type=%s",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is temporarily unavailable.",
+        )
     _clear_refresh_cookie(response)
     return CustomerMessageResponse(message="Signed out.")
 

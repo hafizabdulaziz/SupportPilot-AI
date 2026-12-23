@@ -8,12 +8,14 @@ SMTP is not configured, registration fails honestly and is rolled back.
 from __future__ import annotations
 
 import logging
+import math
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.config import settings
 from app.mail.errors import EmailDeliveryError
@@ -32,9 +34,18 @@ _DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(32))
 class CustomerAccountError(Exception):
     """Safe, user-facing customer account error."""
 
-    def __init__(self, message: str, status_code: int = 400) -> None:
+    def __init__(
+        self,
+        message: str,
+        status_code: int = 400,
+        *,
+        code: Optional[str] = None,
+        retry_after: Optional[int] = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.code = code
+        self.retry_after = retry_after
 
 
 def utcnow() -> datetime:
@@ -93,6 +104,36 @@ def _send_code(account: CustomerAccount, code: str) -> None:
     )
 
 
+def _resend_retry_after(db, account_id: int, now: Optional[datetime] = None) -> Optional[int]:
+    """Seconds remaining before another code may be requested, if any."""
+    latest = _latest_verification(db, account_id)
+    if latest is None or latest.created_at is None:
+        return None
+    cooldown = int(settings.customer_otp_resend_cooldown_seconds)
+    current = now or utcnow()
+    age = (current - latest.created_at).total_seconds()
+    if age >= cooldown:
+        return None
+    return max(1, math.ceil(cooldown - age))
+
+
+def _existing_account_error(db, account: CustomerAccount) -> CustomerAccountError:
+    """Returns the safe 409 error for an existing active or pending account."""
+    if account.is_active and account.email_verified_at is not None:
+        return CustomerAccountError(
+            "An account with this email already exists. Sign in instead.",
+            409,
+            code="account_exists",
+        )
+    return CustomerAccountError(
+        "An account with this email is awaiting verification. "
+        "Request a new code or sign in.",
+        409,
+        code="verification_pending",
+        retry_after=_resend_retry_after(db, account.id),
+    )
+
+
 def register_customer(
     db, *, full_name: str, email: str, password: str
 ) -> CustomerAccount:
@@ -109,15 +150,7 @@ def register_customer(
         .first()
     )
     if existing is not None:
-        if existing.is_active and existing.email_verified_at is not None:
-            raise CustomerAccountError(
-                "An account with this email already exists. Sign in instead.", 409
-            )
-        raise CustomerAccountError(
-            "An account with this email is awaiting verification. "
-            "Request a new code or sign in.",
-            409,
-        )
+        raise _existing_account_error(db, existing)
 
     account = CustomerAccount(
         email=normalized,
@@ -126,15 +159,70 @@ def register_customer(
         is_active=False,
     )
     db.add(account)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Two concurrent registrations can both pass the lookup above. The
+        # unique email constraint is the authority: roll back and return the
+        # same safe conflict response instead of leaking a 500.
+        db.rollback()
+        existing = (
+            db.query(CustomerAccount)
+            .filter(func.lower(CustomerAccount.email) == normalized)
+            .first()
+        )
+        if existing is not None:
+            raise _existing_account_error(db, existing)
+        raise CustomerAccountError(
+            "An account with this email could not be created. "
+            "Sign in or request a new code.",
+            409,
+        )
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error(
+            "customer.register.failed reason=flush_error error_type=%s",
+            type(exc).__name__,
+        )
+        raise CustomerAccountError(
+            "Registration is temporarily unavailable. Please try again.",
+            503,
+            code="registration_unavailable",
+        )
+
     code, _row = _new_verification(db, account)
     try:
         _send_code(account, code)
     except EmailDeliveryError as exc:
         # No account is left behind if its verification email cannot be sent.
         db.rollback()
-        raise CustomerAccountError(str(exc), 503)
-    db.commit()
+        raise CustomerAccountError(str(exc), 503, code="email_unavailable")
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = (
+            db.query(CustomerAccount)
+            .filter(func.lower(CustomerAccount.email) == normalized)
+            .first()
+        )
+        if existing is not None:
+            raise _existing_account_error(db, existing)
+        raise CustomerAccountError(
+            "An account with this email could not be created. Please try again.",
+            409,
+        )
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error(
+            "customer.register.failed reason=commit_error error_type=%s",
+            type(exc).__name__,
+        )
+        raise CustomerAccountError(
+            "Registration is temporarily unavailable. Please try again.",
+            503,
+            code="registration_unavailable",
+        )
     logger.info("customer.register.pending customer_id=%s", account.id)
     return account
 
@@ -154,14 +242,15 @@ def resend_verification(db, email: str) -> bool:
     if account is None or (account.is_active and account.email_verified_at is not None):
         return False
 
-    latest = _latest_verification(db, account.id)
     now = utcnow()
-    if latest is not None:
-        age = (now - latest.created_at).total_seconds()
-        if age < int(settings.customer_otp_resend_cooldown_seconds):
-            raise CustomerAccountError(
-                "Please wait before requesting another code.", 429
-            )
+    retry_after = _resend_retry_after(db, account.id, now)
+    if retry_after is not None:
+        raise CustomerAccountError(
+            "Please wait before requesting another code.",
+            429,
+            code="resend_cooldown",
+            retry_after=retry_after,
+        )
     hour_ago = now - timedelta(hours=1)
     sent_last_hour = (
         db.query(func.count(CustomerEmailVerification.id))
@@ -174,7 +263,9 @@ def resend_verification(db, email: str) -> bool:
     )
     if int(sent_last_hour) >= int(settings.customer_otp_max_sends_per_hour):
         raise CustomerAccountError(
-            "Too many verification codes requested. Try again later.", 429
+            "Too many verification codes requested. Try again later.",
+            429,
+            code="resend_limit",
         )
 
     code, _row = _new_verification(db, account)
@@ -182,10 +273,38 @@ def resend_verification(db, email: str) -> bool:
         _send_code(account, code)
     except EmailDeliveryError as exc:
         db.rollback()
-        raise CustomerAccountError(str(exc), 503)
-    db.commit()
+        raise CustomerAccountError(str(exc), 503, code="email_unavailable")
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error(
+            "customer.verification.resend_failed error_type=%s",
+            type(exc).__name__,
+        )
+        raise CustomerAccountError(
+            "Could not issue a verification code right now. Please try again.",
+            503,
+            code="verification_unavailable",
+        )
     logger.info("customer.verification.resent customer_id=%s", account.id)
     return True
+
+
+def _commit_verification(db) -> None:
+    try:
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error(
+            "customer.verification.failed reason=commit_error error_type=%s",
+            type(exc).__name__,
+        )
+        raise CustomerAccountError(
+            "Verification is temporarily unavailable. Please try again.",
+            503,
+            code="verification_unavailable",
+        )
 
 
 def verify_customer_email(db, *, email: str, code: str) -> CustomerAccount:
@@ -196,28 +315,49 @@ def verify_customer_email(db, *, email: str, code: str) -> CustomerAccount:
         .first()
     )
     if account is None:
-        raise CustomerAccountError("The verification code is invalid or expired.", 400)
+        raise CustomerAccountError(
+            "The verification code is invalid or expired.", 400, code="otp_invalid"
+        )
     if account.is_active and account.email_verified_at is not None:
-        raise CustomerAccountError("This email is already verified. Please sign in.", 409)
+        raise CustomerAccountError(
+            "This email is already verified. Please sign in.",
+            409,
+            code="account_exists",
+        )
 
     row = _latest_verification(db, account.id, lock=True)
     if row is None:
-        raise CustomerAccountError("The verification code is invalid or expired.", 400)
+        raise CustomerAccountError(
+            "The verification code is invalid or expired.", 400, code="otp_invalid"
+        )
     now = utcnow()
     if row.expires_at <= now:
         raise CustomerAccountError(
-            "The verification code has expired. Request a new code.", 400
+            "The verification code has expired. Request a new code.",
+            400,
+            code="otp_expired",
         )
     if row.attempts >= row.max_attempts:
         raise CustomerAccountError(
-            "Too many incorrect attempts. Request a new code.", 429
+            "Too many incorrect attempts. Request a new code.",
+            429,
+            code="otp_attempts_exceeded",
         )
     if not verify_password((code or "").strip(), row.code_hash):
         row.attempts += 1
         if row.attempts >= row.max_attempts:
-            row.consumed_at = now
-        db.commit()
-        raise CustomerAccountError("The verification code is invalid or expired.", 400)
+            # Keep the exhausted row unconsumed so resend cooldown still
+            # applies and repeated attempts report the attempt limit clearly.
+            _commit_verification(db)
+            raise CustomerAccountError(
+                "Too many incorrect attempts. Request a new code.",
+                429,
+                code="otp_attempts_exceeded",
+            )
+        _commit_verification(db)
+        raise CustomerAccountError(
+            "The verification code is invalid or expired.", 400, code="otp_invalid"
+        )
 
     row.consumed_at = now
     db.query(CustomerEmailVerification).filter(
@@ -226,7 +366,7 @@ def verify_customer_email(db, *, email: str, code: str) -> CustomerAccount:
     ).update({CustomerEmailVerification.consumed_at: now}, synchronize_session=False)
     account.is_active = True
     account.email_verified_at = now
-    db.commit()
+    _commit_verification(db)
     logger.info("customer.email.verified customer_id=%s", account.id)
     return account
 
@@ -240,11 +380,18 @@ def login_customer(db, *, email: str, password: str) -> CustomerAccount:
     )
     if account is None:
         verify_password(password, _DUMMY_PASSWORD_HASH)
-        raise CustomerAccountError("Invalid email or password.", 401)
+        raise CustomerAccountError(
+            "Invalid email or password.", 401, code="invalid_credentials"
+        )
     if not verify_password(password, account.hashed_password):
-        raise CustomerAccountError("Invalid email or password.", 401)
+        raise CustomerAccountError(
+            "Invalid email or password.", 401, code="invalid_credentials"
+        )
     if not account.is_active or account.email_verified_at is None:
         raise CustomerAccountError(
-            "Please verify your email address before signing in.", 403
+            "Please verify your email address before signing in.",
+            403,
+            code="verification_required",
+            retry_after=_resend_retry_after(db, account.id),
         )
     return account

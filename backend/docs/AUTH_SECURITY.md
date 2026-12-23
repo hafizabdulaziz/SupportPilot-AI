@@ -113,8 +113,20 @@ Non-browser refresh clients must send an allowed `Origin` header.
 * Storage is in-memory per process by default. Multi-worker/container
   deployments must set `RATE_LIMIT_STORAGE_URI` (e.g. a self-hosted Redis) so
   limits are shared. In-memory storage is not presented as distributed.
-* `TRUST_PROXY_HEADERS` must stay `false` unless the API is behind a trusted
-  proxy that **overwrites** `X-Forwarded-For`.
+* `TRUST_PROXY_HEADERS` only when the API is behind a trusted proxy that
+  authenticates/restricts the peer and safely handles `X-Forwarded-For`.
+  `TRUSTED_PROXY_IPS` must list that proxy's IP/CIDR; forwarded entries from
+  other peers are ignored and the chain is resolved right-to-left.
+* The Compose topology is same-origin behind the bundled nginx proxy on the
+  private Docker network, so `docker-compose.yml` defaults
+  `TRUST_PROXY_HEADERS=true` and `TRUSTED_PROXY_IPS=172.16.0.0/12`. Without
+  this, every browser would share the nginx container address and one auth
+  rate-limit bucket. Operators exposing the backend directly must leave proxy
+  trust disabled.
+* Customer auth routes use the same limiter with per-route scopes
+  (`key_style="url"`), so login and registration do not consume each other's
+  buckets; resend cooldowns and per-email send caps are enforced in addition
+  to the IP limit.
 
 ## Logout
 
@@ -123,6 +135,14 @@ access-token records for the user in a single transaction, then clears the
 cookie. It is idempotent (a second logout with an already-revoked token succeeds).
 Atomic rollback is tested: if revocation fails, nothing is committed and the
 session remains usable.
+
+Customer logout is session-scoped and revokes the session identified by the
+HttpOnly refresh cookie and/or the bearer access token (verified signature,
+`ptype=customer`, registered `jti` and `csid` matching the session). Unknown,
+expired or missing credentials still return success and clear the cookie
+without disclosing whether a session existed. See
+`backend/docs/CUSTOMER_PLATFORM.md` for the customer auth error codes, OTP
+recovery flow and frontend session-restoration marker.
 
 ## JWT configuration
 

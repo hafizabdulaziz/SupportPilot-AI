@@ -19,7 +19,7 @@ from app.config import settings
 from app.customers import accounts as accounts_module
 from app.customers import relationships, support as support_module
 from app.customers.catalogue import load_catalogue
-from app.database import Base, SessionLocal, engine
+from app.database import Base, SessionLocal, engine, get_db
 from app.demo_seed import seed_demo_data
 from app.discovery import assistant as discovery_assistant_module
 from app.discovery.service import match_companies
@@ -324,6 +324,7 @@ def test_registration_requires_email_configuration_and_leaves_no_partial_account
     )
     response = register()
     assert response.status_code == 503, response.text
+    assert response.headers.get("X-Customer-Auth-Code") == "email_unavailable"
     assert "email" in response.json()["detail"].lower()
     db = SessionLocal()
     try:
@@ -367,6 +368,238 @@ def test_register_verify_login_and_single_use_otp(mailbox):
 def test_registration_passes_the_registered_name_to_the_mailer(mailbox):
     assert register(name="Abdul Aziz").status_code == 201
     assert mailbox.sent[0]["full_name"] == "Abdul Aziz"
+    assert mailbox.sent[0]["ttl"] == 15
+
+
+class _SkipFirstAccountLookupSession:
+    """Simulates the race window between the existence check and INSERT."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self._skipped = False
+
+    def query(self, *entities, **kwargs):
+        query = self._inner.query(*entities, **kwargs)
+        if not self._skipped and entities and entities[0] is CustomerAccount:
+            self._skipped = True
+            return query.filter(CustomerAccount.id == -1)
+        return query
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def test_concurrent_duplicate_registration_returns_safe_409_not_500(mailbox):
+    assert register().status_code == 201
+    assert len(mailbox.sent) == 1
+
+    real_db = SessionLocal()
+    racing = _SkipFirstAccountLookupSession(real_db)
+
+    def override_get_db():
+        yield racing
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        response = register()
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        real_db.close()
+
+    assert response.status_code == 409, response.text
+    assert response.headers.get("X-Customer-Auth-Code") == "verification_pending"
+    assert "verify" in response.json()["detail"].lower() or "verification" in response.json()["detail"].lower()
+    # The losing request must not send another code or leave partial state.
+    assert len(mailbox.sent) == 1
+    db = SessionLocal()
+    try:
+        assert db.query(CustomerAccount).count() == 1
+        assert db.query(CustomerEmailVerification).count() == 1
+    finally:
+        db.close()
+
+
+def test_duplicate_active_registration_race_returns_account_exists(mailbox):
+    assert register().status_code == 201
+    assert verify("new.customer@example.com", latest_code(mailbox)).status_code == 200
+
+    real_db = SessionLocal()
+    racing = _SkipFirstAccountLookupSession(real_db)
+
+    def override_get_db():
+        yield racing
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        response = register()
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        real_db.close()
+
+    assert response.status_code == 409, response.text
+    assert response.headers.get("X-Customer-Auth-Code") == "account_exists"
+    assert "already exists" in response.json()["detail"].lower()
+
+
+def test_customer_auth_mutations_validate_origin_when_present(mailbox):
+    assert register().status_code == 201
+    assert len(mailbox.sent) == 1
+
+    bad_register = client.post(
+        "/api/customer/auth/register",
+        headers={"Origin": "https://evil.example"},
+        json={
+            "full_name": "Other Customer",
+            "email": "other.customer@example.com",
+            "password": PASSWORD,
+        },
+    )
+    assert bad_register.status_code == 403
+    assert len(mailbox.sent) == 1
+
+    bad_login = client.post(
+        "/api/customer/auth/login",
+        headers={"Origin": "https://evil.example"},
+        json={"email": "new.customer@example.com", "password": PASSWORD},
+    )
+    assert bad_login.status_code == 403
+
+    assert verify("new.customer@example.com", latest_code(mailbox)).status_code == 200
+    good_login = client.post(
+        "/api/customer/auth/login",
+        headers=ORIGIN_HEADERS,
+        json={"email": "new.customer@example.com", "password": PASSWORD},
+    )
+    assert good_login.status_code == 200, good_login.text
+
+
+def test_logout_without_credentials_is_idempotent_and_clears_cookie():
+    for _ in range(2):
+        out = client.post("/api/customer/auth/logout", headers=ORIGIN_HEADERS)
+        assert out.status_code == 200, out.text
+        set_cookie = out.headers.get("set-cookie", "").lower()
+        assert set_cookie.startswith(settings.customer_refresh_cookie_name.lower() + "=")
+        assert "max-age=0" in set_cookie
+
+
+def test_login_and_registration_have_independent_rate_limit_buckets(mailbox):
+    # The route decorators captured AUTH_RATE_LIMIT_PER_MINUTE=5 at import.
+    auth_routes.auth_limiter.reset()
+    for _ in range(5):
+        attempt = client.post(
+            "/api/customer/auth/login",
+            json={"email": "nobody@example.com", "password": PASSWORD},
+        )
+        assert attempt.status_code == 401
+    limited = client.post(
+        "/api/customer/auth/login",
+        json={"email": "nobody@example.com", "password": PASSWORD},
+    )
+    assert limited.status_code == 429
+    # Exhausting the login bucket must not consume the registration bucket.
+    created = register("bucket.customer@example.com", "Bucket Customer")
+    assert created.status_code == 201, created.text
+
+
+def test_pending_registration_and_unverified_login_return_recovery_codes(mailbox):
+    created = register()
+    assert created.status_code == 201, created.text
+    assert "resend_cooldown_seconds" in created.json()
+
+    duplicate = register()
+    assert duplicate.status_code == 409
+    assert duplicate.headers.get("X-Customer-Auth-Code") == "verification_pending"
+
+    login_response = client.post(
+        "/api/customer/auth/login",
+        json={"email": "new.customer@example.com", "password": PASSWORD},
+    )
+    assert login_response.status_code == 403
+    assert login_response.headers.get("X-Customer-Auth-Code") == "verification_required"
+
+    assert verify("new.customer@example.com", latest_code(mailbox)).status_code == 200
+    active_duplicate = register()
+    assert active_duplicate.status_code == 409
+    assert active_duplicate.headers.get("X-Customer-Auth-Code") == "account_exists"
+
+
+def test_pending_recovery_includes_resend_cooldown_header(mailbox, monkeypatch):
+    monkeypatch.setattr(settings, "customer_otp_resend_cooldown_seconds", 60)
+    assert register().status_code == 201
+
+    duplicate = register()
+    assert duplicate.status_code == 409
+    assert duplicate.headers.get("X-Customer-Auth-Code") == "verification_pending"
+    duplicate_retry = int(duplicate.headers.get("Retry-After"))
+    assert 1 <= duplicate_retry <= 60
+
+    unverified_login = client.post(
+        "/api/customer/auth/login",
+        json={"email": "new.customer@example.com", "password": PASSWORD},
+    )
+    assert unverified_login.status_code == 403
+    assert unverified_login.headers.get("X-Customer-Auth-Code") == "verification_required"
+    login_retry = int(unverified_login.headers.get("Retry-After"))
+    assert 1 <= login_retry <= 60
+
+
+def test_registration_transaction_failure_rolls_back_without_leaking_details(
+    mailbox, monkeypatch
+):
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session as OrmSession
+
+    def failing_commit(self):
+        raise OperationalError(
+            "INSERT", {}, Exception("simulated-database-detail")
+        )
+
+    with monkeypatch.context() as m:
+        m.setattr(OrmSession, "commit", failing_commit)
+        response = register()
+    assert response.status_code == 503, response.text
+    assert response.headers.get("X-Customer-Auth-Code") == "registration_unavailable"
+    assert "simulated-database-detail" not in response.text
+    assert "registration is temporarily unavailable" in response.json()["detail"].lower()
+    assert len(mailbox.sent) == 1
+
+    db = SessionLocal()
+    try:
+        assert db.query(CustomerAccount).count() == 0
+        assert db.query(CustomerEmailVerification).count() == 0
+    finally:
+        db.close()
+
+
+def test_login_session_commit_failure_returns_safe_503(mailbox, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session as OrmSession
+
+    assert register().status_code == 201
+    assert verify("new.customer@example.com", latest_code(mailbox)).status_code == 200
+    client.cookies.clear()
+
+    def failing_commit(self):
+        raise OperationalError(
+            "INSERT", {}, Exception("simulated-session-detail")
+        )
+
+    with monkeypatch.context() as m:
+        m.setattr(OrmSession, "commit", failing_commit)
+        response = client.post(
+            "/api/customer/auth/login",
+            json={"email": "new.customer@example.com", "password": PASSWORD},
+        )
+    assert response.status_code == 503, response.text
+    assert "simulated-session-detail" not in response.text
+    assert "access_token" not in response.json()
+    assert "set-cookie" not in {k.lower() for k in response.headers.keys()}
+
+    retry = client.post(
+        "/api/customer/auth/login",
+        json={"email": "new.customer@example.com", "password": PASSWORD},
+    )
+    assert retry.status_code == 200, retry.text
 
 
 def test_duplicate_email_is_rejected_before_and_after_verification(mailbox):
@@ -401,19 +634,31 @@ def test_otp_incorrect_attempts_are_limited(mailbox):
         db.commit()
     finally:
         db.close()
-    for _ in range(2):
-        assert verify("new.customer@example.com", "000000").status_code == 400
+    for attempt in range(2):
+        wrong = verify("new.customer@example.com", "000000")
+        if attempt == 0:
+            assert wrong.status_code == 400
+            assert wrong.headers.get("X-Customer-Auth-Code") == "otp_invalid"
+        else:
+            assert wrong.status_code == 429
+            assert wrong.headers.get("X-Customer-Auth-Code") == "otp_attempts_exceeded"
     # Even the correct code is now rejected; a new code is required.
-    assert verify("new.customer@example.com", latest_code(mailbox)).status_code == 400
+    locked = verify("new.customer@example.com", latest_code(mailbox))
+    assert locked.status_code == 429
+    assert locked.headers.get("X-Customer-Auth-Code") == "otp_attempts_exceeded"
 
 
 def test_otp_resend_cooldown_hourly_limit_and_old_code_invalidated(mailbox, monkeypatch):
     monkeypatch.setattr(settings, "customer_otp_resend_cooldown_seconds", 60)
     assert register().status_code == 201
     old_code = latest_code(mailbox)
-    assert client.post(
+    early = client.post(
         "/api/customer/auth/resend-code", json={"email": "new.customer@example.com"}
-    ).status_code == 429
+    )
+    assert early.status_code == 429
+    assert early.headers.get("X-Customer-Auth-Code") == "resend_cooldown"
+    retry_after = int(early.headers.get("Retry-After"))
+    assert 1 <= retry_after <= 60
 
     db = SessionLocal()
     try:
@@ -460,6 +705,13 @@ def test_resend_email_failure_is_honest(mailbox, monkeypatch):
         "/api/customer/auth/resend-code", json={"email": "new.customer@example.com"}
     )
     assert response.status_code == 503
+    assert response.headers.get("X-Customer-Auth-Code") == "email_unavailable"
+    db = SessionLocal()
+    try:
+        # Failed resend is rolled back: no extra verification row is left.
+        assert db.query(CustomerEmailVerification).count() == 1
+    finally:
+        db.close()
 
 
 def test_unverified_customer_cannot_login(mailbox):
@@ -484,6 +736,42 @@ def test_otp_is_never_written_to_logs_or_api_responses(mailbox, caplog):
 # ---------------------------------------------------------------------------
 # Refresh-token rotation and logout
 # ---------------------------------------------------------------------------
+
+
+def test_otp_specific_error_codes_for_expiry_and_attempt_limit(mailbox, monkeypatch):
+    monkeypatch.setattr(settings, "customer_otp_resend_cooldown_seconds", 60)
+    assert register().status_code == 201
+    db = SessionLocal()
+    try:
+        row = db.query(CustomerEmailVerification).one()
+        row.max_attempts = 1
+        db.commit()
+    finally:
+        db.close()
+    wrong = verify("new.customer@example.com", "000000")
+    assert wrong.status_code == 429
+    assert wrong.headers.get("X-Customer-Auth-Code") == "otp_attempts_exceeded"
+    locked = verify("new.customer@example.com", latest_code(mailbox))
+    assert locked.status_code == 429
+    assert locked.headers.get("X-Customer-Auth-Code") == "otp_attempts_exceeded"
+    # The exhausted code still enforces the resend cooldown.
+    early = client.post(
+        "/api/customer/auth/resend-code", json={"email": "new.customer@example.com"}
+    )
+    assert early.status_code == 429
+    assert early.headers.get("X-Customer-Auth-Code") == "resend_cooldown"
+    db = SessionLocal()
+    try:
+        row = db.query(CustomerEmailVerification).one()
+        row.expires_at = _utcnow() - timedelta(minutes=1)
+        row.attempts = 0
+        row.consumed_at = None
+        db.commit()
+    finally:
+        db.close()
+    expired = verify("new.customer@example.com", latest_code(mailbox))
+    assert expired.status_code == 400
+    assert expired.headers.get("X-Customer-Auth-Code") == "otp_expired"
 
 
 def test_customer_refresh_rotation_reuse_detection_and_logout(mailbox):
@@ -513,6 +801,49 @@ def test_customer_refresh_rotation_reuse_detection_and_logout(mailbox):
     )
     assert after.status_code == 401
     assert client.post("/api/customer/auth/logout").status_code == 200
+
+
+def test_logout_revokes_session_via_bearer_and_cookie_and_clears_cookie(mailbox):
+    assert register().status_code == 201
+    verified = verify("new.customer@example.com", latest_code(mailbox))
+    assert verified.status_code == 200, verified.text
+    token = verified.json()["access_token"]
+    assert client.get("/api/customer/auth/me", headers=auth(token)).status_code == 200
+
+    out = client.post("/api/customer/auth/logout", headers={**ORIGIN_HEADERS, **auth(token)})
+    assert out.status_code == 200, out.text
+    assert out.headers.get("set-cookie", "").lower().startswith(
+        settings.customer_refresh_cookie_name.lower() + "="
+    )
+    assert client.get("/api/customer/auth/me", headers=auth(token)).status_code == 401
+    assert client.post("/api/customer/auth/refresh", headers=ORIGIN_HEADERS).status_code == 401
+
+
+def test_logout_with_bearer_only_revokes_the_session(mailbox):
+    assert register().status_code == 201
+    verified = verify("new.customer@example.com", latest_code(mailbox))
+    assert verified.status_code == 200, verified.text
+    token = verified.json()["access_token"]
+    client.cookies.clear()
+    out = client.post("/api/customer/auth/logout", headers={**ORIGIN_HEADERS, **auth(token)})
+    assert out.status_code == 200, out.text
+    assert client.get("/api/customer/auth/me", headers=auth(token)).status_code == 401
+
+
+def test_logout_rejects_disallowed_origin_and_keeps_session(mailbox):
+    assert register().status_code == 201
+    verified = verify("new.customer@example.com", latest_code(mailbox))
+    token = verified.json()["access_token"]
+    bad = client.post(
+        "/api/customer/auth/logout",
+        headers={**auth(token), "Origin": "https://evil.example"},
+    )
+    assert bad.status_code == 403
+    assert client.get("/api/customer/auth/me", headers=auth(token)).status_code == 200
+    client.cookies.clear()
+    assert client.post(
+        "/api/customer/auth/logout", headers={**ORIGIN_HEADERS, **auth(token)}
+    ).status_code == 200
 
 
 # ---------------------------------------------------------------------------

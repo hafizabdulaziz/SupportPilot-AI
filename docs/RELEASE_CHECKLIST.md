@@ -308,6 +308,8 @@ References: `backend/docs/BACKUP_AND_RECOVERY.md` and
 | Stack will not start in production | Inspect startup validation errors. Set `APP_ENV=production`, `COOKIE_SECURE=true`, explicit `CORS_ORIGINS`, strong `JWT_SECRET`, valid `INTEGRATION_ENCRYPTION_KEY`, non-empty `TRUSTED_PROXY_IPS` if trusting proxy headers, and valid `RATE_LIMIT_STORAGE_URI`. |
 | `/health/ready` returns `503` | Check database reachability/credentials; confirm `alembic current` equals the shipped head (`d4e5f6a7b8c9`) and the migrate service succeeded. If an existing schema predates the later revisions, back up then `alembic stamp db205ce4fdf1` and `alembic upgrade head`; only run `alembic stamp head` when all head tables/columns already exist. Avoid reserved characters in `POSTGRES_PASSWORD` unless URL-safe/percent-encoded. |
 | Migrate container fails/exits non-zero | Read `docker compose ... logs migrate`; check DB health first. Never delete volumes or run destructive SQL to "fix" migration state; restore from backup or coordinate a reviewed migration. |
+| Login/registration returns `429` | Confirm `TRUST_PROXY_HEADERS=true` with the proxy CIDR in `TRUSTED_PROXY_IPS` so clients are not sharing one proxy IP bucket; login and signup buckets are separate per endpoint. Respect `Retry-After` / `X-Customer-Auth-Code`. |
+| Customer OTP screen resend disabled / expired code | Wait for the cooldown countdown (or `Retry-After`), request a new code, and enter the latest six-digit email code. If signup said verification pending, continue on the verification screen with the same email. |
 | Rate-limited endpoints return `503` | Shared Redis/Valkey is unreachable or misconfigured (`RATE_LIMIT_REQUIRE_SHARED_STORAGE=true`). Check `docker compose ... ps redis`, Redis health/credentials/TLS; fail-closed behavior is intentional. |
 | Login succeeds but refresh/logout/cookies fail | Confirm HTTPS in production, `COOKIE_SECURE=true`, exact browser `Origin` in `CORS_ORIGINS`, no `Domain` on `__Host-` cookie, and proxy forwards `Host`/`Origin` properly. Do not weaken production cookie policy. |
 | `401` after logout/refresh | Expected: logout revokes all user sessions/access tokens; refresh rotates and reuse revokes the session family. Sign in again. |
@@ -437,9 +439,20 @@ error responses.
   `SMTP_FROM_EMAIL`, TLS/SSL and credentials as needed) before enabling
   self-service customer signup. Without it, registration returns an honest
   `503` configuration error.
+- [x] **[Verified locally]** Registration-end-to-end auth lifecycle regression
+  coverage: race-safe duplicate signup (`409 account_exists` /
+  `verification_pending`), pending-verification login recovery, OTP expiry and
+  attempt-limit errors, resend cooldown/`Retry-After`, email failure rollback
+  (`503 email_unavailable`), independent login/signup rate-limit buckets,
+  Origin checks, refresh rejection for unverified accounts, bearer/cookie
+  logout revocation, persistent session restoration and failed-logout marker.
 - [x] **[Verified locally]** Optional Mailpit Compose profile
   (`--profile mail-testing`; web UI `127.0.0.1:8025`, SMTP `1025`) captures OTP
   emails in development without a real SMTP account and is excluded from the
   normal stack.
+- [x] **[Verified locally]** Customer entry recovery UX: an unverified login
+  or duplicate signup moves to the verification screen, failed resends show
+  the cooldown countdown from backend metadata, duplicate submits are blocked,
+  and explicit logout prevents a surviving cookie from restoring the session.
 - [ ] **[Operator]** Run `python seed_customer_demo.py` in the backend
   environment if the five demonstration companies should be present.

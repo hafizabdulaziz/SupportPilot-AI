@@ -23,10 +23,25 @@ export interface CustomerStreamOptions {
   idleTimeoutMs?: number;
 }
 
+export type CustomerMarkerStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** Non-secret local marker so a failed server logout still blocks restoration. */
+export const CUSTOMER_LOGGED_OUT_MARKER_KEY = 'supportpilot.customer.logged-out';
+
 export class CustomerAuthError extends Error {
-  constructor(message: string) {
+  public readonly code?: string;
+  public readonly retryAfterSeconds?: number;
+
+  constructor(
+    message: string,
+    options: { code?: string | null; retryAfterSeconds?: number | null } = {},
+  ) {
     super(message);
     this.name = 'CustomerAuthError';
+    if (options.code) this.code = options.code;
+    if (typeof options.retryAfterSeconds === 'number' && Number.isFinite(options.retryAfterSeconds)) {
+      this.retryAfterSeconds = Math.max(0, Math.ceil(options.retryAfterSeconds));
+    }
   }
 }
 
@@ -35,15 +50,39 @@ export function customerFriendlyError(error: unknown, fallback: string): string 
   if (error instanceof CustomerAuthError) return error.message;
   if (error instanceof CustomerRequestTimeoutError) return error.message;
   if (error instanceof ApiError) {
-    if (error.status === 429) return 'Too many attempts. Please try again shortly.';
+    if (error.status === 429) {
+      if (
+        error.code === 'resend_cooldown' ||
+        error.code === 'resend_limit' ||
+        error.code === 'otp_attempts_exceeded'
+      ) {
+        return error.message || 'Too many attempts. Please try again shortly.';
+      }
+      return 'Too many attempts. Please try again shortly.';
+    }
     if (error.status === 503) return 'Email or AI service is temporarily unavailable.';
     if (error.status === 401) return 'Invalid email or password.';
+    if (error.status === 403) return error.message || fallback;
+    if (error.status === 409) return error.message || fallback;
+    if (error.status >= 500) return 'Something went wrong. Please try again shortly.';
     return error.message || fallback;
   }
   if (error instanceof NetworkError) {
     return 'Unable to connect to the server. Check your connection and try again.';
   }
   return fallback;
+}
+
+function asCustomerAuthError(error: unknown, fallback: string): CustomerAuthError {
+  if (error instanceof CustomerAuthError) return error;
+  const message = customerFriendlyError(error, fallback);
+  if (error instanceof ApiError) {
+    return new CustomerAuthError(message, {
+      code: error.code,
+      retryAfterSeconds: error.retryAfterSeconds,
+    });
+  }
+  return new CustomerAuthError(message);
 }
 
 function isAbortError(error: unknown): boolean {
@@ -106,10 +145,58 @@ export class CustomerAuthSession {
   private readonly listeners = new Set<Listener>();
   private refreshInFlight: Promise<string | null> | null = null;
   private hydrateInFlight: Promise<void> | null = null;
+  private actionInFlight = false;
+  private logoutInFlight: Promise<void> | null = null;
+  private loggedOutInMemory = false;
+  private readonly markerStorage: CustomerMarkerStorage | null;
   private readonly api: CustomerApi;
 
-  constructor(api: CustomerApi) {
+  constructor(
+    api: CustomerApi,
+    options: { storage?: CustomerMarkerStorage | null } = {},
+  ) {
     this.api = api;
+    if (options.storage !== undefined) {
+      this.markerStorage = options.storage;
+    } else {
+      try {
+        this.markerStorage =
+          typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null;
+      } catch {
+        this.markerStorage = null;
+      }
+    }
+  }
+
+  private hasLoggedOutMarker(): boolean {
+    if (this.loggedOutInMemory) return true;
+    try {
+      return this.markerStorage?.getItem(CUSTOMER_LOGGED_OUT_MARKER_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private setLoggedOutMarker(active: boolean): void {
+    this.loggedOutInMemory = active;
+    try {
+      if (active) this.markerStorage?.setItem(CUSTOMER_LOGGED_OUT_MARKER_KEY, '1');
+      else this.markerStorage?.removeItem(CUSTOMER_LOGGED_OUT_MARKER_KEY);
+    } catch {
+      /* storage unavailable: the in-memory marker still blocks this instance */
+    }
+  }
+
+  private beginAction(): boolean {
+    if (this.actionInFlight) return false;
+    this.actionInFlight = true;
+    this.setState({ isBusy: true, error: null });
+    return true;
+  }
+
+  private endAction(): void {
+    this.actionInFlight = false;
+    this.setState({ isBusy: false });
   }
 
   getState(): CustomerAuthState {
@@ -138,10 +225,28 @@ export class CustomerAuthSession {
     });
   }
 
+  clearError(): void {
+    if (this.state.error !== null) this.setState({ error: null });
+  }
+
   hydrate(): Promise<void> {
     if (this.hydrateInFlight) return this.hydrateInFlight;
     this.setState({ status: 'initializing', error: null });
     this.hydrateInFlight = (async () => {
+      if (this.hasLoggedOutMarker()) {
+        // A previous explicit logout could not reach the server. Never restore
+        // the old session from the cookie; try once more to revoke it, then
+        // stay signed out until the customer signs in again.
+        try {
+          await this.api.logout(null);
+          this.setLoggedOutMarker(false);
+        } catch {
+          /* keep the marker so future opens still refuse the old cookie */
+        }
+        this.clearLocal();
+        this.hydrateInFlight = null;
+        return;
+      }
       try {
         const refreshed = await this.api.refresh();
         this.setState({ accessToken: refreshed.access_token });
@@ -155,62 +260,90 @@ export class CustomerAuthSession {
     return this.hydrateInFlight;
   }
 
-  async login(email: string, password: string): Promise<CustomerMe> {
-    this.setState({ isBusy: true, error: null });
-    try {
-      const result = await this.api.login(email, password);
-      const me = await this.api.me(result.access_token);
-      this.setState({
-        status: 'authenticated',
-        accessToken: result.access_token,
-        me,
-        error: null,
-      });
-      return me;
-    } catch (error) {
-      const message = customerFriendlyError(error, 'Sign in failed. Please try again.');
-      this.setState({
-        status: 'unauthenticated',
-        accessToken: null,
-        me: null,
-        error: message,
-      });
-      throw new CustomerAuthError(message);
-    } finally {
-      this.setState({ isBusy: false });
+  private async runAuthAction<T>(
+    action: () => Promise<T>,
+    fallback: string,
+    onError: (error: CustomerAuthError) => void = () => {},
+  ): Promise<T> {
+    if (!this.beginAction()) {
+      throw new CustomerAuthError('Please wait for the current request to finish.');
     }
+    try {
+      return await action();
+    } catch (error) {
+      const authError = asCustomerAuthError(error, fallback);
+      onError(authError);
+      throw authError;
+    } finally {
+      this.endAction();
+    }
+  }
+
+  async login(email: string, password: string): Promise<CustomerMe> {
+    return this.runAuthAction(
+      async () => {
+        const result = await this.api.login(email, password);
+        const me = await this.api.me(result.access_token);
+        this.setLoggedOutMarker(false);
+        this.setState({
+          status: 'authenticated',
+          accessToken: result.access_token,
+          me,
+          error: null,
+        });
+        return me;
+      },
+      'Sign in failed. Please try again.',
+      (authError) => {
+        this.setState({
+          status: 'unauthenticated',
+          accessToken: null,
+          me: null,
+          error: authError.message,
+        });
+      },
+    );
   }
 
   async verifyEmail(email: string, code: string): Promise<CustomerMe> {
-    this.setState({ isBusy: true, error: null });
-    try {
-      const result = await this.api.verifyEmail(email, code);
-      const me = await this.api.me(result.access_token);
-      this.setState({
-        status: 'authenticated',
-        accessToken: result.access_token,
-        me,
-        error: null,
-      });
-      return me;
-    } catch (error) {
-      const message = customerFriendlyError(
-        error,
-        'Verification failed. Check the code and try again.',
-      );
-      this.setState({ error: message });
-      throw new CustomerAuthError(message);
-    } finally {
-      this.setState({ isBusy: false });
-    }
+    return this.runAuthAction(
+      async () => {
+        const result = await this.api.verifyEmail(email, code);
+        const me = await this.api.me(result.access_token);
+        this.setLoggedOutMarker(false);
+        this.setState({
+          status: 'authenticated',
+          accessToken: result.access_token,
+          me,
+          error: null,
+        });
+        return me;
+      },
+      'Verification failed. Check the code and try again.',
+      (authError) => {
+        this.setState({ error: authError.message });
+      },
+    );
   }
 
   async register(fullName: string, email: string, password: string) {
-    return this.api.register(fullName, email, password);
+    return this.runAuthAction(
+      async () => this.api.register(fullName, email, password),
+      'Registration failed. Please try again.',
+      (authError) => {
+        this.setState({ error: authError.message });
+      },
+    );
   }
 
   async resendCode(email: string) {
-    return this.api.resendCode(email);
+    return this.runAuthAction(
+      () => this.api.resendCode(email),
+      'Could not resend the code. Please try again.',
+      (authError) => {
+        this.setState({ error: authError.message });
+      },
+    );
   }
 
   private ensureFreshToken(): Promise<string | null> {
@@ -422,7 +555,8 @@ export class CustomerAuthSession {
         } catch (error) {
           if (isAbortError(error) || controller.signal.aborted) throw reason();
         }
-        throw new ApiError(response.status, detail);
+        const code = response.headers.get('x-customer-auth-code') || undefined;
+        throw new ApiError(response.status, detail, { code });
       }
 
       armIdle();
@@ -470,13 +604,22 @@ export class CustomerAuthSession {
   }
 
   async logout(): Promise<void> {
+    if (this.logoutInFlight) return this.logoutInFlight;
+    const accessToken = this.state.accessToken;
     this.setState({ isBusy: true });
-    try {
-      await this.api.logout();
-    } catch {
-      // Local state is cleared even when the network call fails.
-    } finally {
-      this.clearLocal();
-    }
+    this.setLoggedOutMarker(true);
+    this.logoutInFlight = (async () => {
+      try {
+        await this.api.logout(accessToken);
+        this.setLoggedOutMarker(false);
+      } catch {
+        // Local state is cleared even when the network call fails. The marker
+        // prevents the surviving HttpOnly cookie from restoring the session.
+      } finally {
+        this.clearLocal();
+        this.logoutInFlight = null;
+      }
+    })();
+    return this.logoutInFlight;
   }
 }

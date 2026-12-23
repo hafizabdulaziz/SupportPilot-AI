@@ -24,9 +24,60 @@ customer principal claim and are rejected by the customer dependency.
   (`CUSTOMER_OTP_MAX_SENDS_PER_HOUR`).
 - `POST /api/customer/auth/verify-email` activates the account and starts a
   session. `POST /api/customer/auth/login` is email + password only (no OTP).
+  An unverified login returns `403` with code `verification_required`; the
+  frontend moves the customer to the verification screen for recovery.
 - Access tokens live in memory; the refresh token is an HttpOnly cookie with
   rotation and reuse detection (`customer_refresh_tokens`). Replaying a rotated
-  token revokes the whole session.
+  token revokes the whole session. Refresh rotation also rejects accounts that
+  are inactive or not email-verified, and logout revokes the session identified
+  by the refresh cookie and/or the bearer access token before clearing the
+  cookie (idempotent, non-disclosing).
+- Duplicate registration is race-safe: the unique email constraint is the
+  authority, and concurrent inserts return a safe `409` (`account_exists` or
+  `verification_pending`) instead of `500`. Pending registrations can be
+  recovered directly into the verification screen from the login or signup
+  form.
+- Registration, verification, resend, login and logout validate an `Origin`
+  header when present (must match `CORS_ORIGINS`). Refresh requires `Origin`.
+
+### Auth error contract and recovery
+
+Customer auth errors keep the existing JSON `{"detail": "..."}` body and add
+machine-readable metadata where useful (exposed through CORS):
+
+| Header | Meaning |
+|---|---|
+| `X-Customer-Auth-Code` | Safe code such as `invalid_credentials`, `verification_required`, `verification_pending`, `account_exists`, `otp_invalid`, `otp_expired`, `otp_attempts_exceeded`, `resend_cooldown`, `resend_limit`, `email_unavailable`, `registration_unavailable`, `verification_unavailable` |
+| `Retry-After` | Seconds until another code may be requested (cooldown/rate-limit responses) |
+
+Registration, verification, resend and login responses include
+`resend_cooldown_seconds` so the UI can disable resend with a visible countdown.
+Pending-recovery responses (`409 verification_pending`, `403
+verification_required`) also include `Retry-After` when a code was sent recently,
+so the verification screen starts its countdown immediately instead of
+prompting an avoidable `429`. Exhausting the OTP attempt limit keeps the code
+row present (still subject to resend cooldown) and reports
+`otp_attempts_exceeded` on subsequent attempts until a new code is issued.
+Unexpected database/session failures during registration, verification, resend,
+login, refresh or logout roll back the transaction and return a safe `503`
+without internal error details.
+
+### Session lifecycle and logout
+
+- On app open the frontend attempts a cookie refresh. A valid persistent
+  HttpOnly refresh cookie restores the session; an expired, revoked or
+  unverified session stays on the entry screen and protected APIs still
+  enforce backend authentication.
+- Logout clears local state and the refresh cookie. If the server logout call
+  fails (for example offline), a non-secret local marker
+  (`supportpilot.customer.logged-out`) is kept so the surviving cookie cannot
+  silently restore the session on reopen; the app retries revocation once on
+  next open and stays signed out until the customer signs in again.
+- Login and registration have independent per-route rate-limit buckets. In
+  Compose the backend trusts the private Docker network proxy
+  (`TRUST_PROXY_HEADERS=true`, `TRUSTED_PROXY_IPS=172.16.0.0/12`) so nginx's
+  forwarded client address gives each browser its own bucket instead of
+  sharing the nginx container IP.
 
 ### SMTP configuration
 

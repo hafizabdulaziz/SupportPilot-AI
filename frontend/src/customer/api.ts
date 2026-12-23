@@ -17,7 +17,7 @@ export interface CustomerApi {
   resendCode(email: string): Promise<CustomerMessageResponse>;
   login(email: string, password: string): Promise<CustomerAuthResponse>;
   refresh(): Promise<CustomerAuthResponse>;
-  logout(): Promise<CustomerMessageResponse>;
+  logout(accessToken?: string | null): Promise<CustomerMessageResponse>;
   me(accessToken: string): Promise<CustomerMe>;
 }
 
@@ -83,8 +83,8 @@ export function createCustomerApi(
         method: 'POST',
       });
     },
-    logout() {
-      return request<CustomerMessageResponse>('/api/customer/auth/logout', null, {
+    logout(accessToken = null) {
+      return request<CustomerMessageResponse>('/api/customer/auth/logout', accessToken, {
         method: 'POST',
       });
     },

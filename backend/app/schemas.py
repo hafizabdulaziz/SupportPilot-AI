@@ -1090,6 +1090,7 @@ class CustomerMeOut(BaseModel):
 
 class CustomerMessageResponse(BaseModel):
     message: str
+    resend_cooldown_seconds: Optional[int] = None
 
 
 class CustomerRegisterResponse(CustomerMessageResponse):

@@ -17,10 +17,12 @@ export interface CustomerRegisterResponse {
   message: string;
   email: string;
   verification_required: boolean;
+  resend_cooldown_seconds?: number | null;
 }
 
 export interface CustomerMessageResponse {
   message: string;
+  resend_cooldown_seconds?: number | null;
 }
 
 export interface CompanySummary {

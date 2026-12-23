@@ -46,11 +46,21 @@ export function getApiBaseUrl(): string {
 
 export class ApiError extends Error {
   public readonly status: number;
+  public readonly code?: string;
+  public readonly retryAfterSeconds?: number;
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    options: { code?: string | null; retryAfterSeconds?: number | null } = {},
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    if (options.code) this.code = options.code;
+    if (typeof options.retryAfterSeconds === 'number' && Number.isFinite(options.retryAfterSeconds)) {
+      this.retryAfterSeconds = Math.max(0, Math.ceil(options.retryAfterSeconds));
+    }
   }
 }
 
@@ -84,7 +94,14 @@ export async function readJson<T>(response: Response): Promise<T> {
     } catch {
       /* non-JSON error body */
     }
-    throw new ApiError(response.status, detail || `Request failed (${response.status}).`);
+    const code = response.headers.get('x-customer-auth-code') || undefined;
+    const retryHeader = response.headers.get('retry-after');
+    const retryAfterSeconds =
+      retryHeader && /^\d+$/.test(retryHeader.trim()) ? Number(retryHeader.trim()) : undefined;
+    throw new ApiError(response.status, detail || `Request failed (${response.status}).`, {
+      code,
+      retryAfterSeconds,
+    });
   }
   return (await response.json()) as T;
 }

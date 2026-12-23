@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -11,9 +11,11 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useCustomerAuth, useCustomerAuthState } from './CustomerAuthContext.tsx';
+import { CustomerAuthError } from './session.ts';
 import { LogoMark } from '../components/ui/Logo.tsx';
 
 type Mode = 'login' | 'register' | 'verify';
+type PendingAction = 'login' | 'register' | 'verify' | 'resend';
 
 const DEMO_NOTE =
   'The five companies inside are fictional demonstration businesses with fictional prices.';
@@ -30,53 +32,192 @@ export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [resendAvailableAt, setResendAvailableAt] = useState<number | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  const actionRef = useRef(false);
 
-  const busy = state.isBusy;
+  const busy = state.isBusy || pendingAction !== null;
   const error = localError ?? state.error;
+  const cooldownSeconds =
+    resendAvailableAt === null
+      ? 0
+      : Math.max(0, Math.ceil((resendAvailableAt - clockNow) / 1000));
+
+  useEffect(() => {
+    if (resendAvailableAt === null || cooldownSeconds <= 0) return;
+    const timer = setInterval(() => setClockNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [resendAvailableAt, cooldownSeconds]);
+
+  const beginAction = (kind: PendingAction): boolean => {
+    if (actionRef.current || busy) return false;
+    actionRef.current = true;
+    setPendingAction(kind);
+    setLocalError(null);
+    setNotice(null);
+    session.clearError();
+    return true;
+  };
+
+  const finishAction = () => {
+    actionRef.current = false;
+    setPendingAction(null);
+  };
+
+  const startCooldown = (seconds?: number | null) => {
+    const value = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 60;
+    if (value <= 0) {
+      setResendAvailableAt(null);
+      return;
+    }
+    const now = Date.now();
+    setClockNow(now);
+    setResendAvailableAt(now + value * 1000);
+  };
+
+  const clearMessages = () => {
+    setLocalError(null);
+    setNotice(null);
+    session.clearError();
+  };
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    clearMessages();
+    if (next !== 'verify') setCode('');
+    if (next !== 'register') setConfirm('');
+  };
+
+  const updateEmail = (value: string) => {
+    setEmail(value);
+    setResendAvailableAt(null);
+  };
 
   const submitLogin = async (event: React.FormEvent) => {
     event.preventDefault();
-    setLocalError(null);
+    if (!beginAction('login')) return;
     try {
       await session.login(email, password);
-    } catch {
-      /* session exposes the safe message */
+    } catch (error: unknown) {
+      if (error instanceof CustomerAuthError && error.code === 'verification_required') {
+        session.clearError();
+        setCode('');
+        setPassword('');
+        if (typeof error.retryAfterSeconds === 'number' && error.retryAfterSeconds > 0) {
+          startCooldown(error.retryAfterSeconds);
+        }
+        setNotice(
+          'This email is awaiting verification. Enter the code sent to your email or request a new one.',
+        );
+        setMode('verify');
+        return;
+      }
+      setLocalError(
+        error instanceof Error ? error.message : 'Sign in failed. Please try again.',
+      );
+    } finally {
+      finishAction();
     }
   };
 
   const submitRegister = async (event: React.FormEvent) => {
     event.preventDefault();
-    setLocalError(null);
+    if (actionRef.current || busy) return;
     if (password !== confirm) {
       setLocalError('Passwords do not match.');
       return;
     }
+    if (!beginAction('register')) return;
     try {
-      await session.register(fullName, email, password);
+      const result = await session.register(fullName, email, password);
+      setCode('');
+      setPassword('');
+      setConfirm('');
       setNotice(`Verification code sent to ${email.trim().toLowerCase()}.`);
+      startCooldown(result.resend_cooldown_seconds);
       setMode('verify');
     } catch (error: unknown) {
-      setLocalError(error instanceof Error ? error.message : 'Registration failed.');
+      if (error instanceof CustomerAuthError && error.code === 'verification_pending') {
+        session.clearError();
+        setCode('');
+        setPassword('');
+        setConfirm('');
+        if (typeof error.retryAfterSeconds === 'number' && error.retryAfterSeconds > 0) {
+          startCooldown(error.retryAfterSeconds);
+        }
+        setNotice(
+          'This email is awaiting verification. Enter the code sent to it or request a new one.',
+        );
+        setMode('verify');
+        return;
+      }
+      if (error instanceof CustomerAuthError && error.code === 'account_exists') {
+        session.clearError();
+        setPassword('');
+        setConfirm('');
+        setNotice('An account with this email already exists. Sign in instead.');
+        setMode('login');
+        return;
+      }
+      setLocalError(
+        error instanceof Error ? error.message : 'Registration failed. Please try again.',
+      );
+    } finally {
+      finishAction();
     }
   };
 
   const submitVerify = async (event: React.FormEvent) => {
     event.preventDefault();
-    setLocalError(null);
+    if (!beginAction('verify')) return;
     try {
       await session.verifyEmail(email, code);
-    } catch {
-      /* session exposes the safe message */
+    } catch (error: unknown) {
+      if (error instanceof CustomerAuthError && error.code === 'account_exists') {
+        session.clearError();
+        setCode('');
+        setNotice('This email is already verified. Sign in instead.');
+        setMode('login');
+        return;
+      }
+      if (
+        error instanceof CustomerAuthError &&
+        (error.code === 'otp_expired' ||
+          error.code === 'otp_attempts_exceeded' ||
+          error.code === 'otp_invalid')
+      ) {
+        setCode('');
+      }
+      setLocalError(
+        error instanceof Error ? error.message : 'Verification failed. Please try again.',
+      );
+    } finally {
+      finishAction();
     }
   };
 
   const resend = async () => {
-    setLocalError(null);
+    if (!beginAction('resend')) return;
     try {
       const result = await session.resendCode(email);
       setNotice(result.message);
+      startCooldown(result.resend_cooldown_seconds);
     } catch (error: unknown) {
-      setLocalError(error instanceof Error ? error.message : 'Could not resend the code.');
+      if (error instanceof CustomerAuthError) {
+        if (
+          error.code === 'resend_cooldown' ||
+          error.code === 'resend_limit' ||
+          error.retryAfterSeconds !== undefined
+        ) {
+          startCooldown(error.retryAfterSeconds ?? 60);
+        }
+      }
+      setLocalError(
+        error instanceof Error ? error.message : 'Could not resend the code.',
+      );
+    } finally {
+      finishAction();
     }
   };
 
@@ -110,11 +251,7 @@ export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
                 <button
                   key={value}
                   type="button"
-                  onClick={() => {
-                    setMode(value);
-                    setLocalError(null);
-                    setNotice(null);
-                  }}
+                  onClick={() => switchMode(value)}
                   aria-pressed={mode === value}
                   className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                     mode === value
@@ -145,7 +282,7 @@ export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
                     required
                     autoComplete="email"
                     value={email}
-                    onChange={(event) => setEmail(event.target.value)}
+                    onChange={(event) => updateEmail(event.target.value)}
                     placeholder="you@example.com"
                     className={inputClass}
                   />
@@ -173,9 +310,9 @@ export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
                   </button>
                 </span>
               </label>
-              <button type="submit" disabled={busy} className="sp-btn-primary w-full">
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-                Sign in
+              <button type="submit" disabled={busy} className="sp-btn-primary w-full disabled:cursor-not-allowed disabled:opacity-60">
+                {pendingAction === 'login' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
+                {pendingAction === 'login' ? 'Signing in...' : 'Sign in'}
               </button>
             </form>
           )}
@@ -211,7 +348,7 @@ export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
                     required
                     autoComplete="email"
                     value={email}
-                    onChange={(event) => setEmail(event.target.value)}
+                    onChange={(event) => updateEmail(event.target.value)}
                     placeholder="you@example.com"
                     className={inputClass}
                   />
@@ -242,9 +379,9 @@ export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
                   className={`${inputClass} mt-1 pl-3`}
                 />
               </label>
-              <button type="submit" disabled={busy} className="sp-btn-primary w-full">
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
-                Create account
+              <button type="submit" disabled={busy} className="sp-btn-primary w-full disabled:cursor-not-allowed disabled:opacity-60">
+                {pendingAction === 'register' ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+                {pendingAction === 'register' ? 'Creating account...' : 'Create account'}
               </button>
             </form>
           )}
@@ -272,20 +409,28 @@ export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
                   className={`${inputClass} mt-1 pl-3 text-center text-lg tracking-[0.5em]`}
                 />
               </label>
-              <button type="submit" disabled={busy} className="sp-btn-primary w-full">
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-                Verify and continue
+              <button type="submit" disabled={busy} className="sp-btn-primary w-full disabled:cursor-not-allowed disabled:opacity-60">
+                {pendingAction === 'verify' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                {pendingAction === 'verify' ? 'Verifying...' : 'Verify and continue'}
               </button>
               <div className="flex items-center justify-between text-[10px]">
-                <button type="button" onClick={() => void resend()} className="text-brand-300 hover:underline">
-                  Resend code
+                <button
+                  type="button"
+                  onClick={() => void resend()}
+                  disabled={busy || cooldownSeconds > 0}
+                  className="text-brand-300 hover:underline disabled:cursor-not-allowed disabled:text-ink-500 disabled:no-underline"
+                >
+                  {pendingAction === 'resend'
+                    ? 'Sending...'
+                    : cooldownSeconds > 0
+                      ? `Resend code in ${cooldownSeconds}s`
+                      : 'Resend code'}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setMode('login');
                     setCode('');
-                    setLocalError(null);
+                    switchMode('login');
                   }}
                   className="text-ink-400 hover:text-ink-100"
                 >

@@ -185,7 +185,11 @@ def rotate_refresh_token(db, raw_refresh: str) -> CustomerTokens:
         .filter(CustomerAccount.id == row.customer_account_id)
         .first()
     )
-    if account is None or not account.is_active:
+    if (
+        account is None
+        or not account.is_active
+        or account.email_verified_at is None
+    ):
         raise CustomerAuthError("Your account is not active. Please sign in again.")
 
     row.revoked = True
@@ -196,23 +200,69 @@ def rotate_refresh_token(db, raw_refresh: str) -> CustomerTokens:
     return CustomerTokens(access_token=access, refresh_token=new_raw)
 
 
-def logout_customer(db, raw_refresh: Optional[str]) -> None:
-    """Revokes the session for this refresh token (idempotent, no disclosure)."""
-    if raw_refresh:
-        row = (
-            db.query(CustomerRefreshToken)
-            .filter(CustomerRefreshToken.token_hash == _hash_refresh(raw_refresh))
-            .first()
-        )
-        if row is not None:
-            session = (
-                db.query(CustomerSession)
-                .filter(CustomerSession.sid == row.session_id)
-                .first()
-            )
-            if session is not None:
-                _revoke_session(db, session)
-            db.commit()
+def _session_from_refresh(db, raw_refresh: Optional[str]) -> Optional[CustomerSession]:
+    if not raw_refresh:
+        return None
+    row = (
+        db.query(CustomerRefreshToken)
+        .filter(CustomerRefreshToken.token_hash == _hash_refresh(raw_refresh))
+        .first()
+    )
+    if row is None:
+        return None
+    return (
+        db.query(CustomerSession)
+        .filter(CustomerSession.sid == row.session_id)
+        .first()
+    )
+
+
+def _session_from_access_token(db, token: Optional[str]) -> Optional[CustomerSession]:
+    """Best-effort session lookup for logout; invalid/expired tokens are ignored."""
+    if not token:
+        return None
+    try:
+        claims = jwt_utils.verify_token_signature(token)
+    except (jwt_utils.InvalidTokenError, jwt_utils.JWTConfigurationError):
+        return None
+    if claims.get("ptype") != CUSTOMER_PRINCIPAL:
+        return None
+    jti = claims.get("jti")
+    session_id = claims.get("csid")
+    if not isinstance(jti, str) or not jti or not isinstance(session_id, str):
+        return None
+    record = (
+        db.query(CustomerAccessToken)
+        .filter(CustomerAccessToken.token_id == jti)
+        .first()
+    )
+    if record is None or record.session_id != session_id:
+        return None
+    return (
+        db.query(CustomerSession)
+        .filter(CustomerSession.sid == session_id)
+        .first()
+    )
+
+
+def logout_customer(
+    db, raw_refresh: Optional[str], *, access_token: Optional[str] = None
+) -> None:
+    """Revokes sessions identified by the refresh cookie and/or bearer token.
+
+    Idempotent and non-disclosing: unknown/expired credentials simply succeed
+    so the caller can always clear the browser cookie.
+    """
+    revoked_sids: set[str] = set()
+    for session in (
+        _session_from_refresh(db, raw_refresh),
+        _session_from_access_token(db, access_token),
+    ):
+        if session is not None and session.sid not in revoked_sids:
+            _revoke_session(db, session)
+            revoked_sids.add(session.sid)
+    if revoked_sids:
+        db.commit()
     db.query(CustomerAccessToken).filter(
         CustomerAccessToken.expires_at.isnot(None),
         CustomerAccessToken.expires_at <= utcnow(),

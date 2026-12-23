@@ -192,8 +192,12 @@ are set; `/web <query>` then uses it explicitly. See
 
 The browser entry offers customer **Create Account / Login** and a link to the
 existing company-staff sign-in. Customer accounts are separate from staff
-memberships (`backend/docs/CUSTOMER_PLATFORM.md`). Registration emails a
-six-digit verification code, so SMTP must be configured first:
+memberships (`backend/docs/CUSTOMER_PLATFORM.md`). After signup or an
+unverified login the UI moves to the email verification screen, where the
+customer enters the six-digit code (with resend countdown and expired/invalid
+feedback); a valid HttpOnly refresh cookie restores the session on reopen, and
+explicit logout revokes it. Registration emails a six-digit verification code,
+so SMTP must be configured first:
 
 ```bash
 SMTP_HOST=smtp.example.com
