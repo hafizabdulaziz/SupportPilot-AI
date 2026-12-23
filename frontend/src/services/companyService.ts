@@ -67,6 +67,28 @@ export async function updateCompanyProfile(
   }
 }
 
+/** Owner-only rotation; the backend stores only an Argon2id hash. */
+export async function updateCompanyAccessCode(
+  accessCode: string,
+  request: AuthorizedRequest,
+): Promise<void> {
+  const code = accessCode.trim();
+  if (code.length < 12) {
+    throw new CompanyServiceError('Company access code must be at least 12 characters.');
+  }
+  if (code.length > 128) {
+    throw new CompanyServiceError('Company access code is too long.');
+  }
+  try {
+    await request<{ success: boolean }>('/api/company/access-code', {
+      method: 'PUT',
+      body: JSON.stringify({ access_code: code }),
+    });
+  } catch (error: unknown) {
+    throw toServiceError(error, 'Could not update the company access code.');
+  }
+}
+
 export async function listCompanyMembers(
   request: AuthorizedRequest,
 ): Promise<CompanyMember[]> {

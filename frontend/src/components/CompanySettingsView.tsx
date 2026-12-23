@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  KeyRound,
   Loader2,
   RefreshCw,
   Save,
@@ -13,6 +14,7 @@ import type { AuthorizedRequest } from '../services/n8nService';
 import {
   CompanyServiceError,
   getCompanyProfile,
+  updateCompanyAccessCode,
   updateCompanyProfile,
 } from '../services/companyService';
 import {
@@ -47,6 +49,8 @@ export const CompanySettingsView: React.FC<CompanySettingsViewProps> = ({
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [saving, setSaving] = useState(false);
+  const [accessCode, setAccessCode] = useState('');
+  const [rotatingCode, setRotatingCode] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null,
   );
@@ -87,6 +91,28 @@ export const CompanySettingsView: React.FC<CompanySettingsViewProps> = ({
       setFeedback({ tone: 'error', text: errorText(error, 'Could not save company settings.') });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRotateAccessCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setRotatingCode(true);
+    setFeedback(null);
+    try {
+      await updateCompanyAccessCode(accessCode, request);
+      setAccessCode('');
+      setFeedback({
+        tone: 'success',
+        text: 'Company access code updated. Employees must use the new code at their next sign-in.',
+      });
+      applyProfile(await getCompanyProfile(request));
+    } catch (error: unknown) {
+      setFeedback({
+        tone: 'error',
+        text: errorText(error, 'Could not update the company access code.'),
+      });
+    } finally {
+      setRotatingCode(false);
     }
   };
 
@@ -260,6 +286,55 @@ export const CompanySettingsView: React.FC<CompanySettingsViewProps> = ({
                   <dd className="font-mono text-ink-300">#{profile.my_membership_id}</dd>
                 </div>
               </dl>
+            </section>
+
+            <section className="rounded-xl border border-ink-800 bg-ink-900/50 p-4">
+              <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
+                <KeyRound className="h-3.5 w-3.5 text-brand-300" /> Employee access code
+              </h2>
+              <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
+                {profile.access_code_configured
+                  ? 'A company access code is configured. It is stored only as a hash and can never be displayed.'
+                  : 'No company access code is configured yet. Employees sign in without one until you set it.'}
+              </p>
+              {profile.my_role === 'owner' ? (
+                <form onSubmit={(event) => void handleRotateAccessCode(event)} className="mt-2 space-y-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-ink-400">New access code</span>
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      minLength={12}
+                      maxLength={128}
+                      value={accessCode}
+                      onChange={(event) => setAccessCode(event.target.value)}
+                      className={inputClass}
+                      placeholder="At least 12 characters"
+                      required
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={rotatingCode || accessCode.trim().length < 12}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-brand-400/40 bg-brand-500/20 px-3 py-2 text-[11px] font-medium text-brand-100 hover:bg-brand-500/30 disabled:opacity-50"
+                  >
+                    {rotatingCode ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <KeyRound className="h-3.5 w-3.5" />
+                    )}
+                    Update access code
+                  </button>
+                  <p className="text-[10px] text-ink-500">
+                    The code is never returned by the API. Share it with employees through a secure
+                    channel.
+                  </p>
+                </form>
+              ) : (
+                <p className="mt-2 flex items-center gap-1.5 text-[10px] text-ink-500">
+                  <ShieldCheck className="h-3 w-3" /> Only an owner can rotate this code.
+                </p>
+              )}
             </section>
           </div>
         </div>

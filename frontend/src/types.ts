@@ -419,6 +419,8 @@ export interface CompanyProfile {
   my_role: string;
   my_membership_status: string;
   member_count: number;
+  /** Whether the company has an employee access code (the code is never returned). */
+  access_code_configured?: boolean;
 }
 
 export interface CompanyProfileUpdateRequest {

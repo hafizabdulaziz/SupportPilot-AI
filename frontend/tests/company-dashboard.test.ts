@@ -19,6 +19,7 @@ import {
   listCompanyMembers,
   listMyInvitations,
   revokeCompanyMember,
+  updateCompanyAccessCode,
   updateCompanyMember,
   updateCompanyProfile,
 } from '../src/services/companyService.ts';
@@ -245,6 +246,23 @@ test('company profile service trims and validates updates and never sends a comp
       error instanceof CompanyServiceError && error.message.includes('Slug'),
   );
   await assert.rejects(() => updateCompanyProfile({}, request));
+});
+
+test('company access code rotation validates length and never sends a company id', async () => {
+  const { request, calls } = makeRequest<{ success: boolean }>(async () => ({ success: true }));
+
+  await updateCompanyAccessCode('  Webora-Owner-Code-2026  ', request);
+  assert.equal(calls[0].path, '/api/company/access-code');
+  assert.equal(calls[0].init?.method, 'PUT');
+  const body = JSON.parse(String(calls[0].init?.body));
+  assert.deepEqual(body, { access_code: 'Webora-Owner-Code-2026' });
+  assert.equal('company_id' in body, false);
+
+  await assert.rejects(
+    () => updateCompanyAccessCode('too-short', request),
+    (error: unknown) =>
+      error instanceof CompanyServiceError && error.message.includes('12 characters'),
+  );
 });
 
 test('team service uses scoped membership endpoints with safe payloads', async () => {
