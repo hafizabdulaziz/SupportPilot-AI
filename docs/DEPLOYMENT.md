@@ -219,6 +219,21 @@ python seed_customer_demo.py
 
 All seeded companies, prices and customers are fictional demonstration data.
 
+To provision the ten fictional demo employees (two per demo company) and one
+employee access code per company:
+
+```bash
+docker compose exec -T backend python seed_staff_demo.py --credentials-file /tmp/demo-staff-credentials.json
+docker cp supportpilot-backend-1:/tmp/demo-staff-credentials.json deploy/demo-staff-credentials.json
+docker compose exec -T backend rm /tmp/demo-staff-credentials.json
+```
+
+The seed is idempotent, preserves an already-rotated access code, and never
+prints credentials. The generated JSON file is gitignored; keep it local and
+delete it after testing. Staff sign-in requires employee email, password and the
+company's access code. Owners rotate codes under Company Settings and must
+share the new code securely.
+
 #### Optional local email testing (Mailpit)
 
 To capture verification emails without a real SMTP account:

@@ -6,6 +6,8 @@
 *.env
 .env.local
 .env.production
+# Generated local demo staff credentials (never commit)
+deploy/demo-staff-credentials.json
 !.env.example
 
 # Python Virtual Environments

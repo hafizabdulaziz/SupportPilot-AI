@@ -364,6 +364,24 @@ Get-Content backend/seed_customer_demo.py | docker compose --env-file deploy/.en
 The seed is idempotent; re-running creates no duplicates and never overwrites
 the owner company, existing active accounts or non-demo companies.
 
+### Demo staff accounts
+
+Provision two employees for each of the five demo companies (ten total) and one
+access code per company:
+
+```bash
+docker compose exec -T backend python seed_staff_demo.py --credentials-file /tmp/demo-staff-credentials.json
+docker cp supportpilot-backend-1:/tmp/demo-staff-credentials.json deploy/demo-staff-credentials.json
+docker compose exec -T backend rm /tmp/demo-staff-credentials.json
+```
+
+The seed is idempotent and never rotates an access code that is already
+configured. Generated passwords and company access codes are written once to the
+ignored `deploy/demo-staff-credentials.json` file and are never printed; use that
+file for local sign-in and delete it when finished. Sign in with the employee
+email, its password and the matching company access code. Owners can rotate the
+code in Company Settings.
+
 ## SMTP configuration
 
 Customer registration sends a verification code by SMTP. Configure:
