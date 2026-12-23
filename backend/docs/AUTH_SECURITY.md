@@ -119,10 +119,13 @@ Non-browser refresh clients must send an allowed `Origin` header.
   other peers are ignored and the chain is resolved right-to-left.
 * The Compose topology is same-origin behind the bundled nginx proxy on the
   private Docker network, so `docker-compose.yml` defaults
-  `TRUST_PROXY_HEADERS=true` and `TRUSTED_PROXY_IPS=172.16.0.0/12`. Without
-  this, every browser would share the nginx container address and one auth
-  rate-limit bucket. Operators exposing the backend directly must leave proxy
-  trust disabled.
+  `TRUST_PROXY_HEADERS=true` and `TRUSTED_PROXY_IPS=172.16.0.0/12`. The
+  resolver walks `X-Forwarded-For` right-to-left and skips trusted hops, so
+  distinctly forwarded client addresses get separate auth buckets. Browsers
+  on the Docker host can still share one bucket: published-port NAT may make
+  nginx see the bridge gateway address, which is itself trusted, so the key
+  falls back to the nginx container address. Operators exposing the backend
+  directly must leave proxy trust disabled.
 * Customer auth routes use the same limiter with per-route scopes
   (`key_style="url"`), so login and registration do not consume each other's
   buckets; resend cooldowns and per-email send caps are enforced in addition

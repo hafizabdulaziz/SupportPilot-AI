@@ -75,9 +75,12 @@ without internal error details.
   next open and stays signed out until the customer signs in again.
 - Login and registration have independent per-route rate-limit buckets. In
   Compose the backend trusts the private Docker network proxy
-  (`TRUST_PROXY_HEADERS=true`, `TRUSTED_PROXY_IPS=172.16.0.0/12`) so nginx's
-  forwarded client address gives each browser its own bucket instead of
-  sharing the nginx container IP.
+  (`TRUST_PROXY_HEADERS=true`, `TRUSTED_PROXY_IPS=172.16.0.0/12`) and resolves
+  `X-Forwarded-For` right-to-left, skipping trusted proxy hops. Deployments
+  where nginx receives distinct client addresses get a bucket per client.
+  Browsers running on the Docker host can share one bucket: published-port NAT
+  may present the bridge gateway address to nginx, and because that address is
+  trusted too, resolution falls back to the nginx container address.
 
 ### SMTP configuration
 

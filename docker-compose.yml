@@ -78,9 +78,10 @@ services:
       - ./deploy/.env
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-      # The Compose frontend reaches /api only through nginx, which appends the
-      # real client address to X-Forwarded-For. Without trusted-proxy handling
-      # every browser shares the nginx container IP and one rate-limit bucket.
+      # The Compose frontend reaches /api only through nginx, which appends its
+      # peer address to X-Forwarded-For. Trust the private Docker network so
+      # distinct forwarded clients are resolved; local host browsers may still
+      # share nginx's address when published-port NAT hides their source.
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-172.16.0.0/12}
     volumes:
