@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr
 from html import escape
 from typing import Optional, Tuple
 
@@ -22,6 +23,10 @@ from app.mail.errors import EmailDeliveryError, EmailNotConfiguredError
 logger = logging.getLogger(__name__)
 
 VERIFICATION_SUBJECT = "Your SupportPilot verification code"
+
+# Single source of truth for the visible sender name on every outbound
+# customer email. The configured sender address is preserved separately.
+SENDER_DISPLAY_NAME = "SupportPilot"
 
 
 @dataclass(frozen=True)
@@ -46,7 +51,9 @@ def _build_mime(
     else:
         mime = MIMEText(message.text, "plain", "utf-8")
     mime["Subject"] = message.subject
-    mime["From"] = sender
+    # Keep the operator-configured address, but standardize the visible name:
+    # From: SupportPilot <configured-sender@example.com>
+    mime["From"] = formataddr((SENDER_DISPLAY_NAME, sender))
     mime["To"] = recipient
     return mime
 

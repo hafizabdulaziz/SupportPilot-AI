@@ -12,6 +12,8 @@ success when SMTP settings are missing.
 from __future__ import annotations
 
 import os
+from email.parser import Parser
+from email.utils import parseaddr
 
 import pytest
 import requests
@@ -19,6 +21,7 @@ import requests
 from app.config import Settings
 from app.mail.errors import EmailDeliveryError, EmailNotConfiguredError
 from app.mail.service import (
+    SENDER_DISPLAY_NAME,
     VERIFICATION_SUBJECT,
     EmailMessage,
     EmailService,
@@ -105,6 +108,69 @@ def test_verification_message_is_multipart_with_text_and_html(monkeypatch):
     assert mime.get_content_type() == "multipart/alternative"
     parts = mime.get_payload()
     assert [part.get_content_type() for part in parts] == ["text/plain", "text/html"]
+    assert parseaddr(mime["From"]) == ("SupportPilot", "support@example.com")
+    assert "Customer Pilot" not in str(mime["From"])
+
+
+def test_from_header_uses_supportpilot_display_name_and_preserves_sender_address():
+    assert SENDER_DISPLAY_NAME == "SupportPilot"
+    mime = _build_mime(
+        EmailMessage(to="customer@example.com", subject="x", text="y"),
+        sender="billing@support.example",
+        recipient="customer@example.com",
+    )
+    display_name, address = parseaddr(mime["From"])
+    assert display_name == "SupportPilot"
+    assert address == "billing@support.example"
+
+
+def test_smtp_send_uses_centralized_sender_header(monkeypatch):
+    captured = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            captured["host"] = host
+            captured["port"] = port
+
+        def starttls(self):
+            captured["starttls"] = True
+
+        def login(self, username, password):
+            captured["login"] = username
+
+        def sendmail(self, sender, recipients, message):
+            captured["envelope_sender"] = sender
+            captured["recipients"] = recipients
+            captured["message"] = message
+
+        def quit(self):
+            captured["quit"] = True
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("app.mail.service.smtplib.SMTP", FakeSMTP)
+    service = EmailService(
+        Settings(
+            smtp_host="smtp.example.com",
+            smtp_port=587,
+            smtp_username="smtp-user",
+            smtp_password="smtp-pass",
+            smtp_from_email="support@example.com",
+            smtp_use_tls=True,
+            smtp_use_ssl=False,
+        )
+    )
+    service.send(
+        EmailMessage(to="customer@example.com", subject="Subject", text="Body")
+    )
+
+    parsed = Parser().parsestr(captured["message"])
+    assert parseaddr(parsed["From"]) == ("SupportPilot", "support@example.com")
+    assert captured["envelope_sender"] == "support@example.com"
+    assert captured["recipients"] == ["customer@example.com"]
+    assert captured["starttls"] is True
+    assert captured["quit"] is True
 
 
 def test_plain_text_only_message_stays_single_part():

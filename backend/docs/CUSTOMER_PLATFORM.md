@@ -86,7 +86,9 @@ without internal error details.
 
 Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL` and, when required,
 `SMTP_USERNAME`/`SMTP_PASSWORD`, plus `SMTP_USE_TLS` or `SMTP_USE_SSL`. There is
-no paid email provider.
+no paid email provider. Every outbound customer email uses the fixed display
+name `SupportPilot` (`From: SupportPilot <SMTP_FROM_EMAIL>`); the configured
+sender address is preserved.
 
 Operator setup for a real SMTP provider:
 
