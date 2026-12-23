@@ -11,6 +11,9 @@ class Company(Base):
     name = Column(String, nullable=False)
     slug = Column(String, unique=True, index=True, nullable=False)
     status = Column(String, default="active", nullable=False) # active, suspended, deleted
+    # Argon2id hash of the company-specific employee access code. Nullable for
+    # legacy companies until an owner configures one; plaintext is never stored.
+    access_code_hash = Column(String, nullable=True)
     # Public customer-facing business profile (fictional demo data for seeded
     # companies). Nullable so existing companies are untouched.
     tagline = Column(String(160), nullable=True)

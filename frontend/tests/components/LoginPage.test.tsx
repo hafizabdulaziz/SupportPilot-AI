@@ -55,6 +55,9 @@ describe('LoginPage', () => {
     });
     const password = screen.getByLabelText('Password') as HTMLInputElement;
     fireEvent.change(password, { target: { value: 'secret-value' } });
+    fireEvent.change(screen.getByLabelText('Company access code'), {
+      target: { value: 'company-code-value' },
+    });
     expect(password.type).toBe('password');
 
     fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
@@ -66,6 +69,10 @@ describe('LoginPage', () => {
       'textContent',
       'Invalid email or password.',
     );
-    expect(login).toHaveBeenCalledWith('owner@example.com', 'secret-value');
+    expect(login).toHaveBeenCalledWith(
+      'owner@example.com',
+      'secret-value',
+      'company-code-value',
+    );
   });
 });

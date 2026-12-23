@@ -148,7 +148,12 @@ app.add_middleware(
     allow_credentials=True,  # Required for the HttpOnly refresh-token cookie
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
-    expose_headers=[REQUEST_ID_HEADER, "X-Customer-Auth-Code", "Retry-After"],
+    expose_headers=[
+        REQUEST_ID_HEADER,
+        "X-Customer-Auth-Code",
+        "X-Company-Auth-Code",
+        "Retry-After",
+    ],
 )
 
 

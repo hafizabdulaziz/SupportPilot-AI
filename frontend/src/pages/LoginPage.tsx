@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Fingerprint,
+  KeyRound,
   Loader2,
   Lock,
   Mail,
@@ -54,6 +55,7 @@ export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void 
   const state = useAuthState();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [companyCode, setCompanyCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -159,7 +161,7 @@ export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void 
         );
         // Registration consumed the invitation; sign in to establish the
         // normal secure session and refresh the authenticated profile.
-        await auth.login(registered.email, password);
+        await auth.login(registered.email, password, companyCode);
         await auth.refreshProfile();
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Could not create your account.');
@@ -175,7 +177,7 @@ export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void 
     }
     setIsSubmitting(true);
     try {
-      await auth.login(email, password);
+      await auth.login(email, password, companyCode);
       if (inviteToken && invite) {
         // Best effort after authentication: accept the invitation and move
         // into the inviting company. A failure leaves the existing workspace
@@ -442,6 +444,30 @@ export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void 
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="auth-company-code"
+                    className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.08em] text-ink-400"
+                  >
+                    Company access code
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-500" />
+                    <input
+                      id="auth-company-code"
+                      type="password"
+                      autoComplete="off"
+                      value={companyCode}
+                      onChange={(event) => setCompanyCode(event.target.value)}
+                      className="sp-input pl-10"
+                      placeholder="Provided by your company owner"
+                    />
+                  </div>
+                  <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
+                    Required when your company has configured an access code.
+                  </p>
                 </div>
 
                 {requiresRegistration && (

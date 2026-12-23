@@ -109,10 +109,10 @@ export class AuthSession {
     return this.hydrateInFlight;
   }
 
-  async login(email: string, password: string): Promise<MeResponse> {
+  async login(email: string, password: string, companyAccessCode?: string): Promise<MeResponse> {
     this.setState({ isBusy: true, error: null });
     try {
-      const result = await this.api.login(email, password);
+      const result = await this.api.login(email, password, companyAccessCode);
       // Hydrate the profile with the freshly issued token (no second refresh).
       const user = await this.api.me(result.access_token);
       this.setState({

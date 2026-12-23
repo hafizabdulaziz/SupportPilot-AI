@@ -74,7 +74,7 @@ export class NetworkError extends Error {
 export interface AuthApi {
   /** Raw JSON request used by the session controller (handles 401 refresh/retry). */
   rawRequest(path: string, accessToken: string | null, init?: RequestInit): Promise<Response>;
-  login(email: string, password: string): Promise<LoginResponse>;
+  login(email: string, password: string, companyAccessCode?: string): Promise<LoginResponse>;
   refresh(): Promise<RefreshResponse>;
   me(accessToken: string): Promise<MeResponse>;
   logout(accessToken: string): Promise<LogoutResponse>;
@@ -148,10 +148,16 @@ export function createAuthApi(
       if (token) headers.set('Authorization', `Bearer ${token}`);
       return doFetch(`${root}${path}`, { ...init, headers, credentials: 'include' });
     },
-    login(email, password) {
+    login(email, password, companyAccessCode) {
+      const body: { email: string; password: string; company_access_code?: string } = {
+        email: email.trim().toLowerCase(),
+        password,
+      };
+      const code = (companyAccessCode ?? '').trim();
+      if (code) body.company_access_code = code;
       return request<LoginResponse>('/api/auth/login', null, {
         method: 'POST',
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+        body: JSON.stringify(body),
       });
     },
     refresh() {

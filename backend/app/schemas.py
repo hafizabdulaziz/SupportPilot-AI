@@ -75,6 +75,7 @@ class ClientSupportResponse(BaseModel):
 class LoginRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=254)
     password: str = Field(..., min_length=1, max_length=1024)
+    company_access_code: Optional[str] = Field(None, max_length=128)
 
 
 class LoginResponse(BaseModel):
@@ -718,6 +719,17 @@ class CompanyProfileOut(BaseModel):
     my_role: str
     my_membership_status: str
     member_count: int
+    access_code_configured: bool = False
+
+
+class CompanyAccessCodeUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    access_code: str = Field(..., min_length=12, max_length=128)
+
+
+class CompanyAccessCodeResponse(BaseModel):
+    success: bool
 
 
 class CompanyProfileUpdateRequest(BaseModel):

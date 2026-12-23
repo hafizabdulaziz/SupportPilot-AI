@@ -13,6 +13,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import jwt_utils
+from app.company_access import CompanyAccessError, resolve_login_membership
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
@@ -285,9 +286,17 @@ def login(request: Request, response: Response, payload: LoginRequest, db: Sessi
         raise _unauthorized("Invalid email or password.")
 
     try:
-        # Deterministic default company (oldest active membership), persisted
-        # on the new session below.
-        user, membership, company = resolve_company_membership(db, user.id)
+        # The company access code selects and authorizes the employee's
+        # company; the chosen context is persisted on the new session below.
+        membership, company = resolve_login_membership(
+            db, user, payload.company_access_code
+        )
+    except CompanyAccessError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+            headers={"X-Company-Auth-Code": exc.code},
+        )
     except MembershipError:
         logger.warning("auth.login.failed reason=no_active_membership user_id=%s", user.id)
         raise HTTPException(

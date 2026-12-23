@@ -96,6 +96,27 @@ test('refresh uses the HttpOnly cookie without a bearer token', async () => {
   assert.equal(headersOf(seenInit).get('authorization'), null);
 });
 
+test('login forwards the company access code only when provided', async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const api = createAuthApi({
+    baseUrl: 'https://api.example.com',
+    fetchImpl: fakeFetch(async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return json({ access_token: 'token', company_id: 1 });
+    }),
+  });
+
+  await api.login(' User@Example.com ', 'secret', ' Company-Code-2026 ');
+  await api.login('user@example.com', 'secret');
+
+  assert.deepEqual(bodies[0], {
+    email: 'user@example.com',
+    password: 'secret',
+    company_access_code: 'Company-Code-2026',
+  });
+  assert.deepEqual(bodies[1], { email: 'user@example.com', password: 'secret' });
+});
+
 test('api client surfaces non-JSON/network failures as safe errors', async () => {
   const api = createAuthApi({
     baseUrl: 'https://api.example.com',

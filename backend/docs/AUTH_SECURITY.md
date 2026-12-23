@@ -67,8 +67,10 @@ Consequence: **one active company context per session**. Access tokens issued
 before the switch can no longer authenticate under that session. Other sessions
 (other devices) keep their own company context until they switch or log out.
 
-Default company at login: the oldest active membership (`ORDER BY membership.id`),
-persisted on the new session. Refresh never re-derives a company implicitly.
+Company at login: selected by the company access code among the user's active
+memberships and persisted on the new session. Legacy users whose companies have
+no configured code yet keep the oldest active membership
+(`ORDER BY membership.id`). Refresh never re-derives a company implicitly.
 
 ## Cookies
 
@@ -199,6 +201,28 @@ Removing/suspending a membership (`DELETE /api/company/members/{id}` or status
 change) immediately blocks that company through the per-request membership
 check; the user's existing sessions still fail closed on the next request for
 that company because the membership is no longer active.
+
+### Company access codes
+
+Staff sign-in requires the employee email, password and the company-specific
+access code. Rules:
+
+* Only an Argon2id hash is stored (`companies.access_code_hash`). The plaintext
+  code is never stored, logged, returned by an API or written to audit
+  metadata; the company profile exposes only `access_code_configured`.
+* The code is validated against the companies of the user's **active**
+  memberships only. A code for a company the employee does not belong to never
+  authenticates them, and an employee active in several companies gets the
+  company whose code matched.
+* Owners rotate the code through `PUT /api/company/access-code`; admins,
+  agents and analysts are rejected. Rotation is audited without the code.
+* Rate limiting and the per-account login throttle apply to every failed
+  attempt, including wrong codes.
+* Transitional bootstrap: a company that has not configured a code yet can
+  still be entered by its members without one. Once any company of that user
+  has a code, a missing code is rejected (`company_access_code_required`).
+  Invalid codes return `company_access_code_invalid` with the safe message
+  `Invalid company access code.` via `X-Company-Auth-Code`.
 
 ## Profile, password and avatar security
 

@@ -3,6 +3,8 @@
 export interface LoginRequest {
   email: string;
   password: string;
+  /** Company-specific employee access code (second company credential). */
+  company_access_code?: string;
 }
 
 export interface LoginResponse {

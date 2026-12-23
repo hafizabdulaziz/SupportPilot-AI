@@ -18,11 +18,14 @@ from sqlalchemy.orm import Session
 
 from app.auth_routes import get_auth_context
 from app.automation.audit import sanitize_metadata
+from app.company_access import CompanyAccessError, set_company_access_code
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
 from app.models import Company, CompanyAuditEvent, CompanyMembership, User
 from app.schemas import (
+    CompanyAccessCodeResponse,
+    CompanyAccessCodeUpdateRequest,
     CompanyInvitationListResponse,
     CompanyInvitationOut,
     CompanyMemberInviteRequest,
@@ -40,6 +43,7 @@ router = APIRouter(prefix="/api/company", tags=["Company"])
 COMPANY_READ_ROLES = frozenset({"owner", "admin", "agent", "analyst"})
 COMPANY_MANAGE_ROLES = frozenset({"owner", "admin"})
 TEAM_MANAGE_ROLES = frozenset({"owner", "admin"})
+ACCESS_CODE_MANAGE_ROLES = frozenset({"owner"})
 
 MANAGEABLE_MEMBER_ROLES = {
     "owner": frozenset({"owner", "admin", "agent", "analyst"}),
@@ -118,6 +122,7 @@ def _profile_out(db: Session, context: dict) -> CompanyProfileOut:
         my_role=membership.role,
         my_membership_status=membership.status,
         member_count=int(member_count),
+        access_code_configured=bool(company.access_code_hash),
     )
 
 
@@ -260,6 +265,49 @@ def update_company_profile(
         )
     logger.info("company.profile.updated company_id=%s fields=%s", company.id, changed)
     return _profile_out(db, context)
+
+
+@router.put("/access-code", response_model=CompanyAccessCodeResponse)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def update_company_access_code(
+    request: Request,
+    payload: CompanyAccessCodeUpdateRequest,
+    context: dict = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    """Rotates the company employee access code (owner only).
+
+    The supplied code is hashed immediately and is never stored, logged or
+    returned. Employees must use the new code on their next sign-in.
+    """
+    _require_role(context, ACCESS_CODE_MANAGE_ROLES, "access_code_update")
+    company = context["company"]
+    actor_id = int(context["user"].id)
+    try:
+        set_company_access_code(company, payload.access_code)
+        record_company_audit(
+            db,
+            company_id=company.id,
+            actor_user_id=actor_id,
+            action="company.access_code_rotated",
+            resource_type="company",
+            resource_id=str(company.id),
+            status="active",
+            metadata={"configured": True},
+        )
+        db.commit()
+    except CompanyAccessError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    except Exception:
+        db.rollback()
+        logger.error("company.access_code.rotate_failed company_id=%s", company.id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not update the company access code. Please try again.",
+        )
+    logger.info("company.access_code.rotated company_id=%s", company.id)
+    return CompanyAccessCodeResponse(success=True)
 
 
 # ---------------------------------------------------------------------------
