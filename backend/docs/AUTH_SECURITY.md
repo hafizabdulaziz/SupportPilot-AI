@@ -57,7 +57,9 @@ This is regression-tested, including reversed membership insertion order.
 
 ## Company switching
 
-`POST /api/auth/switch-company` validates the target membership, then atomically:
+`POST /api/auth/switch-company` validates the target membership and the
+target company's access code (the same second credential as login; failures
+return `X-Company-Auth-Code`), then atomically:
 
 * updates the session `company_id`;
 * revokes all access-token registry rows for that session;

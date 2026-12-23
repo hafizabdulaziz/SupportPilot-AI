@@ -70,6 +70,27 @@ def company_has_access_code(company: Company) -> bool:
     return bool(getattr(company, "access_code_hash", None))
 
 
+def require_company_access_code(company: Company, supplied_code: Optional[str]) -> None:
+    """Validates the code for an already-authorized company context.
+
+    Used by company switching so an authenticated member cannot move into a
+    company whose second credential they do not know.
+    """
+    if not company_has_access_code(company):
+        return
+    code = (supplied_code or "").strip()
+    if not code:
+        raise CompanyAccessError(
+            "Company access code is required.",
+            code="company_access_code_required",
+        )
+    if not verify_password(code, company.access_code_hash):
+        raise CompanyAccessError(
+            "Invalid company access code.",
+            code="company_access_code_invalid",
+        )
+
+
 def _active_memberships(db: Session, user_id: int) -> list[CompanyMembership]:
     return (
         db.query(CompanyMembership)

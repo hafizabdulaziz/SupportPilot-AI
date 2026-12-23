@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, NetworkError, createAuthApi } from '../src/auth/api.ts';
 import type { AuthApi } from '../src/auth/api.ts';
-import { AuthError, AuthSession, friendlyError } from '../src/auth/session.ts';
+import {
+  AuthError,
+  AuthSession,
+  STAFF_LOGGED_OUT_MARKER_KEY,
+  friendlyError,
+} from '../src/auth/session.ts';
+import type { StaffMarkerStorage } from '../src/auth/session.ts';
 import { guardView } from '../src/auth/guards.ts';
 import type { MeResponse } from '../src/auth/types.ts';
 
@@ -126,6 +132,37 @@ test('api client surfaces non-JSON/network failures as safe errors', async () =>
   });
   await assert.rejects(() => api.refresh(), NetworkError);
   assert.match(friendlyError(new NetworkError(), 'fallback'), /Unable to connect/);
+});
+
+test('staff auth errors keep safe company-code messages only', async () => {
+  assert.equal(
+    friendlyError(new ApiError(401, 'Invalid company access code.'), 'fallback'),
+    'Invalid company access code.',
+  );
+  assert.equal(
+    friendlyError(new ApiError(401, 'upstream internal detail'), 'fallback'),
+    'Invalid email or password.',
+  );
+
+  const api = createAuthApi({
+    baseUrl: 'https://api.example.com',
+    fetchImpl: fakeFetch(async () =>
+      new Response(JSON.stringify({ detail: 'Invalid company access code.' }), {
+        status: 401,
+        headers: {
+          'content-type': 'application/json',
+          'x-company-auth-code': 'company_access_code_invalid',
+        },
+      }),
+    ),
+  });
+  await assert.rejects(
+    () => api.login('user@example.com', 'secret', 'wrong-code'),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.code === 'company_access_code_invalid' &&
+      error.message === 'Invalid company access code.',
+  );
 });
 
 /* ------------------------------------------------------------------ */
@@ -263,7 +300,9 @@ test('successful switch replaces the access token and company context', async ()
     rawRequest: async (path, token, init) => {
       assert.equal(path, '/api/auth/switch-company');
       switchToken = token ?? '';
-      assert.equal(JSON.parse(String(init?.body)).company_id, 2);
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.company_id, 2);
+      assert.equal(body.company_access_code, 'Company-Code');
       return json({ access_token: 'switched-token', company_id: 2 });
     },
     me: async (token) => {
@@ -272,7 +311,7 @@ test('successful switch replaces the access token and company context', async ()
     },
   });
   const session = await authenticatedSession(api);
-  const user = await session.switchCompany(2);
+  const user = await session.switchCompany(2, ' Company-Code ');
   assert.equal(switchToken, 'old-token');
   assert.equal(meToken, 'switched-token');
   assert.equal(session.getState().accessToken, 'switched-token');
@@ -288,6 +327,50 @@ test('failed switch preserves the previous company and token', async () => {
   assert.equal(state.accessToken, 'old-token');
   assert.equal(state.user?.company_id, 1);
   assert.match(state.error || '', /access to this company/);
+});
+
+function memoryStorage(): StaffMarkerStorage {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  };
+}
+
+test('failed staff logout blocks refresh-cookie restoration until next sign-in', async () => {
+  const storage = memoryStorage();
+  let refreshCalls = 0;
+  const api = stubApi({
+    logout: async () => {
+      throw new NetworkError();
+    },
+    refresh: async () => {
+      refreshCalls += 1;
+      return { access_token: 'restored-token', company_id: 1 };
+    },
+  });
+  const session = new AuthSession(api, { storage });
+  await session.login('user@example.com', 'password');
+  assert.equal(await session.logout(), false);
+  assert.equal(storage.getItem(STAFF_LOGGED_OUT_MARKER_KEY), '1');
+
+  // Reopening the app must not silently restore the surviving refresh cookie.
+  await session.hydrate();
+  assert.equal(refreshCalls, 0);
+  assert.equal(session.getState().status, 'unauthenticated');
+
+  // An explicit new sign-in clears the marker.
+  await session.login('user@example.com', 'password');
+  assert.equal(storage.getItem(STAFF_LOGGED_OUT_MARKER_KEY), null);
+});
+
+test('successful staff logout clears the restoration marker', async () => {
+  const storage = memoryStorage();
+  const session = new AuthSession(stubApi(), { storage });
+  await session.login('user@example.com', 'password');
+  assert.equal(await session.logout(), true);
+  assert.equal(storage.getItem(STAFF_LOGGED_OUT_MARKER_KEY), null);
 });
 
 test('logout clears local state on success and on network failure', async () => {

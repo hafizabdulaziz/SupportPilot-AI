@@ -5,6 +5,7 @@ import {
   ChevronDown,
   CircleUserRound,
   Expand,
+  KeyRound,
   Loader2,
   LogOut,
   Menu,
@@ -28,7 +29,7 @@ interface TopBarProps {
   onOpenMobileNav: () => void;
   onNavigate: (view: ViewId) => void;
   onLogout: () => void;
-  onSwitchCompany: (companyId: number) => Promise<void>;
+  onSwitchCompany: (companyId: number, companyAccessCode?: string) => Promise<void>;
   isBusy: boolean;
 }
 
@@ -55,6 +56,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [switchingTo, setSwitchingTo] = useState<number | null>(null);
+  const [switchCode, setSwitchCode] = useState('');
   const [switchError, setSwitchError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -139,7 +141,8 @@ export const TopBar: React.FC<TopBarProps> = ({
     setSwitchError(null);
     setSwitchingTo(companyId);
     try {
-      await onSwitchCompany(companyId);
+      await onSwitchCompany(companyId, switchCode);
+      setSwitchCode('');
       setUserMenuOpen(false);
     } catch (error: unknown) {
       setSwitchError(error instanceof Error ? error.message : 'Could not switch company.');
@@ -277,6 +280,18 @@ export const TopBar: React.FC<TopBarProps> = ({
                     <div className="px-1.5 pb-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-ink-500">
                       Switch company
                     </div>
+                    <label className="mb-1 flex items-center gap-1.5 rounded-lg border border-ink-700 bg-ink-950/60 px-1.5 py-1">
+                      <KeyRound className="h-3 w-3 shrink-0 text-ink-500" />
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={switchCode}
+                        onChange={(event) => setSwitchCode(event.target.value)}
+                        placeholder="Company access code"
+                        aria-label="Company access code for switching"
+                        className="min-w-0 flex-1 bg-transparent text-[10px] text-ink-200 outline-none placeholder:text-ink-500"
+                      />
+                    </label>
                     {memberships.map((membership) => {
                       const current = membership.company_id === user.company_id;
                       return (

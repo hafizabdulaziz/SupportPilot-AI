@@ -575,8 +575,8 @@ function Workspace() {
           onOpenMobileNav={() => setIsMobileNavOpen(true)}
           onNavigate={handleNavigate}
           onLogout={() => void auth.logout()}
-          onSwitchCompany={async (targetCompanyId) => {
-            await auth.switchCompany(targetCompanyId);
+          onSwitchCompany={async (targetCompanyId, companyAccessCode) => {
+            await auth.switchCompany(targetCompanyId, companyAccessCode);
           }}
           isBusy={authState.isBusy}
         />
@@ -762,7 +762,14 @@ function Workspace() {
 function EntryGate() {
   const staffState = useAuthState();
   const customerState = useCustomerAuthState();
-  const [staffMode, setStaffMode] = useState(false);
+  // Invitation links are staff onboarding links: open staff sign-in even if a
+  // customer session exists in this browser. The token is consumed by
+  // LoginPage, so the initial decision is kept in state.
+  const [staffMode, setStaffMode] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).has('invite'),
+  );
 
   const staffView = guardView(staffState);
   if (staffView === 'loading' || customerState.status === 'initializing') {
@@ -776,8 +783,8 @@ function EntryGate() {
     );
   }
   if (staffView === 'app') return <Workspace />;
-  if (customerState.status === 'authenticated') return <CustomerApp />;
   if (staffMode) return <LoginPage onBackToCustomer={() => setStaffMode(false)} />;
+  if (customerState.status === 'authenticated') return <CustomerApp />;
   return <CustomerEntry onStaffLogin={() => setStaffMode(true)} />;
 }
 

@@ -13,7 +13,11 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import jwt_utils
-from app.company_access import CompanyAccessError, resolve_login_membership
+from app.company_access import (
+    CompanyAccessError,
+    require_company_access_code,
+    resolve_login_membership,
+)
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
@@ -561,6 +565,22 @@ def switch_company(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No active membership for the requested company.",
+        )
+
+    try:
+        # Switching is a second entry point into a company: it must enforce the
+        # same company access code as a fresh login.
+        require_company_access_code(company, payload.company_access_code)
+    except CompanyAccessError as exc:
+        logger.warning(
+            "auth.switch.rejected reason=company_code user_id=%s target_company_id=%s",
+            user.id,
+            company.id,
+        )
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+            headers={"X-Company-Auth-Code": exc.code},
         )
 
     if not family.sid:

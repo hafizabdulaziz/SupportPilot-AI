@@ -78,7 +78,11 @@ export interface AuthApi {
   refresh(): Promise<RefreshResponse>;
   me(accessToken: string): Promise<MeResponse>;
   logout(accessToken: string): Promise<LogoutResponse>;
-  switchCompany(accessToken: string, companyId: number): Promise<SwitchCompanyResponse>;
+  switchCompany(
+    accessToken: string,
+    companyId: number,
+    companyAccessCode?: string,
+  ): Promise<SwitchCompanyResponse>;
 }
 
 /** Parses a typed JSON body; throws ApiError with the backend's generic `detail`. */
@@ -94,7 +98,10 @@ export async function readJson<T>(response: Response): Promise<T> {
     } catch {
       /* non-JSON error body */
     }
-    const code = response.headers.get('x-customer-auth-code') || undefined;
+    const code =
+      response.headers.get('x-customer-auth-code') ||
+      response.headers.get('x-company-auth-code') ||
+      undefined;
     const retryHeader = response.headers.get('retry-after');
     const retryAfterSeconds =
       retryHeader && /^\d+$/.test(retryHeader.trim()) ? Number(retryHeader.trim()) : undefined;
@@ -170,10 +177,15 @@ export function createAuthApi(
     logout(accessToken) {
       return request<LogoutResponse>('/api/auth/logout', accessToken, { method: 'POST' });
     },
-    switchCompany(accessToken, companyId) {
+    switchCompany(accessToken, companyId, companyAccessCode) {
+      const body: { company_id: number; company_access_code?: string } = {
+        company_id: companyId,
+      };
+      const code = (companyAccessCode ?? '').trim();
+      if (code) body.company_access_code = code;
       return request<SwitchCompanyResponse>('/api/auth/switch-company', accessToken, {
         method: 'POST',
-        body: JSON.stringify({ company_id: companyId }),
+        body: JSON.stringify(body),
       });
     },
   };

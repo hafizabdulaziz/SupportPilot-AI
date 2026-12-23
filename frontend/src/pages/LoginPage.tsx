@@ -186,7 +186,7 @@ export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void 
           const accepted = await acceptInvitation(inviteToken, (path, init) =>
             auth.request(path, init),
           );
-          await auth.switchCompany(accepted.company_id);
+          await auth.switchCompany(accepted.company_id, companyCode);
         } catch {
           // The user remains signed in to their previous company.
         }

@@ -85,6 +85,7 @@ class LoginResponse(BaseModel):
 
 class SwitchCompanyRequest(BaseModel):
     company_id: int = Field(..., gt=0)
+    company_access_code: Optional[str] = Field(None, max_length=128)
 
 
 class CompanyMembershipOut(BaseModel):

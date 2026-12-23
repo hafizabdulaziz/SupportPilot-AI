@@ -17,8 +17,17 @@ export function friendlyError(error: unknown, fallback: string): string {
     switch (error.status) {
       case 400:
         return 'Please check the information you entered.';
-      case 401:
-        return 'Invalid email or password.';
+      case 401: {
+        // Keep backend credential/access-code messages, but never render an
+        // arbitrary proxy-supplied 401 body.
+        const safe = new Set([
+          'Invalid email or password.',
+          'Company access code is required.',
+          'Invalid company access code.',
+          'Company access code matches more than one company. Contact your administrator.',
+        ]);
+        return safe.has(error.message) ? error.message : 'Invalid email or password.';
+      }
       case 403:
         return 'Your account does not have access to this company.';
       case 404:
@@ -39,6 +48,23 @@ export function friendlyError(error: unknown, fallback: string): string {
 
 type Listener = () => void;
 
+/** Non-secret local marker so a failed server logout still blocks restoration. */
+export const STAFF_LOGGED_OUT_MARKER_KEY = 'supportpilot.staff.logged-out';
+
+export interface StaffMarkerStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+function defaultMarkerStorage(): StaffMarkerStorage | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null; // storage can be blocked by browser privacy settings
+  }
+}
+
 /**
  * Framework-agnostic authentication session. The access token lives only in
  * memory; the refresh token stays in the backend's HttpOnly cookie.
@@ -56,9 +82,29 @@ export class AuthSession {
   private hydrateInFlight: Promise<void> | null = null;
 
   private readonly api: AuthApi;
+  private readonly markerStorage: StaffMarkerStorage | null;
 
-  constructor(api: AuthApi) {
+  constructor(api: AuthApi, options: { storage?: StaffMarkerStorage | null } = {}) {
     this.api = api;
+    this.markerStorage =
+      options.storage === undefined ? defaultMarkerStorage() : options.storage;
+  }
+
+  private hasLoggedOutMarker(): boolean {
+    try {
+      return this.markerStorage?.getItem(STAFF_LOGGED_OUT_MARKER_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private setLoggedOutMarker(active: boolean): void {
+    try {
+      if (active) this.markerStorage?.setItem(STAFF_LOGGED_OUT_MARKER_KEY, '1');
+      else this.markerStorage?.removeItem(STAFF_LOGGED_OUT_MARKER_KEY);
+    } catch {
+      /* storage unavailable: in-memory state still clears */
+    }
   }
 
   getState(): AuthState {
@@ -94,6 +140,12 @@ export class AuthSession {
   /** Refresh-cookie bootstrap. Guarded so StrictMode/double mounts cannot double-refresh. */
   hydrate(): Promise<void> {
     if (this.hydrateInFlight) return this.hydrateInFlight;
+    if (this.hasLoggedOutMarker()) {
+      // A previous logout could not confirm server revocation. Never let the
+      // surviving HttpOnly cookie silently sign the user back in.
+      this.clearLocal();
+      return Promise.resolve();
+    }
     this.setState({ status: 'initializing', error: null });
     this.hydrateInFlight = (async () => {
       try {
@@ -113,6 +165,8 @@ export class AuthSession {
     this.setState({ isBusy: true, error: null });
     try {
       const result = await this.api.login(email, password, companyAccessCode);
+      // A new explicit sign-in supersedes any prior failed-logout marker.
+      this.setLoggedOutMarker(false);
       // Hydrate the profile with the freshly issued token (no second refresh).
       const user = await this.api.me(result.access_token);
       this.setState({
@@ -209,13 +263,18 @@ export class AuthSession {
     }
   }
 
-  async switchCompany(companyId: number): Promise<MeResponse> {
+  async switchCompany(companyId: number, companyAccessCode?: string): Promise<MeResponse> {
     this.setState({ isBusy: true, error: null });
     try {
       // Goes through request() so an expired token triggers the single refresh.
+      const body: { company_id: number; company_access_code?: string } = {
+        company_id: companyId,
+      };
+      const code = (companyAccessCode ?? '').trim();
+      if (code) body.company_access_code = code;
       const result = await this.request<{ access_token: string; company_id: number }>(
         '/api/auth/switch-company',
-        { method: 'POST', body: JSON.stringify({ company_id: companyId }) },
+        { method: 'POST', body: JSON.stringify(body) },
       );
       // Backend confirmed the switch; only now replace the in-memory token.
       this.setState({ accessToken: result.access_token });
@@ -236,11 +295,15 @@ export class AuthSession {
   async logout(): Promise<boolean> {
     const token = this.state.accessToken;
     this.setState({ isBusy: true });
+    // Set before the network call: if revocation fails, the next page load
+    // must still refuse to restore the surviving refresh cookie.
+    this.setLoggedOutMarker(true);
     let confirmed = false;
     try {
       if (token) {
         await this.api.logout(token);
         confirmed = true;
+        this.setLoggedOutMarker(false);
       }
     } catch {
       // The backend cookie/session state is uncertain; never claim success.

@@ -215,6 +215,50 @@ def test_inactive_employee_rejected_before_company_code():
     assert response.json()["detail"] == "Invalid email or password."
 
 
+def test_switch_company_requires_target_company_access_code():
+    db = SessionLocal()
+    try:
+        user = make_user(db)
+        first = make_company(db, slug="webora", code=ACCESS_CODE)
+        second = make_company(db, slug="motionova", code="Motionova-Other-Code-2026")
+        make_membership(db, user, first, role="agent")
+        make_membership(db, user, second, role="agent")
+        second_id = second.id
+    finally:
+        db.close()
+
+    login_response = login(code=ACCESS_CODE)
+    assert login_response.status_code == 200, login_response.text
+    token = login_response.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    missing = client.post(
+        "/api/auth/switch-company", headers=headers, json={"company_id": second_id}
+    )
+    assert missing.status_code == 401
+    assert missing.json()["detail"] == "Company access code is required."
+    assert missing.headers.get("X-Company-Auth-Code") == "company_access_code_required"
+
+    invalid = client.post(
+        "/api/auth/switch-company",
+        headers=headers,
+        json={"company_id": second_id, "company_access_code": "Wrong-Company-Code-2026"},
+    )
+    assert invalid.status_code == 401
+    assert invalid.json()["detail"] == "Invalid company access code."
+
+    allowed = client.post(
+        "/api/auth/switch-company",
+        headers=headers,
+        json={
+            "company_id": second_id,
+            "company_access_code": "Motionova-Other-Code-2026",
+        },
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["company_id"] == second_id
+
+
 def _owner_token(db):
     user = make_user(db, email="owner@example.com")
     company = make_company(db, code=ACCESS_CODE)
