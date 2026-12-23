@@ -627,8 +627,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <ShieldCheck className="h-3 w-3 text-brand-400" /> Verified session
               </div>
               <div className="mt-0.5 truncate text-[10px] font-medium text-ink-200">
-                {user.company_name}
+                {user.display_name?.trim() || user.email}
               </div>
+              <div className="truncate text-[9px] text-ink-400">{user.company_name}</div>
               <div className="text-[9px] capitalize text-ink-500">
                 {user.role} · tenant-scoped
               </div>
