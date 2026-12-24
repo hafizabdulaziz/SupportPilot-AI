@@ -473,6 +473,7 @@ class AgentOrchestrator:
     # ------------------------------------------------------------------
 
     def execute(self, db: Session, request: OrchestrationRequest) -> OrchestrationOutcome:
+        execution_enter = time.perf_counter()
         if request.user_role not in AGENT_EXECUTION_ROLES:
             raise AgentPermissionError("Role is not permitted to execute support agents.")
 
@@ -516,6 +517,7 @@ class AgentOrchestrator:
             logger.error("agent.execution.create_failed execution_id=%s", execution_id)
             raise AgentExecutionError("Could not start agent execution.")
 
+        setup_ms = int((time.perf_counter() - execution_enter) * 1000)
         logger.info(
             "agent.execution.started execution_id=%s request_id=%s company_id=%s user_id=%s agent_id=%s category=%s",
             execution_id,
@@ -535,15 +537,18 @@ class AgentOrchestrator:
         fallback_used = pre_fallback
         max_handoffs = self._max_handoffs()
         knowledge_cache: Dict[str, object] = {}
+        knowledge_ms = 0
 
         def resolve_knowledge(
             active_agent_id: str, active_state: CompanyAgentState
         ) -> Tuple[List[KnowledgeContextItem], str]:
+            nonlocal knowledge_ms
             if not bool(getattr(settings, "knowledge_rag_enabled", True)):
                 return [], "disabled"
             if not bool(active_state.settings.get("knowledge_enabled", True)):
                 return [], "disabled"
             if "items" not in knowledge_cache:
+                knowledge_started = time.perf_counter()
                 items, status = self._retrieve_knowledge(
                     db,
                     company_id=request.company_id,
@@ -552,6 +557,7 @@ class AgentOrchestrator:
                     agent_id=active_agent_id,
                     message=request.message,
                 )
+                knowledge_ms = int((time.perf_counter() - knowledge_started) * 1000)
                 knowledge_cache["items"] = items
                 knowledge_cache["status"] = status
             return (
@@ -617,6 +623,7 @@ class AgentOrchestrator:
                     hop_count,
                 )
                 agent_started = time.monotonic()
+                agent_exec_started = time.perf_counter()
                 try:
                     result = self._execute_agent_once(agent, task)
                 except Exception as exc:
@@ -625,6 +632,8 @@ class AgentOrchestrator:
                     if audit is not None:
                         audits.append((current_id, audit))
                     raise
+
+                agent_exec_ms = int((time.perf_counter() - agent_exec_started) * 1000)
 
                 for audit in result.tool_invocations:
                     audits.append((current_id, audit))
@@ -701,7 +710,18 @@ class AgentOrchestrator:
                     grounding_status=result.grounding_status,
                     automation_actions=list(result.automation_actions),
                 )
+                finalize_started = time.perf_counter()
                 self._finalize_success(db, execution, outcome, audits)
+                finalize_ms = int((time.perf_counter() - finalize_started) * 1000)
+                logger.info(
+                    "agent.execution.timing execution_id=%s setup_ms=%s knowledge_ms=%s agent_ms=%s finalize_ms=%s total_ms=%s",
+                    execution_id,
+                    setup_ms,
+                    knowledge_ms,
+                    agent_exec_ms,
+                    finalize_ms,
+                    int((time.perf_counter() - execution_enter) * 1000),
+                )
                 logger.info(
                     "agent.execution.completed execution_id=%s request_id=%s company_id=%s agent_id=%s success=%s fallback_used=%s handoffs=%s duration_ms=%s",
                     execution_id,

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -190,6 +191,8 @@ def execute_agent(
     db: Session = Depends(get_db),
 ):
     """Executes an agent request using the authenticated session's company."""
+    route_started = time.perf_counter()
+    request_started = getattr(request.state, "started_perf", route_started)
     company = context["company"]
     user = context["user"]
     membership = context["membership"]
@@ -209,6 +212,7 @@ def execute_agent(
             detail="Company context mismatch.",
         )
 
+    context_started = time.perf_counter()
     try:
         if payload.conversation_id:
             conversation = conversation_service.get_owned_conversation(
@@ -246,6 +250,7 @@ def execute_agent(
             detail="Internal server error.",
         )
 
+    context_ms = int((time.perf_counter() - context_started) * 1000)
     orchestration_request = OrchestrationRequest(
         company_id=int(company.id),
         user_id=int(user.id),
@@ -268,6 +273,7 @@ def execute_agent(
         user_display_name=getattr(user, "display_name", None),
     )
 
+    orchestration_started = time.perf_counter()
     try:
         outcome = orchestrator.execute(db, orchestration_request)
     except AgentPermissionError:
@@ -337,6 +343,8 @@ def execute_agent(
             detail="Internal server error.",
         )
 
+    orchestration_ms = int((time.perf_counter() - orchestration_started) * 1000)
+    persist_started = time.perf_counter()
     try:
         # Persist the completed user/assistant turn atomically. A failed
         # execution leaves no orphaned user message, so retrying the request
@@ -362,6 +370,7 @@ def execute_agent(
                 "requires_human_review": outcome.requires_human_review,
             },
             commit=False,
+            flush=False,
         )
         db.commit()
     except Exception:
@@ -371,6 +380,16 @@ def execute_agent(
             company.id,
             outcome.execution_id,
         )
+
+    persist_ms = int((time.perf_counter() - persist_started) * 1000)
+    logger.info(
+        "agent.route.timing auth_tenant_ms=%s context_ms=%s orchestration_ms=%s persist_ms=%s total_ms=%s",
+        int((route_started - request_started) * 1000),
+        context_ms,
+        orchestration_ms,
+        persist_ms,
+        int((time.perf_counter() - request_started) * 1000),
+    )
 
     return AgentExecuteResponse(
         success=outcome.success,

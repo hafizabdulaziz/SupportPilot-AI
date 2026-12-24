@@ -101,6 +101,7 @@ def append_message(
     execution_id: Optional[str] = None,
     metadata: Optional[dict] = None,
     commit: bool = True,
+    flush: bool = True,
 ) -> ConversationMessage:
     normalized_role = (role or "").strip().lower()
     if normalized_role not in ("user", "assistant"):
@@ -110,21 +111,21 @@ def append_message(
         raise ValueError("Conversation message cannot be blank.")
     text = text[:_MAX_MESSAGE_CHARS]
 
-    prior_count = (
-        db.query(func.count(ConversationMessage.id))
-        .filter(
-            ConversationMessage.conversation_id == conversation.id,
-            ConversationMessage.company_id == conversation.company_id,
-        )
-        .scalar()
-        or 0
-    )
     if (
         normalized_role == "user"
-        and int(prior_count) == 0
         and conversation.title in ("New conversation", "New Support Chat")
     ):
-        conversation.title = _title_from_message(text)
+        prior_count = (
+            db.query(func.count(ConversationMessage.id))
+            .filter(
+                ConversationMessage.conversation_id == conversation.id,
+                ConversationMessage.company_id == conversation.company_id,
+            )
+            .scalar()
+            or 0
+        )
+        if int(prior_count) == 0:
+            conversation.title = _title_from_message(text)
 
     now = _utcnow()
     message = ConversationMessage(
@@ -147,7 +148,8 @@ def append_message(
     if not commit:
         # Callers persisting a complete turn commit once so a failed request
         # can never leave an orphaned user message in the transcript.
-        db.flush()
+        if flush:
+            db.flush()
         return message
     db.commit()
     db.refresh(message)

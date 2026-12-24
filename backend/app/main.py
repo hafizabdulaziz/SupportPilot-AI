@@ -167,6 +167,7 @@ async def request_correlation_middleware(request: Request, call_next):
     request_id = sanitize_request_id(request.headers.get(REQUEST_ID_HEADER)) or new_request_id()
     token = request_id_var.set(request_id)
     started = time.perf_counter()
+    request.state.started_perf = started
     try:
         response = await call_next(request)
     except Exception:
