@@ -383,8 +383,11 @@ demonstration formats:
 - company access code: exactly 8 numeric digits, unique per company;
 - employee password: five English letters followed by three digits, unique per
   employee;
-- employee email: `first.last@<company-slug>.supportpilot.example` (reserved
-  `.example` demonstration domain; no real mailboxes and never emails sent).
+- employee email: short mock `firstname.<company-identifier>@gmail.com`
+  string using the employee's existing first name and a short company
+  identifier (`webora`, `motionova`, `brandora`, `nexora`, `elevanta`). These
+  are fictional demonstration identities only: they are not real Gmail
+  accounts, are not verified or deliverable, and no email is ever sent to them.
 
 The ignored local `deploy/demo-staff-credentials.json` file records each
 company's name and access code plus each employee's full name, email, password,

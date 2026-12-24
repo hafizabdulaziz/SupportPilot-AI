@@ -1,5 +1,6 @@
 """Idempotent demo staff provisioning (ten employees, five companies)."""
 
+import copy
 import re
 
 import pytest
@@ -8,9 +9,11 @@ from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.demo_catalogue import DEMO_CATALOGUE
 from app.demo_staff_seed import (
+    DEMO_COMPANY_EMAIL_IDENTIFIERS,
     DEMO_EMPLOYEES,
     build_credentials_document,
     employee_email,
+    is_valid_demo_employee_email,
     is_valid_demo_password,
     legacy_employee_emails,
     seed_demo_staff,
@@ -54,7 +57,11 @@ def test_generated_demo_credentials_use_simplified_readable_formats():
         assert entry["role"] == role
         assert entry["company_slug"] == slug
         assert entry["company_name"] == DEMO_CATALOGUE[slug]["name"]
-        assert email.endswith(f"@{slug}.supportpilot.example")
+        first_name = display_name.split()[0].lower()
+        expected_email = f"{first_name}.{DEMO_COMPANY_EMAIL_IDENTIFIERS[slug]}@gmail.com"
+        assert email == expected_email
+        assert is_valid_demo_employee_email(email)
+        assert re.fullmatch(r"[a-z]+\.[a-z]+@gmail\.com", email)
         assert is_valid_demo_password(entry["password"])
         assert re.fullmatch(r"[A-Za-z]{5}[0-9]{3}", entry["password"])
 
@@ -211,6 +218,11 @@ def test_seed_migrates_legacy_demo_emails_preserving_user_and_membership_ids():
         seed_demo_staff(db, data)
         expected_ids = {}
         expected_memberships = {}
+        expected_user_state = {}
+        expected_company_hashes = {
+            c.slug: c.access_code_hash
+            for c in db.query(Company).filter(Company.slug.in_(list(DEMO_CATALOGUE))).all()
+        }
         for slug, local_part, _name, _role in DEMO_EMPLOYEES:
             email = employee_email(local_part, slug)
             user = db.query(User).filter(User.email == email).one()
@@ -221,7 +233,16 @@ def test_seed_migrates_legacy_demo_emails_preserving_user_and_membership_ids():
             )
             expected_ids[email] = user.id
             expected_memberships[email] = (membership.id, membership.company_id)
-            user.email = legacy_employee_emails(local_part)[0]
+            expected_user_state[email] = (
+                user.hashed_password,
+                user.display_name,
+                user.is_active,
+                membership.role,
+                membership.status,
+            )
+            previous_email = f"{local_part}@{slug}.supportpilot.example"
+            assert legacy_employee_emails(local_part, slug)[0] == previous_email
+            user.email = previous_email
         db.commit()
 
         summary = seed_demo_staff(db, data)
@@ -230,6 +251,10 @@ def test_seed_migrates_legacy_demo_emails_preserving_user_and_membership_ids():
         assert summary["emails_updated"] == 10
         assert summary["access_codes_rotated"] == 0
         assert summary["passwords_rotated"] == 0
+
+        for slug in DEMO_CATALOGUE:
+            company = db.query(Company).filter(Company.slug == slug).one()
+            assert company.access_code_hash == expected_company_hashes[slug]
 
         for slug, local_part, _name, _role in DEMO_EMPLOYEES:
             email = employee_email(local_part, slug)
@@ -241,5 +266,40 @@ def test_seed_migrates_legacy_demo_emails_preserving_user_and_membership_ids():
                 .one()
             )
             assert (membership.id, membership.company_id) == expected_memberships[email]
+            assert (
+                user.hashed_password,
+                user.display_name,
+                user.is_active,
+                membership.role,
+                membership.status,
+            ) == expected_user_state[email]
     finally:
         db.close()
+
+
+def test_legacy_email_matching_covers_previous_demo_formats():
+    assert legacy_employee_emails("aisha.khan") == (
+        "aisha.khan@webora-digital.supportpilot.example",
+        "aisha.khan@supportpilot.example",
+        "aisha.khan@example.com",
+    )
+
+
+def test_seed_script_validation_requires_new_gmail_style_email_format():
+    from seed_staff_demo import _validate_credentials_document
+
+    data = credentials()
+    _validate_credentials_document(data)
+
+    outdated = copy.deepcopy(data)
+    email = employee_email("aisha.khan", "webora-digital")
+    entry = outdated["employees"].pop(email)
+    entry["email"] = "aisha.khan@webora-digital.supportpilot.example"
+    outdated["employees"][entry["email"]] = entry
+    with pytest.raises(ValueError):
+        _validate_credentials_document(outdated)
+
+    malformed = copy.deepcopy(data)
+    malformed["employees"][email]["email"] = "aisha.khan@webora-digital.supportpilot.example"
+    with pytest.raises(ValueError):
+        _validate_credentials_document(malformed)

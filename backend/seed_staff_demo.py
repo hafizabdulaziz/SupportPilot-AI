@@ -9,7 +9,9 @@ database hashes to match, and writes them once to a local ignored JSON file.
 Local-only formats:
   * company access code: 8 numeric digits (unique per company)
   * employee password: 5 English letters + 3 digits (unique per employee)
-  * employee email: first.last@<company-slug>.supportpilot.example
+  * employee email: short mock ``firstname.<company-identifier>@gmail.com``
+    string (fictional identity only; not a real Gmail account, never verified
+    or deliverable, and the application never emails these addresses)
 
 Credentials are never printed by this script. Never commit the generated file.
 
@@ -34,6 +36,7 @@ from app.demo_staff_seed import (
     DEMO_EMPLOYEES,
     build_credentials_document,
     employee_email,
+    is_valid_demo_employee_email,
     is_valid_demo_password,
     seed_demo_staff,
 )
@@ -68,10 +71,15 @@ def _validate_credentials_document(data: Any) -> None:
     passwords: list[str] = []
     for slug, local_part, display_name, role in DEMO_EMPLOYEES:
         email = employee_email(local_part, slug)
+        if not is_valid_demo_employee_email(email):
+            raise ValueError(f"Generated demo email format is invalid for {display_name}.")
         entry = employees.get(email)
         if not isinstance(entry, dict):
             raise ValueError(f"Missing employee entry for {display_name}.")
-        if entry.get("email") != email:
+        if (
+            not is_valid_demo_employee_email(entry.get("email"))
+            or entry.get("email") != email
+        ):
             raise ValueError(f"Employee email mismatch for {display_name}.")
         if entry.get("full_name") != display_name or entry.get("role") != role:
             raise ValueError(f"Employee identity mismatch for {display_name}.")

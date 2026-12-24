@@ -232,8 +232,9 @@ The seed is idempotent, preserves the existing ten employee identities and
 memberships, preserves an already-rotated access code or password, and never
 prints credentials. Local demo credential formats are an 8-digit numeric
 company access code (unique per company), a 5-letter + 3-digit employee
-password (unique per employee), and employee emails on the reserved
-`<company-slug>.supportpilot.example` demonstration domain (no real mailboxes;
+password (unique per employee), and short mock employee email strings in the
+form `firstname.<company-identifier>@gmail.com` (fictional demonstration
+identities only; not real Gmail accounts, never verified or deliverable, and
 no email is sent). The generated JSON file records company name/access code and
 employee full name/email/password/role, is gitignored, and must stay local.
 Keep it local and delete it after testing.

@@ -109,6 +109,24 @@ def test_all_ten_demo_employees_authenticate_with_correct_company_role_and_conte
         assert revoked.status_code == 401
 
 
+def test_previous_long_demo_emails_are_replaced_and_cannot_authenticate():
+    data, _companies = _seed()
+
+    for slug, local_part, _name, _role in DEMO_EMPLOYEES:
+        new_email = employee_email(local_part, slug)
+        old_email = f"{local_part}@{slug}.supportpilot.example"
+        assert new_email != old_email
+        assert new_email.endswith("@gmail.com")
+        password = data["employees"][new_email]["password"]
+        code = data["companies"][slug]["access_code"]
+
+        auth_routes.auth_limiter.reset()
+        auth_routes.reset_login_throttle()
+        response = _login(old_email, password, code)
+        assert response.status_code == 401
+        assert response.json()["detail"] == "Invalid email or password."
+
+
 def test_wrong_company_code_wrong_password_and_missing_code_are_rejected_for_all_ten():
     data, _companies = _seed()
     slugs = list(DEMO_CATALOGUE)

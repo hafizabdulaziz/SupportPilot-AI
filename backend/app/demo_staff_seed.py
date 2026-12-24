@@ -9,8 +9,10 @@ Local demonstration formats:
   * company access code: exactly 8 numeric digits (unique per company)
   * employee password: five English letters followed by three digits
     (unique per employee)
-  * employee email: first.last@<company-slug>.supportpilot.example (reserved
-    ``.example`` demonstration domain; cannot receive real email)
+  * employee email: short mock ``firstname.<company-identifier>@gmail.com``
+    string (fictional demonstration identity only; not a real Gmail account,
+    never verified or deliverable, and the application never emails these
+    addresses)
 
 Re-running the seed without ``rotate_credentials=True`` is idempotent and
 preserves existing password/access-code hashes. Intentional rotation updates
@@ -52,11 +54,23 @@ DEMO_EMPLOYEES = (
     ("elevanta-consulting", "lucas.martin", "Lucas Martin", "analyst"),
 )
 
-# Reserved RFC 2606 demonstration domain; no real mailboxes exist here.
-DEMO_EMAIL_DOMAIN = "supportpilot.example"
-# Earlier demo seeds used the shared apex domain (or example.com).
-LEGACY_DEMO_EMAIL_DOMAINS = (DEMO_EMAIL_DOMAIN, "example.com")
+# Short company identifiers used in the mock demo employee email strings.
+DEMO_COMPANY_EMAIL_IDENTIFIERS = {
+    "webora-digital": "webora",
+    "motionova-studios": "motionova",
+    "brandora-group": "brandora",
+    "nexora-technologies": "nexora",
+    "elevanta-consulting": "elevanta",
+}
+# Mock demonstration domain for short employee email strings. These are
+# fictional identifiers only: no real Gmail accounts are created, verified or
+# emailed by the application.
+DEMO_EMAIL_DOMAIN = "gmail.com"
+# Earlier demo seeds used the reserved example domains below.
+LEGACY_DEMO_EMAIL_DOMAINS = ("supportpilot.example", "example.com")
+LEGACY_DEMO_COMPANY_EMAIL_DOMAIN = "supportpilot.example"
 
+_DEMO_EMAIL_RE = re.compile(r"^[a-z]+\.[a-z]+@gmail\.com$")
 _DEMO_PASSWORD_RE = re.compile(r"^[A-Za-z]{5}[0-9]{3}$")
 _DEMO_PASSWORD_WORDS = (
     "mango",
@@ -92,22 +106,47 @@ _DEMO_PASSWORD_WORDS = (
 )
 
 
+def _resolve_company_slug(
+    local_part: str, company_slug: Optional[str] = None
+) -> Optional[str]:
+    if company_slug:
+        return company_slug
+    for candidate_slug, candidate_local, _name, _role in DEMO_EMPLOYEES:
+        if candidate_local == local_part:
+            return candidate_slug
+    return None
+
+
 def employee_email(local_part: str, company_slug: Optional[str] = None) -> str:
-    """Returns the unique company-scoped demonstration email for an employee."""
-    slug = company_slug
-    if slug is None:
-        for candidate_slug, candidate_local, _name, _role in DEMO_EMPLOYEES:
-            if candidate_local == local_part:
-                slug = candidate_slug
-                break
-    if not slug:
-        return f"{local_part}@{DEMO_EMAIL_DOMAIN}".lower()
-    return f"{local_part}@{slug}.{DEMO_EMAIL_DOMAIN}".lower()
+    """Returns the unique short mock email for an existing demo employee."""
+    slug = _resolve_company_slug(local_part, company_slug)
+    identifier = DEMO_COMPANY_EMAIL_IDENTIFIERS.get(slug or "")
+    if not identifier:
+        raise ValueError(f"Unknown demo employee company for: {local_part}")
+    first_name = local_part.split(".", 1)[0].strip().lower()
+    if not first_name:
+        raise ValueError("Demo employee local part must start with a first name.")
+    return f"{first_name}.{identifier}@{DEMO_EMAIL_DOMAIN}".lower()
 
 
-def legacy_employee_emails(local_part: str) -> tuple[str, ...]:
-    """Emails used by previous demo seeds for the same local part."""
-    return tuple(f"{local_part}@{domain}".lower() for domain in LEGACY_DEMO_EMAIL_DOMAINS)
+def is_valid_demo_employee_email(email: Any) -> bool:
+    return isinstance(email, str) and bool(_DEMO_EMAIL_RE.fullmatch(email))
+
+
+def legacy_employee_emails(
+    local_part: str, company_slug: Optional[str] = None
+) -> tuple[str, ...]:
+    """Emails used by previous demo seeds for the same employee."""
+    slug = _resolve_company_slug(local_part, company_slug)
+    emails: list[str] = []
+    if slug:
+        emails.append(
+            f"{local_part}@{slug}.{LEGACY_DEMO_COMPANY_EMAIL_DOMAIN}".lower()
+        )
+    emails.extend(
+        f"{local_part}@{domain}".lower() for domain in LEGACY_DEMO_EMAIL_DOMAINS
+    )
+    return tuple(dict.fromkeys(emails))
 
 
 def employee_key(local_part: str) -> str:
@@ -209,7 +248,7 @@ def _employee_entry(
     entry = employees_section.get(email)
     if isinstance(entry, Mapping):
         return entry
-    for legacy_email in legacy_employee_emails(local_part):
+    for legacy_email in legacy_employee_emails(local_part, slug):
         entry = employees_section.get(legacy_email)
         if isinstance(entry, Mapping):
             return entry
@@ -319,7 +358,7 @@ def seed_demo_staff(
 
         user = db.query(User).filter(func.lower(User.email) == email).one_or_none()
         if user is None:
-            for legacy_email in legacy_employee_emails(local_part):
+            for legacy_email in legacy_employee_emails(local_part, slug):
                 candidate = (
                     db.query(User)
                     .filter(func.lower(User.email) == legacy_email)
