@@ -35,6 +35,7 @@ import {
   SkeletonBlock,
   Toggle,
 } from './ui/primitives';
+import { ThemeSegmentedControl } from './ui/ThemeToggle';
 
 interface SettingsViewProps {
   user: MeResponse;
@@ -214,20 +215,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <MonitorSmartphone className="h-4 w-4 text-brand-400" /> Appearance & interface
               </>
             }
-            description="Preferences stored in this browser."
+            description="Saved in this browser and applied immediately across the workspace."
           >
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2.5">
-                <span className="text-xs text-ink-300">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2.5">
+                <span className="min-w-0 text-xs text-ink-300">
                   Theme
                   <span className="mt-0.5 block text-[10px] text-ink-500">
-                    The SupportPilot dark interface is the only supported theme.
+                    Choose Dark (default) or Light. Your preference persists across reloads without
+                    a wrong-theme flash.
                   </span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-ink-700 bg-ink-900 px-2 py-1 text-[10px] text-ink-300">
-                  <span className="h-2 w-2 rounded-full bg-ink-950 ring-1 ring-brand-500/60" />
-                  Dark
-                </span>
+                <ThemeSegmentedControl />
               </div>
               <Toggle
                 checked={sidebarCollapsed}

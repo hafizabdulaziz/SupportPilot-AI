@@ -17,7 +17,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
         <div
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-md ${
             isUser
-              ? 'bg-gradient-to-br from-brand-400 to-brand-600 text-white'
+              ? 'bg-gradient-to-br from-brand-400 to-brand-600 text-onbrand'
               : 'bg-gradient-to-br from-ink-800 to-ink-900 border border-brand-400/30 text-brand-300'
           }`}
         >
@@ -39,7 +39,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message, onRetry }
           <div
             className={`text-sm leading-relaxed rounded-2xl p-4 ${
               isUser
-                ? 'bg-brand-500 text-ink-950 shadow-lg shadow-brand-500/10'
+                ? 'bg-brand-500 text-onbrand shadow-lg shadow-brand-500/10'
                 : 'bg-ink-800/80 border border-ink-700/60 text-ink-100 shadow-sm'
             }`}
           >

@@ -53,7 +53,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {isOpen && (
         <div
           onClick={onClose}
-          className="fixed inset-0 z-40 bg-ink-950/80 backdrop-blur-sm xl:hidden"
+          className="fixed inset-0 z-40 bg-scrim/75 backdrop-blur-sm xl:hidden"
           aria-hidden="true"
         />
       )}

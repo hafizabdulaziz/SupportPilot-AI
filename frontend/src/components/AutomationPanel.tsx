@@ -584,7 +584,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({
       className={
         inline
           ? 'flex h-full min-h-0 w-full flex-col'
-          : 'fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-3 backdrop-blur-sm sm:p-4'
+          : 'fixed inset-0 z-50 flex items-center justify-center bg-scrim/75 p-3 backdrop-blur-sm sm:p-4'
       }
       role={inline ? undefined : 'dialog'}
       aria-modal={inline ? undefined : true}
@@ -727,7 +727,7 @@ export const AutomationPanel: React.FC<AutomationPanelProps> = ({
 
                       <div className="mt-3 grid gap-3 sm:grid-cols-2">
                         <div className="space-y-2">
-                          <label className="flex items-center gap-2 text-xs text-ink-300">
+                          <label className="flex min-h-9 items-center gap-2 text-xs text-ink-300">
                             <input
                               type="checkbox"
                               checked={draft.enabled}

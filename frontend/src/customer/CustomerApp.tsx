@@ -770,7 +770,7 @@ function SupportDrawer({
     activeOrder?.items.some((item) => item.is_quote_based) ?? false;
 
   return (
-    <div className="fixed inset-0 z-[80] flex justify-end bg-ink-950/70 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[80] flex justify-end bg-scrim/70 backdrop-blur-sm">
       <div className="flex h-full w-full max-w-lg flex-col border-l border-ink-800 bg-ink-950 shadow-2xl">
         <header className="flex items-center gap-2 border-b border-ink-800 px-4 py-3">
           <MessageSquare className="h-4 w-4 text-brand-400" />

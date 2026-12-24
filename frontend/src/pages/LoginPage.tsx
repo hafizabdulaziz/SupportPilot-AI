@@ -514,7 +514,7 @@ export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void 
                       ? !displayName.trim() || !password || !confirmPassword
                       : !email.trim() || !password)
                   }
-                  className="group flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-ink-950 shadow-glow transition-all hover:bg-brand-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="group flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-onbrand shadow-glow transition-all hover:bg-brand-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {busy ? (
                     <Loader2 className="h-4 w-4 animate-spin" />

@@ -14,10 +14,10 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
   mainClassName = 'overflow-y-auto',
 }) => (
-  <div className="flex h-screen w-screen overflow-hidden bg-ink-950 text-ink-100">
+  <div className="flex h-dvh w-full max-w-full overflow-hidden bg-ink-950 text-ink-100">
     <a
       href="#main-content"
-      className="sr-only z-[80] rounded-xl bg-brand-500 px-3 py-2 text-xs font-semibold text-ink-950 focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+      className="sr-only z-[80] rounded-xl bg-brand-500 px-3 py-2 text-xs font-semibold text-onbrand focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
     >
       Skip to main content
     </a>

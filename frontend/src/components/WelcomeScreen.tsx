@@ -76,7 +76,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onSelectPrompt }) 
                 <div className={`rounded-xl border p-2 ${item.badgeColor}`}>
                   <IconComponent className="h-4 w-4" />
                 </div>
-                <div className="rounded-full bg-ink-800 p-1.5 text-ink-400 transition-all group-hover:bg-brand-500 group-hover:text-ink-950">
+                <div className="rounded-full bg-ink-800 p-1.5 text-ink-400 transition-all group-hover:bg-brand-500 group-hover:text-onbrand">
                   <ArrowRight className="h-3.5 w-3.5" />
                 </div>
               </div>

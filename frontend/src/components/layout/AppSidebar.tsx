@@ -44,7 +44,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     <>
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-ink-950/75 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-40 bg-scrim/75 backdrop-blur-sm lg:hidden"
           onClick={onCloseMobile}
           aria-hidden="true"
         />

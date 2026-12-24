@@ -5,6 +5,198 @@
 @layer base {
   :root {
     color-scheme: dark;
+
+    /* Dark theme (default): Emerald + Deep Teal */
+    --sp-ink-50: 255 255 255;
+    --sp-ink-100: 244 250 248;
+    --sp-ink-200: 227 239 236;
+    --sp-ink-300: 200 218 213;
+    --sp-ink-400: 169 192 187;
+    --sp-ink-500: 113 139 132;
+    --sp-ink-600: 30 74 65;
+    --sp-ink-700: 21 59 52;
+    --sp-ink-750: 14 49 43;
+    --sp-ink-800: 11 42 37;
+    --sp-ink-850: 4 20 17;
+    --sp-ink-900: 6 28 25;
+    --sp-ink-950: 3 21 19;
+
+    --sp-surface: 9 34 31;
+    --sp-surface-raised: 11 41 37;
+    --sp-surface-sunken: 4 20 17;
+    --sp-surface-overlay: 3 21 19;
+
+    --sp-line: 14 51 45;
+    --sp-line-strong: 26 68 60;
+    --sp-line-soft: 10 36 31;
+
+    --sp-brand-50: 230 255 248;
+    --sp-brand-100: 184 255 236;
+    --sp-brand-200: 125 255 220;
+    --sp-brand-300: 46 242 197;
+    --sp-brand-400: 25 220 196;
+    --sp-brand-500: 0 214 160;
+    --sp-brand-600: 0 185 138;
+    --sp-brand-700: 0 127 112;
+    --sp-brand-800: 0 95 84;
+    --sp-brand-900: 0 59 52;
+
+    --sp-violet-200: 220 203 255;
+    --sp-violet-300: 196 169 255;
+    --sp-violet-400: 165 107 255;
+    --sp-violet-500: 144 101 255;
+    --sp-violet-600: 116 72 224;
+
+    --sp-cyan-200: 195 244 251;
+    --sp-cyan-300: 123 232 244;
+    --sp-cyan-400: 37 201 232;
+    --sp-cyan-500: 18 174 203;
+
+    --sp-gold-200: 255 233 184;
+    --sp-gold-300: 255 216 122;
+    --sp-gold-400: 255 190 50;
+    --sp-gold-500: 229 164 19;
+
+    --sp-pink-200: 255 200 222;
+    --sp-pink-300: 248 155 193;
+    --sp-pink-400: 240 79 155;
+    --sp-pink-500: 214 51 128;
+
+    --sp-success: 0 217 154;
+    --sp-danger: 255 85 112;
+    --sp-on-brand: 3 21 19;
+    --sp-scrim: 3 21 19;
+
+    --sp-rose-100: 255 228 230;
+    --sp-rose-200: 254 205 211;
+    --sp-rose-300: 253 164 175;
+    --sp-rose-400: 251 113 133;
+    --sp-rose-500: 244 63 94;
+    --sp-rose-600: 225 29 72;
+
+    --sp-emerald-100: 209 250 229;
+    --sp-emerald-200: 167 243 208;
+    --sp-emerald-300: 110 231 183;
+    --sp-emerald-400: 52 211 153;
+    --sp-emerald-500: 16 185 129;
+    --sp-emerald-600: 5 150 105;
+
+    --sp-amber-100: 254 243 199;
+    --sp-amber-200: 253 230 138;
+    --sp-amber-300: 252 211 77;
+    --sp-amber-400: 251 191 36;
+    --sp-amber-500: 245 158 11;
+
+    --sp-sky-200: 186 230 253;
+    --sp-sky-500: 14 165 233;
+
+    --sp-series-agent: #00d6a0;
+    --sp-series-violet: #a56bff;
+    --sp-series-cyan: #25c9e8;
+
+    --sp-shadow-card: 0 18px 40px -28px rgba(0, 0, 0, 0.9);
+    --sp-shadow-glow: 0 0 42px -12px rgba(0, 214, 160, 0.45);
+    --sp-shadow-glow-violet: 0 0 42px -12px rgba(144, 101, 255, 0.4);
+    --sp-shadow-inset: inset 0 1px 0 0 rgba(255, 255, 255, 0.03);
+    --sp-scrollbar: 113 139 132;
+  }
+
+  html[data-theme='light'] {
+    color-scheme: light;
+
+    /* Light theme: same emerald/teal identity on clean, high-contrast surfaces */
+    --sp-ink-50: 5 16 14;
+    --sp-ink-100: 10 31 27;
+    --sp-ink-200: 22 49 43;
+    --sp-ink-300: 44 75 68;
+    --sp-ink-400: 66 99 92;
+    --sp-ink-500: 80 108 100;
+    --sp-ink-600: 122 146 139;
+    --sp-ink-700: 174 194 188;
+    --sp-ink-750: 194 211 206;
+    --sp-ink-800: 213 226 222;
+    --sp-ink-850: 237 245 243;
+    --sp-ink-900: 242 248 246;
+    --sp-ink-950: 248 251 250;
+
+    --sp-surface: 255 255 255;
+    --sp-surface-raised: 255 255 255;
+    --sp-surface-sunken: 237 244 242;
+    --sp-surface-overlay: 255 255 255;
+
+    --sp-line: 215 227 223;
+    --sp-line-strong: 187 205 199;
+    --sp-line-soft: 231 240 237;
+
+    --sp-brand-50: 4 55 47;
+    --sp-brand-100: 6 79 67;
+    --sp-brand-200: 8 104 89;
+    --sp-brand-300: 8 122 104;
+    --sp-brand-400: 10 142 120;
+    --sp-brand-500: 0 184 145;
+    --sp-brand-600: 0 153 122;
+    --sp-brand-700: 0 115 95;
+    --sp-brand-800: 0 85 71;
+    --sp-brand-900: 0 58 49;
+
+    --sp-violet-200: 91 33 182;
+    --sp-violet-300: 109 40 217;
+    --sp-violet-400: 124 58 237;
+    --sp-violet-500: 139 92 246;
+    --sp-violet-600: 109 40 217;
+
+    --sp-cyan-200: 14 116 144;
+    --sp-cyan-300: 14 116 144;
+    --sp-cyan-400: 8 145 178;
+    --sp-cyan-500: 6 132 162;
+
+    --sp-gold-200: 146 64 14;
+    --sp-gold-300: 146 88 7;
+    --sp-gold-400: 180 110 5;
+    --sp-gold-500: 217 119 6;
+
+    --sp-pink-200: 157 23 77;
+    --sp-pink-300: 190 24 93;
+    --sp-pink-400: 219 39 119;
+    --sp-pink-500: 190 24 93;
+
+    --sp-success: 5 138 101;
+    --sp-danger: 200 35 64;
+    --sp-on-brand: 3 21 19;
+    --sp-scrim: 2 15 13;
+
+    --sp-rose-100: 112 26 42;
+    --sp-rose-200: 153 27 52;
+    --sp-rose-300: 185 28 63;
+    --sp-rose-400: 200 30 70;
+    --sp-rose-500: 219 39 86;
+    --sp-rose-600: 190 18 60;
+
+    --sp-emerald-100: 6 78 59;
+    --sp-emerald-200: 6 95 70;
+    --sp-emerald-300: 4 120 87;
+    --sp-emerald-400: 5 150 105;
+    --sp-emerald-500: 16 185 129;
+    --sp-emerald-600: 4 120 87;
+
+    --sp-amber-100: 120 53 15;
+    --sp-amber-200: 146 64 14;
+    --sp-amber-300: 146 88 7;
+    --sp-amber-400: 180 110 5;
+    --sp-amber-500: 217 119 6;
+
+    --sp-sky-200: 7 89 133;
+    --sp-sky-500: 2 132 199;
+
+    --sp-series-agent: #009e7a;
+    --sp-series-violet: #7c3aed;
+    --sp-series-cyan: #0891b2;
+
+    --sp-shadow-card: 0 14px 32px -24px rgba(12, 55, 47, 0.28);
+    --sp-shadow-glow: 0 0 34px -14px rgba(0, 158, 122, 0.35);
+    --sp-shadow-glow-violet: 0 0 34px -14px rgba(124, 58, 237, 0.28);
+    --sp-shadow-inset: inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+    --sp-scrollbar: 80 108 100;
   }
 
   html,
@@ -18,7 +210,7 @@
   }
 
   ::selection {
-    @apply bg-brand-500/30 text-white;
+    @apply bg-brand-500/30 text-ink-100;
   }
 
   :focus-visible {
@@ -27,6 +219,22 @@
 
   option {
     @apply bg-ink-900 text-ink-100;
+  }
+}
+
+/* Keep controls comfortably tappable on mobile and tablet touch layouts
+   without changing the denser desktop presentation. */
+@media (max-width: 1023px) {
+  button,
+  [role='button'] {
+    min-height: 2.25rem;
+    min-width: 2.25rem;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  select,
+  textarea {
+    min-height: 2.25rem;
   }
 }
 
@@ -56,7 +264,7 @@
   }
 
   .sp-btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-500 px-3.5 py-2 text-sm font-medium text-ink-950 shadow-glow transition-all hover:bg-brand-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-500 px-3.5 py-2 text-sm font-medium text-onbrand shadow-glow transition-all hover:bg-brand-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .sp-btn-secondary {
@@ -85,7 +293,7 @@
 
   .sp-scroll {
     scrollbar-width: thin;
-    scrollbar-color: rgba(113, 139, 132, 0.35) transparent;
+    scrollbar-color: rgb(var(--sp-scrollbar) / 0.35) transparent;
   }
 
   .sp-tab {
@@ -108,8 +316,8 @@
 @layer utilities {
   .sp-bg-ambient {
     background-image:
-      radial-gradient(60rem 40rem at 15% -10%, rgba(0, 214, 160, 0.08), transparent 60%),
-      radial-gradient(50rem 35rem at 110% 10%, rgba(144, 101, 255, 0.06), transparent 55%);
+      radial-gradient(60rem 40rem at 15% -10%, rgb(var(--sp-brand-500) / 0.08), transparent 60%),
+      radial-gradient(50rem 35rem at 110% 10%, rgb(var(--sp-violet-500) / 0.06), transparent 55%);
   }
 
   .sp-text-gradient {
@@ -128,12 +336,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 139, 132, 0.25);
+  background: rgb(var(--sp-scrollbar) / 0.3);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 214, 160, 0.4);
+  background: rgb(var(--sp-brand-500) / 0.45);
 }
 
 /* Respect the operating-system reduced-motion preference everywhere. */

@@ -609,7 +609,7 @@ function QuotationEditor({
             />
           </label>
         </div>
-        <label className="inline-flex items-center gap-2 text-[10px] text-ink-300">
+        <label className="inline-flex min-h-9 items-center gap-2 text-[10px] text-ink-300">
           <input
             type="checkbox"
             checked={send}

@@ -81,21 +81,21 @@ const SERIES: {
   {
     key: 'agent_executions',
     label: 'Agent executions',
-    color: '#00D6A0',
+    color: 'var(--sp-series-agent)',
     dotClass: 'bg-brand-400',
     textClass: 'text-brand-300',
   },
   {
     key: 'workflow_executions',
     label: 'Workflow executions',
-    color: '#A56BFF',
+    color: 'var(--sp-series-violet)',
     dotClass: 'bg-violet-400',
     textClass: 'text-violet-300',
   },
   {
     key: 'knowledge_retrievals',
     label: 'Knowledge retrievals',
-    color: '#25C9E8',
+    color: 'var(--sp-series-cyan)',
     dotClass: 'bg-cyan-400',
     textClass: 'text-cyan-300',
   },
@@ -181,7 +181,7 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
   const averagePerDay = points.length > 0 ? totalActivity / points.length : 0;
 
   return (
-    <div className="min-w-0">
+    <div className="relative min-w-0">
       <div className="flex flex-wrap items-center gap-2">
         {SERIES.map((series) => (
           <button
@@ -258,8 +258,8 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
                 x2="0"
                 y2="1"
               >
-                <stop stopColor={series.color} stopOpacity="0.28" />
-                <stop offset="1" stopColor={series.color} stopOpacity="0" />
+                <stop style={{ stopColor: series.color }} stopOpacity="0.28" />
+                <stop offset="1" style={{ stopColor: series.color }} stopOpacity="0" />
               </linearGradient>
             ))}
           </defs>
@@ -274,7 +274,7 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
                   x2={width - padX}
                   y1={lineY}
                   y2={lineY}
-                  stroke="#153B34"
+                  className="stroke-ink-750"
                   strokeDasharray={fraction === 0 ? undefined : '3 5'}
                 />
                 <text
@@ -282,7 +282,7 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
                   y={lineY + 3}
                   textAnchor="end"
                   fontSize="9"
-                  fill="#718B84"
+                  className="fill-ink-500"
                 >
                   {formatNumber(Math.round(value))}
                 </text>
@@ -296,7 +296,7 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
               <path
                 d={linePath(series.key)}
                 fill="none"
-                stroke={series.color}
+                style={{ stroke: series.color }}
                 strokeWidth="2"
                 strokeLinejoin="round"
                 strokeLinecap="round"
@@ -310,7 +310,7 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
                     cx={x(index)}
                     cy={y(point[series.key])}
                     r={points.length > 45 ? 1.2 : 2.2}
-                    fill={series.color}
+                    style={{ fill: series.color }}
                     opacity={0.9}
                   />
                 </g>
@@ -326,7 +326,7 @@ const PerformanceChart: React.FC<{ analytics: DashboardAnalytics }> = ({ analyti
                 y={height - 4}
                 textAnchor="middle"
                 fontSize="8.5"
-                fill="#718B84"
+                className="fill-ink-500"
               >
                 {point.date.slice(5)}
               </text>

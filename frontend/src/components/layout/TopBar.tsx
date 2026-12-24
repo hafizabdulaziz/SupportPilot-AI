@@ -20,6 +20,7 @@ import type { NavItemDefinition, ViewId } from '../../navigation.ts';
 import { useSystemHealth } from '../../hooks/useSystemHealth.ts';
 import { CommandPalette, type CommandItem } from './CommandPalette.tsx';
 import { UserAvatar } from '../ui/UserAvatar.tsx';
+import { ThemeQuickToggle } from '../ui/ThemeToggle.tsx';
 
 interface TopBarProps {
   user: MeResponse;
@@ -213,10 +214,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           )}
 
+          <ThemeQuickToggle />
+
           <button
             type="button"
             onClick={() => onNavigate('settings')}
-            className={`rounded-xl p-2 transition-colors ${
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${
               activeView === 'settings'
                 ? 'bg-brand-500/12 text-brand-300'
                 : 'text-ink-400 hover:bg-ink-800 hover:text-ink-100'
