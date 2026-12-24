@@ -461,12 +461,17 @@ export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void 
                       autoComplete="off"
                       value={companyCode}
                       onChange={(event) => setCompanyCode(event.target.value)}
+                      aria-describedby="auth-company-code-help"
                       className="sp-input pl-10"
-                      placeholder="Provided by your company owner"
+                      placeholder="Your company's access code"
                     />
                   </div>
-                  <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
-                    Required when your company has configured an access code.
+                  <p
+                    id="auth-company-code-help"
+                    className="mt-1 text-[10px] leading-relaxed text-ink-500"
+                  >
+                    Enter the access code for the company you belong to. Required when your
+                    company has configured an access code.
                   </p>
                 </div>
 

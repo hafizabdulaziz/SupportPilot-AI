@@ -29,6 +29,18 @@ function renderLogin(login: AuthSession['login']) {
 }
 
 describe('LoginPage', () => {
+  it('presents email, password and the employee company access code clearly', () => {
+    renderLogin(vi.fn());
+
+    expect(screen.getByLabelText('Email address')).toBeTruthy();
+    expect(screen.getByLabelText('Password')).toBeTruthy();
+    const companyCode = screen.getByLabelText('Company access code');
+    expect(companyCode).toBeTruthy();
+    const help = screen.getByText(/Enter the access code for the company you belong to/);
+    expect(help).toBeTruthy();
+    expect(companyCode.getAttribute('aria-describedby')).toBe(help.getAttribute('id'));
+  });
+
   it('keeps the sign-in button disabled until both fields are filled', () => {
     renderLogin(vi.fn());
 
