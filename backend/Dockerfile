@@ -27,6 +27,7 @@ COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini ./
 COPY scripts ./scripts
+COPY seed_staff_demo.py ./
 
 USER appuser
 
