@@ -367,7 +367,7 @@ the owner company, existing active accounts or non-demo companies.
 ### Demo staff accounts
 
 Provision two employees for each of the five demo companies (ten total) and one
-access code per company:
+unique access code per company:
 
 ```bash
 docker compose exec -T backend python seed_staff_demo.py --credentials-file /tmp/demo-staff-credentials.json
@@ -375,12 +375,38 @@ docker cp supportpilot-backend-1:/tmp/demo-staff-credentials.json deploy/demo-st
 docker compose exec -T backend rm /tmp/demo-staff-credentials.json
 ```
 
-The seed is idempotent and never rotates an access code that is already
-configured. Generated passwords and company access codes are written once to the
-ignored `deploy/demo-staff-credentials.json` file and are never printed; use that
-file for local sign-in and delete it when finished. Sign in with the employee
-email, its password and the matching company access code. Owners can rotate the
-code in Company Settings.
+The seed is idempotent: re-running creates no duplicates, preserves the ten
+existing employee identities and memberships, and never rotates an access code
+or password that is already configured. Generated credentials use local-only
+demonstration formats:
+
+- company access code: exactly 8 numeric digits, unique per company;
+- employee password: five English letters followed by three digits, unique per
+  employee;
+- employee email: `first.last@<company-slug>.supportpilot.example` (reserved
+  `.example` demonstration domain; no real mailboxes and never emails sent).
+
+The ignored local `deploy/demo-staff-credentials.json` file records each
+company's name and access code plus each employee's full name, email, password,
+role and company. Credentials are never printed by the script. Never commit this
+file.
+
+To intentionally rotate all demo passwords and company access codes once (for
+example after changing the demonstration format), add `--rotate`; this updates
+the existing employee/company hashes in place and rewrites the handoff file to
+match, without creating duplicate accounts:
+
+```bash
+docker compose exec -T backend python seed_staff_demo.py --rotate --credentials-file /tmp/demo-staff-credentials.json
+docker cp supportpilot-backend-1:/tmp/demo-staff-credentials.json deploy/demo-staff-credentials.json
+docker compose exec -T backend rm /tmp/demo-staff-credentials.json
+```
+
+Do not run `--rotate` on every application start. Sign in with the employee
+email, its password and the matching company access code. Owners can still
+rotate an owner-defined code (minimum 12 characters) in Company Settings; the
+shorter 8-digit demo format is reserved for the local demo seed and does not
+weaken production access-code policy.
 
 ## SMTP configuration
 

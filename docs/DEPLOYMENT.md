@@ -220,7 +220,7 @@ python seed_customer_demo.py
 All seeded companies, prices and customers are fictional demonstration data.
 
 To provision the ten fictional demo employees (two per demo company) and one
-employee access code per company:
+unique employee access code per company:
 
 ```bash
 docker compose exec -T backend python seed_staff_demo.py --credentials-file /tmp/demo-staff-credentials.json
@@ -228,11 +228,31 @@ docker cp supportpilot-backend-1:/tmp/demo-staff-credentials.json deploy/demo-st
 docker compose exec -T backend rm /tmp/demo-staff-credentials.json
 ```
 
-The seed is idempotent, preserves an already-rotated access code, and never
-prints credentials. The generated JSON file is gitignored; keep it local and
-delete it after testing. Staff sign-in requires employee email, password and the
-company's access code. Owners rotate codes under Company Settings and must
-share the new code securely.
+The seed is idempotent, preserves the existing ten employee identities and
+memberships, preserves an already-rotated access code or password, and never
+prints credentials. Local demo credential formats are an 8-digit numeric
+company access code (unique per company), a 5-letter + 3-digit employee
+password (unique per employee), and employee emails on the reserved
+`<company-slug>.supportpilot.example` demonstration domain (no real mailboxes;
+no email is sent). The generated JSON file records company name/access code and
+employee full name/email/password/role, is gitignored, and must stay local.
+Keep it local and delete it after testing.
+
+For an intentional one-time credential rotation, pass `--rotate` (the script
+regenerates the simplified credentials, updates the existing hashes in place
+without duplicating accounts, and rewrites the handoff file to match). Never
+rotate on every application start:
+
+```bash
+docker compose exec -T backend python seed_staff_demo.py --rotate --credentials-file /tmp/demo-staff-credentials.json
+docker cp supportpilot-backend-1:/tmp/demo-staff-credentials.json deploy/demo-staff-credentials.json
+docker compose exec -T backend rm /tmp/demo-staff-credentials.json
+```
+
+Staff sign-in requires employee email, password and the employee's company
+access code. The 8-digit demo code format does not change the production
+owner-defined code policy (minimum 12 characters); owners rotate codes under
+Company Settings and must share the new code securely.
 
 #### Optional local email testing (Mailpit)
 

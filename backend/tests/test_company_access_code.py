@@ -8,7 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import auth_routes
-from app.company_access import set_company_access_code
+from app.company_access import (
+    CompanyAccessError,
+    set_company_access_code,
+    set_demo_company_access_code,
+)
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.main import app
@@ -320,3 +324,20 @@ def test_legacy_company_without_code_allows_single_membership_bootstrap():
 
     response = login()
     assert response.status_code == 200, response.text
+
+
+def test_production_access_code_policy_still_rejects_short_demo_codes():
+    db = SessionLocal()
+    try:
+        company = make_company(db)
+        with pytest.raises(CompanyAccessError):
+            set_company_access_code(company, "48276193")
+        with pytest.raises(CompanyAccessError):
+            set_demo_company_access_code(company, "4827619")
+        assert company.access_code_hash is None
+
+        set_demo_company_access_code(company, "48276193")
+        assert company.access_code_hash
+        assert company.access_code_hash.startswith("$argon2id$")
+    finally:
+        db.close()

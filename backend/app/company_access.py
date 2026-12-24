@@ -9,6 +9,7 @@ audit metadata.
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from typing import Optional, Tuple
 
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 ACCESS_CODE_MIN_LENGTH = 12
 ACCESS_CODE_MAX_LENGTH = 128
+_DEMO_ACCESS_CODE_RE = re.compile(r"^[0-9]{8}$")
 
 # Equalizes timing when no company has a configured code. Never accepted as a
 # real credential because it is not stored on any company.
@@ -63,6 +65,28 @@ def validate_new_access_code(raw: str) -> str:
 def set_company_access_code(company: Company, raw: str) -> None:
     """Hashes and assigns a new code; callers commit the transaction."""
     code = validate_new_access_code(raw)
+    company.access_code_hash = hash_password(code)
+
+
+def is_valid_demo_company_access_code(raw: str) -> bool:
+    """Demo seeds use local-only 8-digit numeric codes.
+
+    This narrow format is intentionally separate from production owner-defined
+    codes, which remain subject to ``validate_new_access_code`` and never accept
+    codes shorter than ``ACCESS_CODE_MIN_LENGTH``.
+    """
+    return isinstance(raw, str) and bool(_DEMO_ACCESS_CODE_RE.fullmatch(raw))
+
+
+def set_demo_company_access_code(company: Company, raw: str) -> None:
+    """Hashes a demonstration-only 8-digit code; callers commit the transaction."""
+    code = raw.strip() if isinstance(raw, str) else ""
+    if not is_valid_demo_company_access_code(code):
+        raise CompanyAccessError(
+            "Demo company access code must be exactly 8 digits.",
+            status_code=400,
+            code="company_access_code_weak",
+        )
     company.access_code_hash = hash_password(code)
 
 
