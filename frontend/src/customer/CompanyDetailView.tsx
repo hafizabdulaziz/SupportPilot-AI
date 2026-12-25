@@ -110,10 +110,10 @@ export function CompanyDetailView({
           <p className="mt-3 text-[11px] leading-relaxed text-ink-400">{company.description}</p>
         )}
 
-        <div className="mt-3 flex flex-wrap gap-2 text-[10px] text-ink-400">
+        <div className="mt-3 flex min-w-0 max-w-full flex-wrap gap-2 text-[10px] text-ink-400">
           {company.location && (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1">
-              <MapPin className="h-3 w-3 text-brand-400" /> {company.location}
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1">
+              <MapPin className="h-3 w-3 shrink-0 text-brand-400" /> <span className="min-w-0 break-words">{company.location}</span>
             </span>
           )}
           {company.website && (
@@ -121,22 +121,24 @@ export function CompanyDetailView({
               href={safeWebsiteUrl(company.website)}
               target="_blank"
               rel="noreferrer noopener"
-              className="inline-flex items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1 text-ink-300 hover:text-brand-200"
+              className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1 text-ink-300 hover:text-brand-200"
             >
-              <Globe className="h-3 w-3 text-brand-400" /> {company.website}
+              <Globe className="h-3 w-3 shrink-0 text-brand-400" />
+              <span className="min-w-0 break-all">{company.website}</span>
             </a>
           )}
           {company.support_email && (
             <a
               href={`mailto:${company.support_email}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1 text-ink-300 hover:text-brand-200"
+              className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1 text-ink-300 hover:text-brand-200"
             >
-              <Mail className="h-3 w-3 text-brand-400" /> {company.support_email}
+              <Mail className="h-3 w-3 shrink-0 text-brand-400" />
+              <span className="min-w-0 break-all">{company.support_email}</span>
             </a>
           )}
           {company.support_phone && (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1">
-              <Phone className="h-3 w-3 text-brand-400" /> {company.support_phone}
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1">
+              <Phone className="h-3 w-3 shrink-0 text-brand-400" /> <span className="min-w-0 break-words">{company.support_phone}</span>
             </span>
           )}
         </div>

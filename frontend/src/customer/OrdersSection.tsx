@@ -50,12 +50,71 @@ function orderAmount(order: CustomerOrderSummary): string {
   return money(order.total_cents, order.currency);
 }
 
-export function OrdersSection({ session }: { session: CustomerAuthSession }) {
+export type OrdersPreset = 'all' | 'orders' | 'quotes' | 'payments';
+
+const PRESET_COPY: Record<
+  OrdersPreset,
+  { title: string; subtitle: string; empty: string }
+> = {
+  all: {
+    title: 'Your orders and quotation requests',
+    subtitle:
+      'Drafts are not submitted until you confirm them. Payment is arranged manually/offline with the company; no online payment is taken here.',
+    empty:
+      'You have no orders or quotation requests yet. Open a company, choose a package, or ask the company assistant to prepare a draft.',
+  },
+  orders: {
+    title: 'Your orders',
+    subtitle:
+      'Track drafts and submitted orders here. Orders are only submitted after your explicit confirmation; payment is manual/offline.',
+    empty:
+      'You have no orders yet. Open a company, choose a package, or ask the company assistant to prepare a draft.',
+  },
+  quotes: {
+    title: 'Quotations',
+    subtitle:
+      'Quotation requests and manual quotations from companies. Accepting a quotation never takes an online payment.',
+    empty:
+      'You have no quotation requests or quotations yet. Choose a quote-based service or ask a company assistant for a quotation.',
+  },
+  payments: {
+    title: 'Manual payments',
+    subtitle:
+      'Payment status comes only from backend order records. No online payment gateway is connected; payment is arranged manually/offline with the company.',
+    empty: 'No payment records exist for your orders yet.',
+  },
+};
+
+function matchesPreset(order: CustomerOrderSummary, preset: OrdersPreset): boolean {
+  if (preset === 'quotes') {
+    return (
+      ['quotation_requested', 'quotation_sent'].includes(order.status) ||
+      (order.quotation_amount_cents !== null && order.quotation_amount_cents !== undefined)
+    );
+  }
+  if (preset === 'payments') {
+    return (
+      ['pending_payment', 'in_progress', 'completed'].includes(order.status) ||
+      order.payment_status !== 'not_applicable'
+    );
+  }
+  return true;
+}
+
+export function OrdersSection({
+  session,
+  preset = 'all',
+}: {
+  session: CustomerAuthSession;
+  preset?: OrdersPreset;
+}) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const list = useAsyncData(
     () => session.request<CustomerOrderSummary[]>('/api/customer/orders'),
     'customer-orders',
   );
+  const copy = PRESET_COPY[preset];
+  const orders = (list.data ?? []).filter((order) => matchesPreset(order, preset));
 
   if (selectedId !== null) {
     return (
@@ -75,12 +134,9 @@ export function OrdersSection({ session }: { session: CustomerAuthSession }) {
       <div className={`${panelClass} flex flex-wrap items-center justify-between gap-2 p-4`}>
         <div>
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-ink-100">
-            <ClipboardList className="h-4 w-4 text-brand-400" /> Your orders and quotation requests
+            <ClipboardList className="h-4 w-4 text-brand-400" /> {copy.title}
           </h2>
-          <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
-            Drafts are not submitted until you confirm them. Payment is arranged manually/offline
-            with the company; no online payment is taken here.
-          </p>
+          <p className="mt-1 text-[10px] leading-relaxed text-ink-500">{copy.subtitle}</p>
         </div>
         <button
           type="button"
@@ -95,15 +151,14 @@ export function OrdersSection({ session }: { session: CustomerAuthSession }) {
       {list.status === 'error' && (
         <ErrorPanel message={list.error ?? 'Could not load your orders.'} onRetry={list.reload} />
       )}
-      {list.status === 'success' && (list.data ?? []).length === 0 && (
+      {list.status === 'success' && orders.length === 0 && (
         <div className={`${panelClass} p-6 text-center text-[11px] text-ink-400`}>
-          You have no orders or quotation requests yet. Open a company, choose a package, or ask the
-          company assistant to prepare a draft.
+          {copy.empty}
         </div>
       )}
-      {list.status === 'success' && (list.data ?? []).length > 0 && (
+      {list.status === 'success' && orders.length > 0 && (
         <div className="space-y-2">
-          {(list.data ?? []).map((order) => (
+          {orders.map((order) => (
             <article key={order.id} className={`${panelClass} p-4`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">

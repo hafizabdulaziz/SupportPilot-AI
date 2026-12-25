@@ -6,9 +6,11 @@ import {
 } from './types.ts';
 import type { CustomerAuthState, CustomerMe } from './types.ts';
 
-/** Default client-side bounds; the server also enforces its own LLM timeouts. */
-export const DEFAULT_CUSTOMER_REQUEST_TIMEOUT_MS = 20_000;
-export const DEFAULT_DISCOVERY_TIMEOUT_MS = 60_000;
+/** Default client-side bounds; the server also enforces its own LLM timeouts.
+ * The generic and discovery bounds match the backend support-assistant LLM
+ * timeout (70s) so a valid model response is not cut off client-side first. */
+export const DEFAULT_CUSTOMER_REQUEST_TIMEOUT_MS = 70_000;
+export const DEFAULT_DISCOVERY_TIMEOUT_MS = 70_000;
 export const DEFAULT_SUPPORT_STREAM_TIMEOUT_MS = 70_000;
 export const DEFAULT_SUPPORT_STREAM_IDLE_TIMEOUT_MS = 50_000;
 
@@ -344,6 +346,20 @@ export class CustomerAuthSession {
         this.setState({ error: authError.message });
       },
     );
+  }
+
+  /** Updates only the display name through the backend; email stays read-only. */
+  async updateProfile(fullName: string): Promise<CustomerMe> {
+    const cleaned = fullName.trim();
+    if (cleaned.length < 2) {
+      throw new CustomerAuthError('Enter your full name (at least 2 characters).');
+    }
+    const me = await this.request<CustomerMe>('/api/customer/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ full_name: cleaned }),
+    });
+    this.setState({ me });
+    return me;
   }
 
   private ensureFreshToken(): Promise<string | null> {

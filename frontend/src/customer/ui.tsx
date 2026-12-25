@@ -63,7 +63,7 @@ export function statusLabel(status: string): string {
     draft: 'Draft (not submitted)',
     quotation_requested: 'Quotation requested',
     quotation_sent: 'Quotation sent',
-    pending_payment: 'Awaiting manual payment',
+    pending_payment: 'Awaiting manual/offline payment',
     in_progress: 'In progress',
     completed: 'Completed',
     cancelled: 'Cancelled',

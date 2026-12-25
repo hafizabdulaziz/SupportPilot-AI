@@ -137,6 +137,9 @@ export interface CustomerRelationship {
   company_name: string;
   customer_code: string;
   status: string;
+  /** True only after an explicit backend verify-code check (never implied by relationship). */
+  code_verified: boolean;
+  code_verified_at?: string | null;
   created_at?: string | null;
 }
 

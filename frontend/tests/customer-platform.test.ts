@@ -7,6 +7,10 @@ import {
   CUSTOMER_LOGGED_OUT_MARKER_KEY,
   CustomerAuthError,
   CustomerAuthSession,
+  DEFAULT_CUSTOMER_REQUEST_TIMEOUT_MS,
+  DEFAULT_DISCOVERY_TIMEOUT_MS,
+  DEFAULT_SUPPORT_STREAM_IDLE_TIMEOUT_MS,
+  DEFAULT_SUPPORT_STREAM_TIMEOUT_MS,
   customerFriendlyError,
 } from '../src/customer/session.ts';
 import type { CustomerMe } from '../src/customer/types.ts';
@@ -603,4 +607,50 @@ test('customer stream refreshes a 401 once before streaming', async () => {
   );
   assert.equal(calls, 2);
   assert.deepEqual(events, [{ type: 'done', model: 'test-model' }]);
+});
+
+test('customer client timeouts match the 70s backend assistant bounds', () => {
+  assert.equal(DEFAULT_CUSTOMER_REQUEST_TIMEOUT_MS, 70_000);
+  assert.equal(DEFAULT_DISCOVERY_TIMEOUT_MS, 70_000);
+  assert.equal(DEFAULT_SUPPORT_STREAM_TIMEOUT_MS, 70_000);
+  assert.equal(DEFAULT_SUPPORT_STREAM_IDLE_TIMEOUT_MS, 50_000);
+});
+
+test('customer updateProfile patches only the display name and updates session state', async () => {
+  let seenUrl = '';
+  let seenInit: RequestInit | undefined;
+  const session = new CustomerAuthSession(
+    stubApi({
+      rawRequest: async (url, _token, init) => {
+        seenUrl = url;
+        seenInit = init;
+        return json({ ...ME, full_name: 'Updated Customer' });
+      },
+    }),
+  );
+  await session.hydrate();
+  const updated = await session.updateProfile('  Updated Customer  ');
+  assert.equal(seenUrl, '/api/customer/auth/me');
+  assert.equal(seenInit?.method, 'PATCH');
+  assert.deepEqual(JSON.parse(String(seenInit?.body)), { full_name: 'Updated Customer' });
+  assert.equal(updated.full_name, 'Updated Customer');
+  assert.equal(session.getState().me?.full_name, 'Updated Customer');
+});
+
+test('customer updateProfile rejects an empty name before calling the backend', async () => {
+  let calls = 0;
+  const session = new CustomerAuthSession(
+    stubApi({
+      rawRequest: async () => {
+        calls += 1;
+        return json(ME);
+      },
+    }),
+  );
+  await session.hydrate();
+  await assert.rejects(
+    () => session.updateProfile('  '),
+    (error: unknown) => error instanceof CustomerAuthError,
+  );
+  assert.equal(calls, 0);
 });
