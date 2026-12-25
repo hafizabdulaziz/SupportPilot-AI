@@ -102,13 +102,21 @@ class Settings(BaseSettings):
     agent_tool_timeout_seconds: float = 5.0
     agent_max_handoffs: int = 2
     # Real server-side LLM provider for conversational responses. The browser
-    # never receives the provider URL or credentials. Ollama is the only
-    # implemented provider; model names are resolved against what is actually
-    # installed at runtime.
+    # never receives the provider URL, API key or credentials. Supported:
+    # - ollama: local/self-hosted Ollama; models resolved from installed tags.
+    # - gemini: Google Gemini API using backend-only GEMINI_API_KEY (free tier).
     llm_provider: str = "ollama"
     llm_model: str = ""
     llm_model_preferences: str = (
         "llama3.2:3b,llama3.2:latest,llama3.2:1b-instruct-q4_K_M"
+    )
+    # Public production AI via Google Generative Language API (backend-only key).
+    # Leave GEMINI_API_KEY empty to fail honestly instead of fabricating AI.
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_model_preferences: str = (
+        "gemini-3.5-flash-lite,gemini-flash-lite-latest,gemini-3.5-flash,gemini-flash-latest"
     )
     llm_temperature: float = 0.3
     llm_max_output_tokens: int = 512

@@ -21,7 +21,11 @@ from app.llm.errors import (
     LLMTimeoutError,
     LLMUnavailableError,
 )
-from app.llm.providers import OllamaChatProvider, parse_parameter_billions
+from app.llm.providers import (
+    GeminiChatProvider,
+    OllamaChatProvider,
+    parse_parameter_billions,
+)
 from app.llm.service import LLMService
 
 
@@ -366,3 +370,295 @@ def test_ollama_stream_rejects_empty_and_error_payloads(monkeypatch):
                 _messages(), model="llama3.2:3b", temperature=0.2, max_tokens=16
             )
         )
+
+
+# -- Gemini provider (public production AI, server-side API key) ----------
+
+
+def _gemini_provider() -> GeminiChatProvider:
+    return GeminiChatProvider(
+        api_key="test-gemini-key-secret",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        timeout_seconds=10,
+        health_timeout_seconds=2,
+    )
+
+
+def _gemini_chat_payload(text: str = "OK", finish: str = "STOP") -> dict:
+    return {
+        "candidates": [
+            {
+                "content": {"role": "model", "parts": [{"text": text}]},
+                "finishReason": finish,
+            }
+        ],
+        "usageMetadata": {"promptTokenCount": 11, "candidatesTokenCount": 3},
+        "modelVersion": "gemini-3.5-flash-lite",
+    }
+
+
+def test_gemini_requires_server_side_api_key():
+    with pytest.raises(LLMConfigurationError):
+        GeminiChatProvider(api_key="", timeout_seconds=10)
+
+
+def test_gemini_list_models_filters_non_chat_models(monkeypatch):
+    captured = {}
+
+    def fake_get(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return _FakeResponse(
+            200,
+            {
+                "models": [
+                    {
+                        "name": "models/gemini-3.5-flash-lite",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                    {
+                        "name": "models/gemini-embedding-001",
+                        "supportedGenerationMethods": ["embedContent", "generateContent"],
+                    },
+                    {
+                        "name": "models/gemini-2.5-flash-image",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                    {
+                        "name": "models/gemini-3.5-flash-preview-tts",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                    {"name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["countTokens"]},
+                    {"name": "", "supportedGenerationMethods": ["generateContent"]},
+                ]
+            },
+        )
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    models = _gemini_provider().list_models()
+    assert [model.name for model in models] == ["gemini-3.5-flash-lite"]
+    assert models[0].family == "gemini"
+    assert captured["url"].endswith("/models")
+    assert captured["headers"]["x-goog-api-key"] == "test-gemini-key-secret"
+    assert captured["allow_redirects"] is False
+
+
+def test_gemini_chat_sends_system_instruction_and_parses_response(monkeypatch):
+    captured = {}
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return _FakeResponse(200, _gemini_chat_payload("Hello! How can I help?"))
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    result = _gemini_provider().chat(
+        _messages(),
+        model="models/gemini-3.5-flash-lite",
+        temperature=0.2,
+        max_tokens=128,
+    )
+
+    assert captured["url"].endswith("/models/gemini-3.5-flash-lite:generateContent")
+    assert captured["headers"]["x-goog-api-key"] == "test-gemini-key-secret"
+    assert captured["allow_redirects"] is False
+    payload = captured["json"]
+    assert payload["systemInstruction"]["parts"][0]["text"] == (
+        "You are a support assistant."
+    )
+    assert payload["contents"] == [{"role": "user", "parts": [{"text": "Hello"}]}]
+    assert payload["generationConfig"]["temperature"] == 0.2
+    assert payload["generationConfig"]["maxOutputTokens"] == 128
+    assert result.content == "Hello! How can I help?"
+    assert result.model == "gemini-3.5-flash-lite"
+    assert result.provider == "gemini"
+    assert result.prompt_tokens == 11
+    assert result.completion_tokens == 3
+
+
+def test_gemini_chat_ignores_thought_parts_and_maps_errors_generically(monkeypatch):
+    def fake_post(url, **kwargs):
+        return _FakeResponse(
+            200,
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "role": "model",
+                            "parts": [
+                                {"text": "internal reasoning", "thought": True},
+                                {"text": "Public answer"},
+                            ],
+                        },
+                        "finishReason": "STOP",
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    result = _gemini_provider().chat(
+        _messages(), model="gemini-3.5-flash-lite", temperature=0.2, max_tokens=10
+    )
+    assert result.content == "Public answer"
+
+    monkeypatch.setattr(
+        requests, "post", lambda *args, **kwargs: _FakeResponse(404, {"error": "gone"})
+    )
+    with pytest.raises(LLMModelNotFoundError):
+        _gemini_provider().chat(
+            _messages(), model="gemini-3.5-flash-lite", temperature=0.2, max_tokens=10
+        )
+
+    monkeypatch.setattr(
+        requests, "post", lambda *args, **kwargs: _FakeResponse(403, {"error": "bad key"})
+    )
+    with pytest.raises(LLMConfigurationError) as excinfo:
+        _gemini_provider().chat(
+            _messages(), model="gemini-3.5-flash-lite", temperature=0.2, max_tokens=10
+        )
+    assert "bad key" not in str(excinfo.value)
+    assert "test-gemini-key-secret" not in str(excinfo.value)
+
+    monkeypatch.setattr(
+        requests, "post", lambda *args, **kwargs: _FakeResponse(429, {"error": "quota"})
+    )
+    with pytest.raises(LLMUnavailableError):
+        _gemini_provider().chat(
+            _messages(), model="gemini-3.5-flash-lite", temperature=0.2, max_tokens=10
+        )
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: _FakeResponse(
+            200,
+            {
+                "promptFeedback": {"blockReason": "SAFETY"},
+                "candidates": [],
+            },
+        ),
+    )
+    with pytest.raises(LLMResponseError):
+        _gemini_provider().chat(
+            _messages(), model="gemini-3.5-flash-lite", temperature=0.2, max_tokens=10
+        )
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: _FakeResponse(200, _gemini_chat_payload("Partial", "MAX_TOKENS")),
+    )
+    with pytest.raises(LLMResponseError):
+        _gemini_provider().chat(
+            _messages(), model="gemini-3.5-flash-lite", temperature=0.2, max_tokens=10
+        )
+
+
+def test_gemini_stream_emits_sse_deltas_and_requires_completion(monkeypatch):
+    captured = {}
+    response = _FakeStreamResponse(
+        200,
+        [
+            "data: " + json.dumps({"candidates": [{"content": {"parts": [{"text": "Hel"}]}}]}),
+            "",
+            ": keep-alive",
+            "data: "
+            + json.dumps(
+                {
+                    "candidates": [
+                        {
+                            "content": {"parts": [{"text": "lo"}]},
+                            "finishReason": "STOP",
+                        }
+                    ]
+                }
+            ),
+            "data: " + json.dumps({"candidates": [{"content": {"parts": [{"text": "ignored"}]}}]}),
+        ],
+    )
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return response
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    chunks = list(
+        _gemini_provider().chat_stream(
+            _messages(), model="gemini-3.5-flash-lite", temperature=0.2, max_tokens=16
+        )
+    )
+    assert chunks == ["Hel", "lo"]
+    assert captured["url"].endswith("/models/gemini-3.5-flash-lite:streamGenerateContent")
+    assert captured["params"] == {"alt": "sse"}
+    assert captured["stream"] is True
+    assert response.closed is True
+
+    partial = _FakeStreamResponse(
+        200,
+        [
+            "data: "
+            + json.dumps({"candidates": [{"content": {"parts": [{"text": "Partial"}]}}]})
+        ],
+    )
+    monkeypatch.setattr(requests, "post", lambda *args, **kwargs: partial)
+    stream = _gemini_provider().chat_stream(
+        _messages(), model="gemini-3.5-flash-lite", temperature=0.2, max_tokens=16
+    )
+    assert next(stream) == "Partial"
+    with pytest.raises(LLMResponseError):
+        next(stream)
+    assert partial.closed is True
+
+
+def test_gemini_service_status_and_key_are_never_exposed(monkeypatch, caplog):
+    key = "test-gemini-key-secret"
+    monkeypatch.setattr(
+        requests,
+        "get",
+        lambda url, **kwargs: _FakeResponse(
+            200,
+            {
+                "models": [
+                    {
+                        "name": "models/gemini-3.5-flash-lite",
+                        "supportedGenerationMethods": ["generateContent"],
+                    }
+                ]
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda url, **kwargs: _FakeResponse(200, _gemini_chat_payload("Hi")),
+    )
+    service = LLMService(
+        config=Settings(
+            llm_provider="gemini",
+            gemini_api_key=key,
+            gemini_model="gemini-3.5-flash-lite",
+        )
+    )
+    status = service.status()
+    assert status.available is True
+    assert status.provider == "gemini"
+    assert status.model == "gemini-3.5-flash-lite"
+    assert status.detail == "AI provider is reachable."
+    public = status.as_public_dict()
+    assert key not in str(public)
+    assert "generativelanguage" not in str(public)
+
+    with caplog.at_level(logging.DEBUG):
+        answer = service.chat([ChatMessage("user", "Hello")])
+    assert answer.content == "Hi"
+    assert answer.provider == "gemini"
+    assert key not in caplog.text
+
+    missing = LLMService(
+        config=Settings(llm_provider="gemini", gemini_api_key="")
+    ).status()
+    assert missing.available is False
+    assert missing.provider == "gemini"
+    assert "generativelanguage" not in str(missing.as_public_dict())

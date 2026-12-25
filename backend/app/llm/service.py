@@ -48,12 +48,19 @@ class LLMService:
 
     def provider(self) -> BaseChatProvider:
         if self._provider is None:
+            provider_name = (self.config.llm_provider or "").strip().lower()
+            base_url = (
+                self.config.gemini_base_url
+                if provider_name == "gemini"
+                else self.config.ollama_base_url
+            )
             self._provider = create_chat_provider(
-                provider_name=self.config.llm_provider,
-                base_url=self.config.ollama_base_url,
+                provider_name=provider_name,
+                base_url=base_url,
                 timeout_seconds=self.config.llm_timeout_seconds,
                 health_timeout_seconds=self.config.llm_health_timeout_seconds,
                 keep_alive=self.config.llm_keep_alive,
+                api_key=self.config.gemini_api_key,
             )
         return self._provider
 
@@ -91,7 +98,16 @@ class LLMService:
                 ",".join(sorted(by_name))[:400],
             )
 
-        preferences = _preference_list(self.config.llm_model_preferences)
+        provider_name = (self.config.llm_provider or "").strip().lower()
+        if provider_name == "gemini":
+            preferences = _preference_list(self.config.gemini_model_preferences)
+            gemini_default = (self.config.gemini_model or "").strip()
+            if gemini_default:
+                preferences = [gemini_default] + [
+                    item for item in preferences if item != gemini_default
+                ]
+        else:
+            preferences = _preference_list(self.config.llm_model_preferences)
         for preference in preferences:
             if preference in by_name:
                 return preference
@@ -108,7 +124,7 @@ class LLMService:
             and (model.parameter_billions is None or model.parameter_billions <= max_parameters)
         ]
         if not candidates:
-            raise LLMModelNotFoundError("No suitable local AI chat model is installed.")
+            raise LLMModelNotFoundError("No suitable AI chat model is available.")
         candidates.sort(
             key=lambda model: (
                 model.parameter_billions or 0.0,
@@ -129,15 +145,20 @@ class LLMService:
                     available=False,
                     installed_models=(),
                     error_code="llm_no_models",
-                    detail="No local AI models are installed.",
+                    detail="No AI models are available.",
                 )
             selected = self.resolve_model(models)
+            is_local = provider_name == "ollama"
             return LLMStatus(
                 provider=provider_name,
                 available=True,
                 model=selected,
                 installed_models=tuple(model.name for model in models[:_MAX_INSTALLED_MODELS]),
-                detail="Local AI provider is reachable.",
+                detail=(
+                    "Local AI provider is reachable."
+                    if is_local
+                    else "AI provider is reachable."
+                ),
             )
         except LLMError as exc:
             return LLMStatus(
