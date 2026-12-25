@@ -233,6 +233,156 @@ def public_company_context(db, company: Company) -> str:
     return "\n".join(lines)[:14000]
 
 
+def _clip_at_line(text: str, limit: int) -> str:
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    cut = text[: max(0, limit - 3)]
+    newline = cut.rfind("\n")
+    if newline > limit // 2:
+        cut = cut[:newline]
+    return cut.rstrip() + "\n..."
+
+
+def _compact_profile_text(text: str, limit: int) -> str:
+    """Keeps the profile header, first description lines that fit and the
+    contact footer inside a small budget so the remaining context budget is
+    available for the catalogue chunks relevant to the question."""
+    if len(text) <= limit:
+        return text
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    header = lines[:3]
+    footer_prefixes = ("Founded:", "Location:", "Support:", "Website:", "Contact:")
+    footer = [line for line in lines[3:] if line.startswith(footer_prefixes)]
+    middle = [line for line in lines[3:] if line not in footer]
+    selected = list(header)
+    used = sum(len(line) + 1 for line in selected)
+    footer_used = sum(len(line) + 1 for line in footer)
+    body_budget = max(0, limit - footer_used)
+    added_middle = False
+    for line in middle:
+        if used + len(line) + 1 <= body_budget:
+            selected.append(line)
+            used += len(line) + 1
+            added_middle = True
+        else:
+            break
+    if not added_middle and middle:
+        available = max(0, body_budget - used - 3)
+        if available > 20:
+            selected.append(middle[0][:available].rstrip() + "...")
+    selected.extend(footer)
+    result = "\n".join(selected)
+    if len(result) > limit:
+        result = _clip_at_line(result, limit)
+    return result
+
+
+_PRICING_HINTS = ("price", "pricing", "cost", "package", "packages", "plan", "plans", "quote", "how much", "budget")
+_POLICY_HINTS = (
+    "policy", "policies", "refund", "revision", "revisions", "payment", "pay",
+    "paid", "delivery", "deliver", "delivered", "cancel", "cancellation",
+    "ownership", "warranty", "support", "duration", "timeline", "how long",
+    "deadline", "schedule", "scheduling", "confidential", "license", "licence",
+)
+_DELIVERABLE_HINTS = ("deliverable", "deliverables", "include", "includes", "features", "what do i get")
+_REVIEW_HINTS = ("review", "testimonial", "testimonials", "client", "clients", "rating")
+
+
+def relevant_company_context(
+    db, company: Company, query: str, *, max_chars: int = 1600
+) -> str:
+    """Company-scoped context selected for the customer's question.
+
+    Keeps the profile plus the most relevant service, package, policy and FAQ
+    chunks within a bounded character budget instead of blindly truncating the
+    full catalogue (which used to cut off packages and policies). Only rows
+    owned by ``company.id`` are considered.
+    """
+    chunks = company_knowledge_chunks(db, company)
+    if not chunks:
+        return ""
+    profile_label, profile_text = chunks[0]
+    tokens = _query_tokens(query)
+    query_lower = (query or "").lower()
+    scored = []
+    for index, (label, text) in enumerate(chunks[1:], start=1):
+        haystack = f"{label}\n{text}".lower()
+        label_lower = label.lower()
+        score = 0
+        for token in tokens:
+            variants = {token}
+            if token.endswith("ies") and len(token) > 4:
+                variants.add(token[:-3] + "y")
+            elif token.endswith("es") and len(token) > 4:
+                variants.add(token[:-2])
+            elif token.endswith("s") and len(token) > 3:
+                variants.add(token[:-1])
+            matched = any(variant in haystack for variant in variants)
+            if not matched:
+                continue
+            if any(variant in label_lower for variant in variants):
+                score += 4
+            else:
+                score += min(haystack.count(token), 2)
+        if any(hint in query_lower for hint in _PRICING_HINTS) and label_lower.startswith(
+            ("service", "package")
+        ):
+            score += 2
+        if any(hint in query_lower for hint in _POLICY_HINTS) and not label_lower.startswith(
+            ("service", "package")
+        ):
+            score += 2
+        if any(hint in query_lower for hint in _DELIVERABLE_HINTS) and label_lower.startswith(
+            ("service", "package")
+        ):
+            score += 2
+        if any(hint in query_lower for hint in _REVIEW_HINTS) and label_lower.startswith(
+            "testimonial"
+        ):
+            score += 4
+        scored.append((score, index, label, text))
+
+    if tokens:
+        ordered = sorted(scored, key=lambda item: (-item[0], item[1]))
+        # Put matching chunks first, then top up with remaining chunks in
+        # catalogue order so the model still sees policies and related scope.
+        matches = [item for item in ordered if item[0] > 0]
+        rest = [item for item in scored if item[0] <= 0]
+        selection = matches + rest
+    else:
+        selection = list(scored)
+
+    parts: List[str] = []
+    profile_block = f"[{profile_label}]\n{profile_text}"
+    # Keep the profile useful but leave at least half of the small prompt
+    # budget for the question-specific catalogue chunks. On local CPU the
+    # prompt-processing time dominates latency, so this bound matters.
+    profile_limit = max(240, min(600, max_chars - max_chars // 2))
+    if len(profile_block) > profile_limit:
+        profile_block = (
+            f"[{profile_label}]\n"
+            + _compact_profile_text(profile_text, max(120, profile_limit - len(profile_label) - 3))
+        )
+    parts.append(profile_block)
+    used = len(profile_block)
+    for _score, _index, label, text in selection:
+        remaining = max_chars - used - 2
+        if remaining < 80:
+            break
+        block = f"[{label}]\n{text}"
+        if len(block) > remaining:
+            block = _clip_at_line(block, remaining)
+        if len(block) < 20:
+            continue
+        parts.append(block)
+        used += len(block) + 2
+    return "\n\n".join(parts)
+
+
 def _query_tokens(query: str) -> List[str]:
     words = re.split(r"[^a-z0-9]+", (query or "").lower())
     stop = {
@@ -265,12 +415,13 @@ def company_knowledge_chunks(db, company: Company) -> List[Tuple[str, str]]:
     ]
     chunks.append(("Company profile", "\n".join(bit for bit in profile_bits if bit)))
 
-    service_names = {s.id: s.name for s in company_services(db, company.id)}
+    services = company_services(db, company.id)
+    service_names = {s.id: s.name for s in services}
     packages_by_service: dict[int, List[CompanyPackage]] = {}
     for package in company_packages(db, company.id):
         packages_by_service.setdefault(package.service_id, []).append(package)
 
-    for service in company_services(db, company.id):
+    for service in services:
         bits = [f"Service: {service.name}", service.description or "", service.full_description or ""]
         features = json_list(service.features)
         if features:

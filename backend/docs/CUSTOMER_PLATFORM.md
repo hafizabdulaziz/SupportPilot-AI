@@ -189,10 +189,13 @@ metadata.
 - `done` - final answer, order/action state and latency metadata;
 - `error` - a safe error code and message.
 
-General company Q&A uses a compact retrieval-grounded prompt with bounded
-conversation history, `llm_support_max_output_tokens` (default 220),
-`llm_support_timeout_seconds` (default 45) and
-`llm_stream_timeout_seconds` (default 60). Order and quotation intents are
+General company Q&A uses a compact retrieval-grounded prompt (a bounded
+~1600-character relevant catalogue context and at most two short history
+messages) with `llm_support_max_output_tokens` (default 180),
+`llm_support_timeout_seconds` (default 70) and
+`llm_stream_timeout_seconds` (default 70). The effective LLM timeout is the
+maximum of the two timeout settings, so a valid streamed response is not cut
+off before the portal's total stream timeout. Order and quotation intents are
 detected and answered deterministically by the backend. The frontend applies
 both a total timeout (70s) and an idle timeout (50s) while reading the stream,
 shows elapsed time and lets the customer cancel at any point.

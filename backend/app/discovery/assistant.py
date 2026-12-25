@@ -11,13 +11,13 @@ from __future__ import annotations
 import time
 from typing import Any, List, Optional, Sequence
 
-from app.config import settings
 from app.customers.catalogue import load_catalogue
 from app.discovery.service import (
     CompanyMatch,
     match_companies,
     matched_catalogue_prompt,
 )
+from app.llm.bounds import support_llm_limits
 from app.llm.contracts import ChatMessage
 from app.llm.service import llm_service
 
@@ -75,14 +75,7 @@ def answer_discovery(
     for role, content in history_items:
         messages.append(ChatMessage(role, content))
     messages.append(ChatMessage("user", message))
-    try:
-        max_tokens = int(settings.llm_support_max_output_tokens)
-    except (TypeError, ValueError):
-        max_tokens = 180
-    try:
-        timeout = float(settings.llm_support_timeout_seconds)
-    except (TypeError, ValueError):
-        timeout = 45.0
+    max_tokens, timeout = support_llm_limits()
     response = llm_service.chat(
         messages, max_tokens=max_tokens, timeout_seconds=timeout
     )

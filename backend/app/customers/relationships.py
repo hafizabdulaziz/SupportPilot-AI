@@ -12,6 +12,7 @@ import logging
 import re
 import secrets
 import uuid
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -120,13 +121,23 @@ def get_or_create_relationship(
 
 
 def verify_customer_code(
-    db, account: CustomerAccount, company_id: int, customer_code: str
+    db,
+    account: CustomerAccount,
+    company_id: int,
+    customer_code: str,
+    *,
+    mark_verified: bool = False,
 ) -> Optional[CustomerCompanyRelationship]:
-    """Returns the relationship only when code, company AND owner all match."""
+    """Returns the relationship only when code, company AND owner all match.
+
+    ``mark_verified`` records the explicit verification timestamp so later
+    support requests can rely on the persisted state without resending the
+    code. A relationship existing on its own never implies verification.
+    """
     code = " ".join((customer_code or "").split()).upper()
     if not code:
         return None
-    return (
+    relationship = (
         db.query(CustomerCompanyRelationship)
         .filter(
             CustomerCompanyRelationship.customer_account_id == account.id,
@@ -136,6 +147,26 @@ def verify_customer_code(
         )
         .first()
     )
+    if relationship is not None and mark_verified and relationship.code_verified_at is None:
+        relationship.code_verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        try:
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            # Fail closed: never report a code as verified unless the explicit
+            # verification timestamp was actually persisted.
+            logger.warning(
+                "customer.relationship.verify_persist_failed customer_id=%s company_id=%s error_type=%s",
+                account.id,
+                company_id,
+                type(exc).__name__,
+            )
+            return None
+    return relationship
+
+
+def is_code_verified(relationship: Optional[CustomerCompanyRelationship]) -> bool:
+    return relationship is not None and relationship.code_verified_at is not None
 
 
 def relationship_purchases(db, relationship: CustomerCompanyRelationship) -> List[CustomerPurchase]:

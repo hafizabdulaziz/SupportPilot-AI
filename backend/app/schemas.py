@@ -1101,6 +1101,10 @@ class CustomerMeOut(BaseModel):
     created_at: Optional[datetime] = None
 
 
+class CustomerProfileUpdateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+
+
 class CustomerMessageResponse(BaseModel):
     message: str
     resend_cooldown_seconds: Optional[int] = None
@@ -1202,6 +1206,8 @@ class CustomerRelationshipOut(BaseModel):
     company_name: str
     customer_code: str
     status: str
+    code_verified: bool = False
+    code_verified_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
 
 

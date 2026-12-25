@@ -62,6 +62,7 @@ from app.schemas import (
     CustomerOrderOut,
     CustomerOrderRequirementsRequest,
     CustomerOrderSummaryOut,
+    CustomerProfileUpdateRequest,
     CustomerPurchaseOut,
     CustomerRegisterRequest,
     CustomerRegisterResponse,
@@ -362,7 +363,10 @@ def customer_me(
     request: Request,
     context: dict = Depends(get_customer_context),
 ):
-    account = _account(context)
+    return _customer_me_out(_account(context))
+
+
+def _customer_me_out(account: CustomerAccount) -> CustomerMeOut:
     return CustomerMeOut(
         customer_id=account.id,
         email=account.email,
@@ -370,6 +374,47 @@ def customer_me(
         email_verified=account.email_verified_at is not None,
         created_at=account.created_at,
     )
+
+
+@router.patch("/auth/me", response_model=CustomerMeOut)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def update_customer_profile(
+    request: Request,
+    payload: CustomerProfileUpdateRequest,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    """Allows a signed-in customer to change only their display name.
+
+    Email and password changes are deliberately not exposed here: email is the
+    login/verification identity and password changes need their own re-auth
+    flow. The endpoint never trusts a customer id/email from the browser.
+    """
+    _require_csrf(request, required=False)
+    account = _account(context)
+    cleaned = " ".join(payload.full_name.split())
+    if len(cleaned) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Enter your full name (at least 2 characters).",
+        )
+    account.full_name = cleaned[:120]
+    try:
+        db.commit()
+        db.refresh(account)
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "customer.profile.update_failed customer_id=%s error_type=%s",
+            account.id,
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Your profile could not be updated right now.",
+        )
+    logger.info("customer.profile.updated customer_id=%s", account.id)
+    return _customer_me_out(account)
 
 
 # ---------------------------------------------------------------------------
@@ -525,6 +570,8 @@ def _relationship_out(
         company_name=company.name if company else "",
         customer_code=relationship.customer_code,
         status=relationship.status,
+        code_verified=relationship.code_verified_at is not None,
+        code_verified_at=relationship.code_verified_at,
         created_at=relationship.created_at,
     )
 
@@ -590,7 +637,7 @@ def verify_company_customer_code(
     if company is None:
         raise HTTPException(status_code=404, detail="Company not found.")
     relationship = relationships.verify_customer_code(
-        db, _account(context), company.id, payload.customer_code
+        db, _account(context), company.id, payload.customer_code, mark_verified=True
     )
     if relationship is None:
         # Never disclose whether a code exists for someone else.
@@ -849,15 +896,13 @@ def company_support(
     except relationships.CustomerRelationshipError as exc:
         _raise_relationship_error(exc)
 
-    verified = False
+    verified = relationship.code_verified_at is not None
     if payload.customer_code:
         # Backend-only verification: code + company + authenticated owner.
-        verified = (
-            relationships.verify_customer_code(
-                db, account, company.id, payload.customer_code
-            )
-            is not None
+        matched = relationships.verify_customer_code(
+            db, account, company.id, payload.customer_code, mark_verified=True
         )
+        verified = matched is not None
     try:
         result = support.process_support_message(
             db,
@@ -914,14 +959,12 @@ def company_support_stream(
         relationship = relationships.get_or_create_relationship(db, account, company)
     except relationships.CustomerRelationshipError as exc:
         _raise_relationship_error(exc)
-    verified = False
+    verified = relationship.code_verified_at is not None
     if payload.customer_code:
-        verified = (
-            relationships.verify_customer_code(
-                db, account, company.id, payload.customer_code
-            )
-            is not None
+        matched = relationships.verify_customer_code(
+            db, account, company.id, payload.customer_code, mark_verified=True
         )
+        verified = matched is not None
     account_id = account.id
     relationship_id = relationship.id
     message = payload.message

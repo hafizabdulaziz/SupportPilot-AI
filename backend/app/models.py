@@ -969,6 +969,9 @@ class CustomerCompanyRelationship(Base):
     company_customer_id = Column(String, ForeignKey("customers.customer_id"), nullable=True, index=True)
     customer_code = Column(String(20), nullable=False, index=True)
     status = Column(String(16), default="active", nullable=False)
+    # Set only after the signed-in owner explicitly verified the company code.
+    # Having a relationship (and being shown its code) is a separate state.
+    code_verified_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
 

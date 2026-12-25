@@ -122,11 +122,15 @@ class Settings(BaseSettings):
     # for much lower first-response latency. Ollama duration syntax ("30m").
     llm_keep_alive: str = "30m"
     # Shorter bounds for the customer-facing support and discovery assistants.
-    # Local CPU inference is slow; concise answers with a clear timeout avoid
-    # the browser waiting indefinitely on long generations.
+    # Local CPU inference is slow; concise prompts and answers with a clear
+    # timeout avoid the browser waiting indefinitely on long generations.
+    # The output token limit stays at 180 (unchanged generation limit); the
+    # timeout bounds match the portal's documented 70-second support default.
+    # The model generation settings (temperature, max_output_tokens,
+    # keep_alive and model preferences above) are unchanged.
     llm_support_max_output_tokens: int = 180
-    llm_support_timeout_seconds: float = 45.0
-    llm_stream_timeout_seconds: float = 60.0
+    llm_support_timeout_seconds: float = 70.0
+    llm_stream_timeout_seconds: float = 70.0
     # Optional web search (free/self-hosted SearXNG). Empty provider disables
     # the capability; the browser never receives the search URL.
     web_search_provider: str = ""

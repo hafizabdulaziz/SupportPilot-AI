@@ -24,6 +24,7 @@ from app.demo_seed import seed_demo_data
 from app.discovery import assistant as discovery_assistant_module
 from app.discovery.service import match_companies
 from app.llm.contracts import LLMResponse
+from app.llm.errors import LLMTimeoutError
 from app.mail.errors import EmailDeliveryError, EmailNotConfiguredError
 from app.main import app
 from app.models import (
@@ -1078,7 +1079,8 @@ def test_support_context_requires_backend_code_verification(mailbox, fake_llm):
     assert verified.json()["verified"] is True
     verified_prompt = fake_llm.calls[-1][0].content
     assert "WEB-SECRET-77" in verified_prompt
-    assert relationship["code"] in verified_prompt
+    # The customer code is a shared secret; it must not be sent to the model.
+    assert relationship["code"] not in verified_prompt
 
 
 def test_support_conversations_are_company_scoped(mailbox, fake_llm):
@@ -1557,3 +1559,288 @@ def test_discovery_uses_recent_history_and_reports_latency(mailbox, fake_llm):
     assert "Brandora Group" in prompt
     assert "Logo Essentials" in prompt
     assert "fictional demonstration" in prompt.lower()
+
+
+# ---------------------------------------------------------------------------
+# Verification states, context retrieval, payment safety and AI failures
+# ---------------------------------------------------------------------------
+
+
+def _relationship_row(token: str, company_id: int) -> dict:
+    rows = client.get("/api/customer/relationships", headers=auth(token)).json()
+    return next(row for row in rows if row["company_id"] == company_id)
+
+
+def test_code_verification_state_is_distinct_and_persisted(mailbox, fake_llm):
+    seed_demo()
+    token = register_and_login(mailbox, "alpha@example.com")
+    relationship = make_relationship("alpha@example.com", "webora-digital")
+    add_purchase(
+        relationship,
+        ref="WEB-VERIFY-1",
+        service="Business Website",
+        details="Private delivery configuration for WEB-VERIFY-1.",
+    )
+    company_id = relationship["company_id"]
+
+    # A relationship and its visible code are not the same as code verification.
+    row = _relationship_row(token, company_id)
+    assert row["code_verified"] is False
+    assert row["code_verified_at"] is None
+
+    unverified = support_message(token, company_id, "Where is my order?")
+    assert unverified.json()["verified"] is False
+    assert "WEB-VERIFY-1" not in fake_llm.calls[-1][0].content
+
+    wrong = client.post(
+        f"/api/customer/companies/{company_id}/verify-code",
+        headers=auth(token),
+        json={"customer_code": "WEB-0000"},
+    )
+    assert wrong.status_code == 404
+    assert _relationship_row(token, company_id)["code_verified"] is False
+
+    # Explicit verification persists and is distinct from account/email auth.
+    verified = client.post(
+        f"/api/customer/companies/{company_id}/verify-code",
+        headers=auth(token),
+        json={"customer_code": relationship["code"]},
+    )
+    assert verified.status_code == 200, verified.text
+    row = _relationship_row(token, company_id)
+    assert row["code_verified"] is True
+    assert row["code_verified_at"]
+
+    # Subsequent support turns do not need to resend the code.
+    after = support_message(token, company_id, "Where is my order?")
+    assert after.status_code == 200, after.text
+    assert after.json()["verified"] is True
+    assert "WEB-VERIFY-1" in fake_llm.calls[-1][0].content
+
+    # A mismatched code in a support payload never grants context.
+    mismatched = support_message(
+        token, company_id, "Where is my order?", code="WEB-0000"
+    )
+    assert mismatched.json()["verified"] is False
+    assert "WEB-VERIFY-1" not in fake_llm.calls[-1][0].content
+
+    # The failed attempt did not erase the earlier explicit verification.
+    again = support_message(token, company_id, "Where is my order?")
+    assert again.json()["verified"] is True
+
+
+def test_support_context_selects_relevant_far_catalogue_chunks_within_company(
+    mailbox, fake_llm
+):
+    seed_demo()
+    token = register_and_login(mailbox, "alpha@example.com")
+    relationship = make_relationship("alpha@example.com", "webora-digital")
+    company_id = relationship["company_id"]
+
+    hosting = support_message(
+        token, company_id, "How much is Managed Hosting and what does it include?"
+    )
+    assert hosting.status_code == 200, hosting.text
+    prompt = fake_llm.calls[-1][0].content
+    # Managed Hosting is the 21st Webora package; the old fixed 2400-char
+    # prefix truncation dropped it. Relevance selection must include it.
+    assert "Managed Hosting" in prompt
+    assert "79.00" in prompt
+
+    policy = support_message(
+        token,
+        company_id,
+        "What is the revision policy and how long does a website take?",
+    )
+    assert policy.status_code == 200, policy.text
+    prompt = fake_llm.calls[-1][0].content
+    assert "Revision policy" in prompt
+    assert "Further changes are quoted separately" in prompt
+    assert "Starter sites take about two weeks" in prompt
+    # No other company's unique catalogue rows may enter the prompt.
+    assert "Brandora Group" not in prompt
+    assert "Logo Essentials" not in prompt
+
+
+def test_payment_question_is_backend_grounded_and_never_claims_paid(mailbox, fake_llm):
+    token, webora, _detail = webora_company_and_packages(mailbox)
+    company_id = webora["id"]
+
+    draft = support_message(
+        token, company_id, "I want to order the Business Website package"
+    ).json()
+    order_ref = draft["order"]["order_ref"]
+    confirmed = support_message(token, company_id, f"confirm {order_ref}")
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["order"]["status"] == "pending_payment"
+    assert confirmed.json()["order"]["payment_status"] == "manual_payment_pending"
+    assert fake_llm.calls == []
+
+    # Unverified: no order detail is disclosed and the model is not asked.
+    unverified = support_message(token, company_id, "Did my payment go through?")
+    assert unverified.status_code == 200, unverified.text
+    assert unverified.json()["intent"] == "payment_verification_required"
+    assert unverified.json()["verified"] is False
+    assert order_ref not in unverified.json()["response"]
+    assert "manually/offline" in unverified.json()["response"].lower()
+    assert fake_llm.calls == []
+
+    relationship = _relationship_row(token, company_id)
+    verified = client.post(
+        f"/api/customer/companies/{company_id}/verify-code",
+        headers=auth(token),
+        json={"customer_code": relationship["customer_code"]},
+    )
+    assert verified.status_code == 200, verified.text
+
+    answer = support_message(token, company_id, "Did my payment go through?")
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["intent"] == "payment_info"
+    assert body["verified"] is True
+    text = body["response"]
+    assert order_ref in text
+    assert "manual/offline payment pending" in text.lower()
+    assert "awaiting manual/offline payment" in text.lower()
+    assert "no online payments" in text.lower()
+    assert "paid" not in text.lower()
+    assert "did not need to confirm" in text.lower() or "do not need to confirm" in text.lower()
+    assert fake_llm.calls == []
+    # The order state itself was never changed by chat claims.
+    order = client.get(
+        f"/api/customer/orders/{draft['order']['id']}", headers=auth(token)
+    ).json()
+    assert order["status"] == "pending_payment"
+    assert order["payment_status"] == "manual_payment_pending"
+
+
+class _TimeoutLLM:
+    def __init__(self) -> None:
+        self.calls: List[tuple] = []
+
+    def chat(self, messages, **kwargs):
+        self.calls.append(tuple(messages))
+        raise LLMTimeoutError("AI provider timed out.")
+
+
+def test_support_stream_timeout_reports_error_and_stays_retryable(
+    mailbox, fake_llm, monkeypatch
+):
+    token, webora, _detail = webora_company_and_packages(mailbox)
+    company_id = webora["id"]
+    failing = _TimeoutLLM()
+    monkeypatch.setattr(support_module, "llm_service", failing)
+
+    timed_out = client.post(
+        f"/api/customer/companies/{company_id}/support/stream",
+        headers=auth(token),
+        json={"message": "Tell me about Webora services"},
+    )
+    assert timed_out.status_code == 200, timed_out.text
+    events = [json.loads(line) for line in timed_out.text.splitlines() if line.strip()]
+    assert [event["type"] for event in events] == ["meta", "error"]
+    assert events[-1]["code"] == "llm_timeout"
+    assert "took too long" in events[-1]["detail"].lower()
+    assert "ai provider timed out" not in events[-1]["detail"].lower()
+    assert len(failing.calls) == 1
+
+    # The failed user turn is retained for the customer's history but not
+    # replayed to the model as an answered conversation turn.
+    history = client.get(
+        f"/api/customer/companies/{company_id}/support/history",
+        headers=auth(token),
+    ).json()["messages"]
+    assert [(item["role"], item["content"]) for item in history] == [
+        ("user", "Tell me about Webora services")
+    ]
+
+    monkeypatch.setattr(support_module, "llm_service", fake_llm)
+    retried = client.post(
+        f"/api/customer/companies/{company_id}/support/stream",
+        headers=auth(token),
+        json={"message": "Tell me about your design services"},
+    )
+    assert retried.status_code == 200, retried.text
+    retry_events = [
+        json.loads(line) for line in retried.text.splitlines() if line.strip()
+    ]
+    assert [event["type"] for event in retry_events] == ["meta", "delta", "done"]
+    sent_messages = fake_llm.calls[-1]
+    assert [(item.role, item.content) for item in sent_messages] == [
+        ("system", sent_messages[0].content),
+        ("user", "Tell me about your design services"),
+    ]
+    assert "Tell me about Webora services" not in sent_messages[0].content
+
+
+def test_support_provider_unavailable_keeps_prompt_retryable_and_logs_no_secret(
+    mailbox, monkeypatch, caplog
+):
+    from app.llm.errors import LLMUnavailableError
+
+    seed_demo()
+    token = register_and_login(mailbox, "alpha@example.com")
+    relationship = make_relationship("alpha@example.com", "webora-digital")
+    company_id = relationship["company_id"]
+    secret_message = "My private setup note 998877"
+
+    class UnavailableLLM:
+        def __init__(self) -> None:
+            self.calls: List[tuple] = []
+
+        def chat(self, messages, **kwargs):
+            self.calls.append(tuple(messages))
+            raise LLMUnavailableError("AI provider is unavailable.")
+
+    failing = UnavailableLLM()
+    monkeypatch.setattr(support_module, "llm_service", failing)
+    with caplog.at_level(logging.INFO):
+        response = support_message(token, company_id, secret_message)
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]
+    assert secret_message not in caplog.text
+    # The user's message was persisted before the provider call, but no
+    # assistant turn was invented.
+    history = client.get(
+        f"/api/customer/companies/{company_id}/support/history",
+        headers=auth(token),
+    ).json()["messages"]
+    assert [(item["role"], item["content"]) for item in history] == [
+        ("user", secret_message)
+    ]
+
+
+def test_customer_profile_name_update_is_self_scoped_and_keeps_email_read_only(mailbox):
+    seed_demo()
+    token = register_and_login(mailbox, "profile@example.com", "Profile User")
+    other_token = register_and_login(mailbox, "other-profile@example.com", "Other User")
+
+    updated = client.patch(
+        "/api/customer/auth/me",
+        headers=auth(token),
+        json={"full_name": "  Updated   Profile  ", "email": "attacker@example.com"},
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["full_name"] == "Updated Profile"
+    assert body["email"] == "profile@example.com"
+
+    me = client.get("/api/customer/auth/me", headers=auth(token)).json()
+    assert me["full_name"] == "Updated Profile"
+    assert me["email"] == "profile@example.com"
+
+    # Another signed-in customer is unaffected; customer id/email are never taken from the body.
+    other = client.get("/api/customer/auth/me", headers=auth(other_token)).json()
+    assert other["full_name"] == "Other User"
+    assert other["email"] == "other-profile@example.com"
+
+    short = client.patch(
+        "/api/customer/auth/me",
+        headers=auth(token),
+        json={"full_name": " x "},
+    )
+    assert short.status_code == 400
+    assert client.get("/api/customer/auth/me", headers=auth(token)).json()["full_name"] == "Updated Profile"
+
+    anonymous = client.patch("/api/customer/auth/me", json={"full_name": "No Session"})
+    assert anonymous.status_code == 401
