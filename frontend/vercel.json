@@ -6,6 +6,18 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/(.*)",
+      "destination": "https://supportpilot-ai-backend.vercel.app/api/$1"
+    },
+    {
+      "source": "/health",
+      "destination": "https://supportpilot-ai-backend.vercel.app/health"
+    },
+    {
+      "source": "/health/(.*)",
+      "destination": "https://supportpilot-ai-backend.vercel.app/health/$1"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

@@ -1,0 +1,21 @@
+# Never upload local secrets or non-runtime artifacts to Vercel.
+.env
+.env.*
+!.env.example
+*.db
+*.db.bak
+*.sqlite
+*.sqlite3
+tests/
+docs/
+scripts/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+knowledge_storage/
+seed*.py
+support.db*
+test_verification.db
