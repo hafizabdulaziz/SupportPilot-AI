@@ -20,7 +20,7 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.config import settings  # noqa: E402
-from app.database import Base  # noqa: E402
+from app.database import Base, normalize_database_url  # noqa: E402
 import app.models  # noqa: E402,F401 - registers every table on Base.metadata
 
 config = context.config
@@ -36,6 +36,7 @@ database_url = (
 )
 if not database_url:
     raise RuntimeError("DATABASE_URL is not configured for migrations.")
+database_url = normalize_database_url(database_url)
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
