@@ -31,6 +31,7 @@ import type {
   CustomerOrder,
   CustomerOrderSummary,
   CustomerRelationship,
+  CustomerTheme,
 } from './types.ts';
 import {
   ErrorPanel,
@@ -125,7 +126,8 @@ export function DashboardSection({
             <h1 className="flex items-center gap-2 text-lg font-semibold text-ink-100">
               <LayoutDashboard className="h-4 w-4 shrink-0 text-brand-400" />
               <span className="min-w-0 break-words">
-                Welcome back, {state.me?.full_name || 'Customer'}
+                {state.me?.returning_customer ? 'Welcome back' : 'Welcome'},{' '}
+                {state.me?.full_name || 'Customer'}
               </span>
             </h1>
             <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-ink-400">
@@ -964,6 +966,15 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [themeBusy, setThemeBusy] = useState(false);
+  const [themeError, setThemeError] = useState<string | null>(null);
+  const [themeNotice, setThemeNotice] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (state.me?.full_name) setFullName(state.me.full_name);
@@ -986,6 +997,59 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
     }
   };
 
+  const chooseTheme = async (next: CustomerTheme) => {
+    if (themeBusy || next === theme) return;
+    const previous = theme;
+    setThemeBusy(true);
+    setThemeError(null);
+    setThemeNotice(null);
+    setTheme(next);
+    try {
+      await session.updateThemePreference(next);
+      setThemeNotice('Your theme preference was saved to your account.');
+    } catch (caught: unknown) {
+      setTheme(previous);
+      setThemeError(errorText(caught, 'Could not save your theme preference.'));
+    } finally {
+      setThemeBusy(false);
+    }
+  };
+
+  const savePassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (passwordBusy) return;
+    setPasswordError(null);
+    setPasswordNotice(null);
+    if (!currentPassword) {
+      setPasswordError('Enter your current password.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError('New password must be different from your current password.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      const message = await session.changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordNotice(message || 'Your password was updated.');
+    } catch (caught: unknown) {
+      setPasswordError(errorText(caught, 'Could not update your password.'));
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
   return (
     <section className="space-y-3">
       <div className={`${panelClass} min-w-0 p-4 sm:p-5`}>
@@ -993,8 +1057,9 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
           <UserRound className="h-4 w-4 shrink-0 text-brand-400" /> Profile and settings
         </h1>
         <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
-          Manage your display name and portal appearance. Only the display name can be changed
-          through the backend in this demo; email and password changes are not available here.
+          Manage your display name, password and portal appearance. Profile changes and preferences
+          are saved to your backend account; your email address is read-only because it is your
+          sign-in and verification identity.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -1061,14 +1126,16 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
             <div className="rounded-xl border border-ink-800 bg-ink-950/40 p-3">
               <h2 className="text-xs font-semibold text-ink-200">Appearance</h2>
               <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
-                Choose the portal theme. The preference is stored in this browser.
+                Choose the portal theme. Your preference is stored on your backend account and
+                restored whenever you sign in.
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => setTheme('dark')}
+                  onClick={() => void chooseTheme('dark')}
+                  disabled={themeBusy}
                   aria-pressed={theme === 'dark'}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] disabled:opacity-60 ${
                     theme === 'dark'
                       ? 'border-brand-500/40 bg-brand-500/15 text-brand-200'
                       : 'border-ink-700 text-ink-300 hover:bg-ink-800'
@@ -1078,9 +1145,10 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTheme('light')}
+                  onClick={() => void chooseTheme('light')}
+                  disabled={themeBusy}
                   aria-pressed={theme === 'light'}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] disabled:opacity-60 ${
                     theme === 'light'
                       ? 'border-brand-500/40 bg-brand-500/15 text-brand-200'
                       : 'border-ink-700 text-ink-300 hover:bg-ink-800'
@@ -1089,6 +1157,14 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
                   <Sun className="h-3 w-3" /> Light
                 </button>
               </div>
+              {themeError && (
+                <p role="alert" className="mt-2 text-[10px] text-rose-300">
+                  {themeError}
+                </p>
+              )}
+              {themeNotice && (
+                <p className="mt-2 text-[10px] text-emerald-300">{themeNotice}</p>
+              )}
             </div>
 
             <div className="rounded-xl border border-ink-800 bg-ink-950/40 p-3">
@@ -1103,6 +1179,86 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
             </div>
           </div>
         </div>
+
+        <form
+          onSubmit={savePassword}
+          className="mt-3 min-w-0 space-y-2 rounded-xl border border-ink-800 bg-ink-950/40 p-3"
+        >
+          <h2 className="text-xs font-semibold text-ink-200">Change password</h2>
+          <p className="text-[10px] leading-relaxed text-ink-500">
+            Enter your current password to confirm the change. Other signed-in devices will be
+            signed out.
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="min-w-0">
+              <label
+                className="block text-[10px] text-ink-400"
+                htmlFor="customer-current-password"
+              >
+                Current password
+              </label>
+              <input
+                id="customer-current-password"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-ink-700 bg-ink-950/70 px-3 py-2 text-[11px] text-ink-100 outline-none focus:border-brand-400/60"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="block text-[10px] text-ink-400" htmlFor="customer-new-password">
+                New password
+              </label>
+              <input
+                id="customer-new-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={1024}
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-ink-700 bg-ink-950/70 px-3 py-2 text-[11px] text-ink-100 outline-none focus:border-brand-400/60"
+              />
+            </div>
+            <div className="min-w-0">
+              <label
+                className="block text-[10px] text-ink-400"
+                htmlFor="customer-confirm-new-password"
+              >
+                Confirm new password
+              </label>
+              <input
+                id="customer-confirm-new-password"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={1024}
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-ink-700 bg-ink-950/70 px-3 py-2 text-[11px] text-ink-100 outline-none focus:border-brand-400/60"
+              />
+            </div>
+          </div>
+          {passwordError && (
+            <p role="alert" className="text-[10px] text-rose-300">
+              {passwordError}
+            </p>
+          )}
+          {passwordNotice && <p className="text-[10px] text-emerald-300">{passwordNotice}</p>}
+          <button
+            type="submit"
+            disabled={passwordBusy || !currentPassword || !newPassword || !confirmPassword}
+            className="sp-btn-primary px-3 py-1.5 text-[10px]"
+          >
+            {passwordBusy ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <ShieldCheck className="h-3 w-3" />
+            )}
+            Update password
+          </button>
+        </form>
       </div>
     </section>
   );

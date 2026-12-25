@@ -49,6 +49,7 @@ import type {
   CustomerPurchase,
   CustomerRelationship,
   CustomerRelationshipDetail,
+  CustomerTheme,
   DiscoveryResponse,
   SupportMessage,
   SupportStreamEvent,
@@ -84,13 +85,35 @@ const NAV_ITEMS: { id: CustomerSection; label: string; icon: React.ComponentType
 export function CustomerApp() {
   const session = useCustomerAuth();
   const state = useCustomerAuthState();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const [section, setSection] = useState<CustomerSection>('dashboard');
   const [selectedCompanyId, setSelectedCompanyId] = useState<number | null>(null);
   const [supportCompany, setSupportCompany] = useState<CompanySummary | null>(null);
   const [assistantPrompt, setAssistantPrompt] = useState('');
+  const [themeError, setThemeError] = useState<string | null>(null);
+  const appliedServerTheme = useRef<CustomerTheme | null>(null);
+
+  useEffect(() => {
+    const preference = state.me?.theme_preference;
+    if (!preference || appliedServerTheme.current === preference) return;
+    appliedServerTheme.current = preference;
+    setTheme(preference);
+  }, [state.me?.theme_preference, setTheme]);
 
   if (!state.me) return null;
+
+  const toggleAccountTheme = async () => {
+    const next: CustomerTheme = theme === 'dark' ? 'light' : 'dark';
+    const previous = theme;
+    setThemeError(null);
+    setTheme(next);
+    try {
+      await session.updateThemePreference(next);
+    } catch (caught: unknown) {
+      setTheme(previous);
+      setThemeError(errorText(caught, 'Could not save your theme preference.'));
+    }
+  };
 
   const openAssistant = (prompt: string) => {
     setAssistantPrompt(prompt);
@@ -121,7 +144,7 @@ export function CustomerApp() {
             </span>
             <button
               type="button"
-              onClick={toggleTheme}
+              onClick={() => void toggleAccountTheme()}
               aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               className="inline-flex items-center rounded-lg border border-ink-700 p-1.5 text-ink-300 hover:bg-ink-800 hover:text-ink-100"
@@ -170,6 +193,14 @@ export function CustomerApp() {
           support scenarios are fictional. Prices are not market quotations. No online payment
           gateway is connected; order payment is manual/offline.
         </p>
+        {themeError && (
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[10px] text-rose-200"
+          >
+            {themeError}
+          </p>
+        )}
 
         {section === 'dashboard' && (
           <DashboardSection
@@ -227,6 +258,7 @@ export function CustomerApp() {
 
       {supportCompany && (
         <SupportDrawer
+          key={supportCompany.id}
           session={session}
           company={supportCompany}
           onClose={() => setSupportCompany(null)}

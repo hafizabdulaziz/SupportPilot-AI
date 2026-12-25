@@ -4,7 +4,7 @@ import {
   CustomerRequestAbortedError,
   CustomerRequestTimeoutError,
 } from './types.ts';
-import type { CustomerAuthState, CustomerMe } from './types.ts';
+import type { CustomerAuthState, CustomerMe, CustomerTheme } from './types.ts';
 
 /** Default client-side bounds; the server also enforces its own LLM timeouts.
  * Client deadlines are deliberately slightly longer than the backend support
@@ -361,6 +361,34 @@ export class CustomerAuthSession {
     });
     this.setState({ me });
     return me;
+  }
+
+  /** Persists the portal theme preference on the customer's backend account. */
+  async updateThemePreference(theme: CustomerTheme): Promise<CustomerMe> {
+    const me = await this.request<CustomerMe>('/api/customer/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ theme_preference: theme }),
+    });
+    this.setState({ me });
+    return me;
+  }
+
+  /** Changes the password after backend verification of the current password. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<string> {
+    if (!currentPassword) {
+      throw new CustomerAuthError('Enter your current password.');
+    }
+    if (newPassword.length < 8) {
+      throw new CustomerAuthError('New password must be at least 8 characters.');
+    }
+    if (newPassword === currentPassword) {
+      throw new CustomerAuthError('New password must be different from your current password.');
+    }
+    const result = await this.request<{ message: string }>('/api/customer/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+    return result.message;
   }
 
   private ensureFreshToken(): Promise<string | null> {

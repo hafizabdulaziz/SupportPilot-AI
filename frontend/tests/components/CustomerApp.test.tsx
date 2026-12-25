@@ -13,6 +13,8 @@ const ME = {
   email: 'customer@example.com',
   full_name: 'Test Customer',
   email_verified: true,
+  returning_customer: true,
+  theme_preference: 'dark',
 };
 
 const COMPANY = {
@@ -320,6 +322,97 @@ describe('Customer portal app', () => {
 
     expect(await screen.findByText('Your profile name was updated.')).toBeTruthy();
     expect(patchBodies).toEqual([{ full_name: 'Updated Customer' }]);
+  });
+
+  it('greets a new customer without "back" using the backend greeting state', async () => {
+    stubFetch((url, init) => {
+      if (url === '/api/customer/auth/refresh') {
+        return json({ access_token: 'token', token_type: 'bearer' });
+      }
+      if (url === '/api/customer/auth/me' && init?.method === 'GET') {
+        return json({ ...ME, full_name: 'New Customer', returning_customer: false });
+      }
+      if (url === '/api/customer/orders') return json([]);
+      if (url === '/api/customer/relationships') return json([]);
+      return json([], 200);
+    });
+    renderCustomerApp();
+
+    expect(await screen.findByText('Welcome, New Customer')).toBeTruthy();
+    expect(screen.queryByText(/Welcome back/)).toBeNull();
+  });
+
+  it('changes the customer password through the backend after local validation', async () => {
+    const passwordBodies: unknown[] = [];
+    stubFetch((url, init) => {
+      if (url === '/api/customer/auth/refresh') {
+        return json({ access_token: 'token', token_type: 'bearer' });
+      }
+      if (url === '/api/customer/auth/change-password' && init?.method === 'POST') {
+        passwordBodies.push(JSON.parse(String(init.body)));
+        return json({ message: 'Your password was updated.' });
+      }
+      if (url === '/api/customer/auth/me' && init?.method === 'GET') return json(ME);
+      if (url === '/api/customer/orders' || url === '/api/customer/relationships') {
+        return json([]);
+      }
+      return json([], 200);
+    });
+    renderCustomerApp();
+    await screen.findByText(/Welcome back/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Profile' }));
+    fireEvent.change(await screen.findByLabelText('Current password'), {
+      target: { value: 'CurrentPass123!' },
+    });
+    fireEvent.change(screen.getByLabelText('New password'), {
+      target: { value: 'NewCustomerPass123!' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'DifferentPass123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Update password' }));
+    expect(await screen.findByText('New passwords do not match.')).toBeTruthy();
+    expect(passwordBodies).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'NewCustomerPass123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Update password' }));
+    expect(await screen.findByText('Your password was updated.')).toBeTruthy();
+    expect(passwordBodies).toEqual([
+      { current_password: 'CurrentPass123!', new_password: 'NewCustomerPass123!' },
+    ]);
+    expect((screen.getByLabelText('Current password') as HTMLInputElement).value).toBe('');
+  });
+
+  it('persists the customer theme preference through the backend profile endpoint', async () => {
+    const patchBodies: unknown[] = [];
+    stubFetch((url, init) => {
+      if (url === '/api/customer/auth/refresh') {
+        return json({ access_token: 'token', token_type: 'bearer' });
+      }
+      if (url === '/api/customer/auth/me' && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body));
+        patchBodies.push(body);
+        return json({ ...ME, theme_preference: body.theme_preference });
+      }
+      if (url === '/api/customer/auth/me' && init?.method === 'GET') return json(ME);
+      if (url === '/api/customer/orders' || url === '/api/customer/relationships') {
+        return json([]);
+      }
+      return json([], 200);
+    });
+    renderCustomerApp();
+    await screen.findByText(/Welcome back/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Profile' }));
+    const lightButtons = await screen.findAllByRole('button', { name: 'Light' });
+    fireEvent.click(lightButtons[0]);
+    expect(
+      await screen.findByText('Your theme preference was saved to your account.'),
+    ).toBeTruthy();
+    expect(patchBodies).toEqual([{ theme_preference: 'light' }]);
   });
 
   it('prevents a long company website anchor from overflowing the company detail layout', async () => {

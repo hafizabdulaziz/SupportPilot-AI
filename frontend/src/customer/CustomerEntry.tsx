@@ -268,7 +268,7 @@ export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
           {mode === 'login' && (
             <form onSubmit={submitLogin} className="space-y-3">
               <div>
-                <h1 className="text-lg font-semibold">Welcome back</h1>
+                <h1 className="text-lg font-semibold">Sign in to your account</h1>
                 <p className="mt-0.5 text-xs text-ink-400">
                   Sign in to discover companies and reach their support assistants.
                 </p>

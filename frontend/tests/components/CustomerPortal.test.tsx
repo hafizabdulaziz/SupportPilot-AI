@@ -9,6 +9,8 @@ const ME = {
   email: 'new@example.com',
   full_name: 'New Customer',
   email_verified: true,
+  returning_customer: false,
+  theme_preference: 'dark',
 };
 
 function json(body: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
@@ -48,7 +50,7 @@ describe('CustomerEntry', () => {
     const onStaffLogin = vi.fn();
     renderEntry(onStaffLogin);
 
-    expect(await screen.findByText('Welcome back')).toBeTruthy();
+    expect(await screen.findByText('Sign in to your account')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Login' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Create Account' })).toBeTruthy();
 
@@ -63,7 +65,7 @@ describe('CustomerEntry', () => {
         : json({ detail: 'unexpected' }, 404),
     );
     renderEntry();
-    await screen.findByText('Welcome back');
+    await screen.findByText('Sign in to your account');
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
     fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'New Customer' } });
@@ -98,7 +100,7 @@ describe('CustomerEntry', () => {
       return json({ detail: 'unexpected' }, 404);
     });
     renderEntry();
-    await screen.findByText('Welcome back');
+    await screen.findByText('Sign in to your account');
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
     fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'New Customer' } });
@@ -139,7 +141,7 @@ describe('CustomerEntry', () => {
       return json({ detail: 'unexpected' }, 404);
     });
     renderEntry();
-    await screen.findByText('Welcome back');
+    await screen.findByText('Sign in to your account');
 
     fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'new@example.com' },
@@ -163,7 +165,7 @@ describe('CustomerEntry', () => {
       return json({ detail: 'unexpected' }, 404);
     });
     renderEntry();
-    await screen.findByText('Welcome back');
+    await screen.findByText('Sign in to your account');
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
     fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'New Customer' } });
@@ -221,7 +223,7 @@ describe('CustomerEntry', () => {
       return json({ detail: 'unexpected' }, 404);
     });
     renderEntry();
-    await screen.findByText('Welcome back');
+    await screen.findByText('Sign in to your account');
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
     fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'New Customer' } });
@@ -255,7 +257,7 @@ describe('CustomerEntry', () => {
       return json({ detail: 'unexpected' }, 404);
     });
     renderEntry();
-    await screen.findByText('Welcome back');
+    await screen.findByText('Sign in to your account');
 
     fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'pending@example.com' },
@@ -290,7 +292,7 @@ describe('CustomerEntry', () => {
       return json({ detail: 'unexpected' }, 404);
     });
     renderEntry();
-    await screen.findByText('Welcome back');
+    await screen.findByText('Sign in to your account');
 
     fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'pending@example.com' },
@@ -329,7 +331,7 @@ describe('CustomerEntry', () => {
       return json({ detail: 'unexpected' }, 404);
     });
     renderEntry();
-    await screen.findByText('Welcome back');
+    await screen.findByText('Sign in to your account');
 
     fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'pending@example.com' },
@@ -361,7 +363,7 @@ describe('CustomerEntry', () => {
       return json({ detail: 'unexpected' }, 404);
     });
     renderEntry();
-    await screen.findByText('Welcome back');
+    await screen.findByText('Sign in to your account');
 
     fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'new@example.com' },

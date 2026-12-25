@@ -1,10 +1,16 @@
 /** Customer-platform contracts (backend/app/schemas.py). */
 
+export type CustomerTheme = 'dark' | 'light';
+
 export interface CustomerMe {
   customer_id: number;
   email: string;
   full_name: string;
   email_verified: boolean;
+  /** Backend-persisted greeting state: false for a new account, true after a later sign-in. */
+  returning_customer: boolean;
+  /** Backend-persisted portal theme preference. */
+  theme_preference: CustomerTheme;
   created_at?: string | null;
 }
 

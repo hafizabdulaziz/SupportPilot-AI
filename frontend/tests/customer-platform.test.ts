@@ -24,6 +24,8 @@ const ME: CustomerMe = {
   email: 'customer@example.com',
   full_name: 'Test Customer',
   email_verified: true,
+  returning_customer: false,
+  theme_preference: 'dark',
 };
 
 function json(body: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
@@ -657,4 +659,62 @@ test('customer updateProfile rejects an empty name before calling the backend', 
     (error: unknown) => error instanceof CustomerAuthError,
   );
   assert.equal(calls, 0);
+});
+
+test('customer theme preference is persisted through the backend and updates session state', async () => {
+  let seenUrl = '';
+  let seenInit: RequestInit | undefined;
+  const session = new CustomerAuthSession(
+    stubApi({
+      rawRequest: async (url, _token, init) => {
+        seenUrl = url;
+        seenInit = init;
+        return json({ ...ME, theme_preference: 'light' });
+      },
+    }),
+  );
+  await session.hydrate();
+  const updated = await session.updateThemePreference('light');
+  assert.equal(seenUrl, '/api/customer/auth/me');
+  assert.equal(seenInit?.method, 'PATCH');
+  assert.deepEqual(JSON.parse(String(seenInit?.body)), { theme_preference: 'light' });
+  assert.equal(updated.theme_preference, 'light');
+  assert.equal(session.getState().me?.theme_preference, 'light');
+});
+
+test('customer changePassword validates inputs locally and posts only password fields', async () => {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const session = new CustomerAuthSession(
+    stubApi({
+      rawRequest: async (url, _token, init) => {
+        calls.push({ url, init });
+        return json({ message: 'Your password was updated.' });
+      },
+    }),
+  );
+  await session.hydrate();
+
+  await assert.rejects(
+    () => session.changePassword('', 'long-enough-password'),
+    (error: unknown) => error instanceof CustomerAuthError,
+  );
+  await assert.rejects(
+    () => session.changePassword('current-password', 'short'),
+    (error: unknown) => error instanceof CustomerAuthError,
+  );
+  await assert.rejects(
+    () => session.changePassword('same-password-value', 'same-password-value'),
+    (error: unknown) => error instanceof CustomerAuthError,
+  );
+  assert.equal(calls.length, 0);
+
+  const message = await session.changePassword('current-password', 'long-enough-password');
+  assert.equal(message, 'Your password was updated.');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/customer/auth/change-password');
+  assert.equal(calls[0].init?.method, 'POST');
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
+    current_password: 'current-password',
+    new_password: 'long-enough-password',
+  });
 });
