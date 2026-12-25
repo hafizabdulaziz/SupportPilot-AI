@@ -911,29 +911,45 @@ function SupportDrawer({
         if (collected.trim()) {
           setMessages((current) => [
             ...current,
-            { role: 'assistant', content: `${collected.trim()}\n\n(Response interrupted.)` },
+            { role: 'assistant', content: `${collected.trim()}\n\n(Response interrupted before completion.)` },
           ]);
         }
         setStreamText('');
         return;
       }
       const content = collected.trim();
-      if (!finished && !content) {
-        setError('The assistant returned no answer. Please try again.');
+      if (!content) {
+        setError(
+          finished
+            ? 'The assistant returned no answer. Please try again.'
+            : 'The assistant response ended before completion. Please try again.',
+        );
         setStreamText('');
         return;
       }
-      if (content) {
+      if (!finished) {
+        // The connection closed without a done event. Show what arrived only
+        // as an explicit partial answer; never present it as complete.
+        setError('The assistant response ended before completion. Please try again.');
         setMessages((current) => [
           ...current,
           {
             role: 'assistant',
-            content,
-            intent: doneEvent?.intent ?? null,
-            order_ref: doneEvent?.order?.order_ref ?? null,
+            content: `${content}\n\n(Response interrupted before completion.)`,
           },
         ]);
+        setStreamText('');
+        return;
       }
+      setMessages((current) => [
+        ...current,
+        {
+          role: 'assistant',
+          content,
+          intent: doneEvent?.intent ?? null,
+          order_ref: doneEvent?.order?.order_ref ?? null,
+        },
+      ]);
       setStreamText('');
       if (!relationship) {
         void session
@@ -966,7 +982,7 @@ function SupportDrawer({
         if (collected.trim()) {
           setMessages((current) => [
             ...current,
-            { role: 'assistant', content: `${collected.trim()}\n\n(Response interrupted.)` },
+            { role: 'assistant', content: `${collected.trim()}\n\n(Response interrupted before completion.)` },
           ]);
         }
       }

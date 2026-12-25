@@ -37,6 +37,13 @@ Covered components:
 - `DashboardView` - real summary/analytics rendering, loading, summary error +
   retry, analytics failure, empty activity, date-window reload, and
   unavailable metrics shown as "not tracked" rather than fabricated zeros.
+- `CustomerApp` - customer authentication entry, discovery/company flow,
+  company support drawer, explicit customer-code verification without sending
+  the code with messages, partial/interrupted stream labelling and bounded
+  loading states.
+
+Current verification (2026-12-25): `npm run test:all` passes 92 service tests
+and 60 component tests across 14 files; `npm run build` succeeds.
 
 Tests use accessible queries and are cleaned up after each test.
 Principle: prefer behavior over implementation details; no snapshots.

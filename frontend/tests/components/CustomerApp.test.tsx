@@ -235,6 +235,62 @@ describe('Customer portal app', () => {
     expect(JSON.stringify(streamBodies)).not.toContain('customer_code');
   });
 
+  it('keeps a partial streamed support answer only when labelled interrupted and clears loading', async () => {
+    stubFetch((url, init) => {
+      if (url === '/api/customer/auth/refresh') {
+        return json({ access_token: 'token', token_type: 'bearer' });
+      }
+      if (url === '/api/customer/auth/me' && init?.method === 'GET') return json(ME);
+      if (url === '/api/customer/orders') return json([]);
+      if (url === '/api/customer/relationships') return json([RELATIONSHIP]);
+      if (url === '/api/customer/companies') {
+        return json({ companies: [COMPANY], demo_data: true });
+      }
+      if (url === '/api/customer/companies/5/support/history') return json({ messages: [] });
+      if (url === '/api/customer/companies/5/support/stream' && init?.method === 'POST') {
+        const lines = [
+          { type: 'meta', verified: false },
+          { type: 'delta', content: 'The catalogue lists these services:' },
+          {
+            type: 'error',
+            code: 'llm_incomplete',
+            detail:
+              'The assistant did not return a complete answer. Please retry or contact the company directly.',
+          },
+        ]
+          .map((event) => JSON.stringify(event))
+          .join('\n');
+        return new Response(`${lines}\n`, {
+          status: 200,
+          headers: { 'content-type': 'application/x-ndjson' },
+        });
+      }
+      return json([], 200);
+    });
+    renderCustomerApp();
+    await screen.findByText(/Welcome back/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Support' }));
+    expect(await screen.findByText('Support and company AI')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open company support' }));
+
+    const messageInput = await screen.findByLabelText("Ask this company's support assistant");
+    fireEvent.change(messageInput, { target: { value: 'List all services' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(
+      await screen.findByText(
+        'The assistant did not return a complete answer. Please retry or contact the company directly.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/The catalogue lists these services:/)).toBeTruthy();
+    expect(screen.getByText(/Response interrupted before completion/)).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByText(/Receiving answer/)).toBeNull();
+      expect(screen.queryByText(/Contacting Webora Digital assistant/)).toBeNull();
+    });
+  });
+
   it('updates the profile display name through the backend', async () => {
     const patchBodies: unknown[] = [];
     stubFetch((url, init) => {

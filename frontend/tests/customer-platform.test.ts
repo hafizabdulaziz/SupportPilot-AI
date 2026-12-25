@@ -609,11 +609,15 @@ test('customer stream refreshes a 401 once before streaming', async () => {
   assert.deepEqual(events, [{ type: 'done', model: 'test-model' }]);
 });
 
-test('customer client timeouts match the 70s backend assistant bounds', () => {
-  assert.equal(DEFAULT_CUSTOMER_REQUEST_TIMEOUT_MS, 70_000);
-  assert.equal(DEFAULT_DISCOVERY_TIMEOUT_MS, 70_000);
-  assert.equal(DEFAULT_SUPPORT_STREAM_TIMEOUT_MS, 70_000);
-  assert.equal(DEFAULT_SUPPORT_STREAM_IDLE_TIMEOUT_MS, 50_000);
+test('customer client timeouts leave headroom after the 70s backend assistant bounds', () => {
+  assert.equal(DEFAULT_CUSTOMER_REQUEST_TIMEOUT_MS, 80_000);
+  assert.equal(DEFAULT_DISCOVERY_TIMEOUT_MS, 80_000);
+  assert.equal(DEFAULT_SUPPORT_STREAM_TIMEOUT_MS, 85_000);
+  assert.equal(DEFAULT_SUPPORT_STREAM_IDLE_TIMEOUT_MS, 75_000);
+  assert.ok(DEFAULT_CUSTOMER_REQUEST_TIMEOUT_MS > 70_000);
+  assert.ok(DEFAULT_DISCOVERY_TIMEOUT_MS > 70_000);
+  assert.ok(DEFAULT_SUPPORT_STREAM_TIMEOUT_MS > 70_000);
+  assert.ok(DEFAULT_SUPPORT_STREAM_IDLE_TIMEOUT_MS > 70_000);
 });
 
 test('customer updateProfile patches only the display name and updates session state', async () => {

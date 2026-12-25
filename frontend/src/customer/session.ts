@@ -7,12 +7,13 @@ import {
 import type { CustomerAuthState, CustomerMe } from './types.ts';
 
 /** Default client-side bounds; the server also enforces its own LLM timeouts.
- * The generic and discovery bounds match the backend support-assistant LLM
- * timeout (70s) so a valid model response is not cut off client-side first. */
-export const DEFAULT_CUSTOMER_REQUEST_TIMEOUT_MS = 70_000;
-export const DEFAULT_DISCOVERY_TIMEOUT_MS = 70_000;
-export const DEFAULT_SUPPORT_STREAM_TIMEOUT_MS = 70_000;
-export const DEFAULT_SUPPORT_STREAM_IDLE_TIMEOUT_MS = 50_000;
+ * Client deadlines are deliberately slightly longer than the backend support
+ * assistant timeout (70s) so an honest backend error/fallback is not cut off
+ * by a simultaneous client-side timeout. */
+export const DEFAULT_CUSTOMER_REQUEST_TIMEOUT_MS = 80_000;
+export const DEFAULT_DISCOVERY_TIMEOUT_MS = 80_000;
+export const DEFAULT_SUPPORT_STREAM_TIMEOUT_MS = 85_000;
+export const DEFAULT_SUPPORT_STREAM_IDLE_TIMEOUT_MS = 75_000;
 
 export interface CustomerRequestOptions {
   timeoutMs?: number;
