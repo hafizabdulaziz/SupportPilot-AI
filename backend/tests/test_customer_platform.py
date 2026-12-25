@@ -1874,6 +1874,158 @@ def test_customer_profile_name_update_is_self_scoped_and_keeps_email_read_only(m
     assert anonymous.status_code == 401
 
 
+def test_greeting_state_is_backend_persisted_for_new_then_returning_customer(mailbox):
+    seed_demo()
+    created = register("greeting@example.com", "Greeting User")
+    assert created.status_code == 201, created.text
+    verified = verify("greeting@example.com", latest_code(mailbox))
+    assert verified.status_code == 200, verified.text
+    token = verified.json()["access_token"]
+    client.cookies.clear()
+
+    # First authenticated session: new customer, persisted by the backend.
+    first = client.get("/api/customer/auth/me", headers=auth(token))
+    assert first.status_code == 200, first.text
+    assert first.json()["returning_customer"] is False
+    # Repeated reads / session restoration keep the same persisted state.
+    assert client.get("/api/customer/auth/me", headers=auth(token)).json()["returning_customer"] is False
+
+    # A later successful sign-in marks the account as returning in the database.
+    logged_in = client.post(
+        "/api/customer/auth/login",
+        json={"email": "greeting@example.com", "password": PASSWORD},
+    )
+    assert logged_in.status_code == 200, logged_in.text
+    second_token = logged_in.json()["access_token"]
+    client.cookies.clear()
+    second = client.get("/api/customer/auth/me", headers=auth(second_token))
+    assert second.status_code == 200, second.text
+    assert second.json()["returning_customer"] is True
+
+    db = SessionLocal()
+    try:
+        account = (
+            db.query(CustomerAccount)
+            .filter(CustomerAccount.email == "greeting@example.com")
+            .one()
+        )
+        assert account.returning_customer is True
+    finally:
+        db.close()
+
+
+def test_profile_theme_preference_is_backend_persisted_and_email_stays_read_only(mailbox):
+    seed_demo()
+    token = register_and_login(mailbox, "theme-profile@example.com", "Theme User")
+    other_token = register_and_login(mailbox, "other-theme@example.com", "Other Theme")
+
+    initial = client.get("/api/customer/auth/me", headers=auth(token))
+    assert initial.status_code == 200, initial.text
+    assert initial.json()["theme_preference"] == "dark"
+
+    updated = client.patch(
+        "/api/customer/auth/me",
+        headers=auth(token),
+        json={"theme_preference": "light"},
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["theme_preference"] == "light"
+    assert body["full_name"] == "Theme User"
+    assert body["email"] == "theme-profile@example.com"
+    assert body["returning_customer"] is False
+    assert client.get("/api/customer/auth/me", headers=auth(token)).json()["theme_preference"] == "light"
+
+    # Another customer's settings are isolated.
+    other = client.get("/api/customer/auth/me", headers=auth(other_token)).json()
+    assert other["theme_preference"] == "dark"
+
+    invalid = client.patch(
+        "/api/customer/auth/me",
+        headers=auth(token),
+        json={"theme_preference": "neon"},
+    )
+    assert invalid.status_code == 422
+    no_changes = client.patch(
+        "/api/customer/auth/me",
+        headers=auth(token),
+        json={"email": "attacker@example.com"},
+    )
+    assert no_changes.status_code == 400
+    assert client.get("/api/customer/auth/me", headers=auth(token)).json()["email"] == "theme-profile@example.com"
+
+
+def test_customer_password_change_requires_current_password_and_revokes_other_sessions(mailbox):
+    seed_demo()
+    token = register_and_login(mailbox, "password-change@example.com", "Password User")
+    other_token = login_customer("password-change@example.com")
+    new_password = "BrandNewCustomerPass456!"
+
+    wrong = client.post(
+        "/api/customer/auth/change-password",
+        headers=auth(token),
+        json={"current_password": "WrongCurrentPass123!", "new_password": new_password},
+    )
+    assert wrong.status_code == 400
+    assert wrong.json()["detail"] == "Current password is incorrect."
+
+    same = client.post(
+        "/api/customer/auth/change-password",
+        headers=auth(token),
+        json={"current_password": PASSWORD, "new_password": PASSWORD},
+    )
+    assert same.status_code == 400
+    assert "different" in same.json()["detail"].lower()
+
+    short = client.post(
+        "/api/customer/auth/change-password",
+        headers=auth(token),
+        json={"current_password": PASSWORD, "new_password": "short"},
+    )
+    assert short.status_code in (400, 422)
+
+    changed = client.post(
+        "/api/customer/auth/change-password",
+        headers=auth(token),
+        json={"current_password": PASSWORD, "new_password": new_password},
+    )
+    assert changed.status_code == 200, changed.text
+    assert "updated" in changed.json()["message"].lower()
+
+    # Current session stays valid; the other session is revoked.
+    assert client.get("/api/customer/auth/me", headers=auth(token)).status_code == 200
+    assert client.get("/api/customer/auth/me", headers=auth(other_token)).status_code == 401
+
+    db = SessionLocal()
+    try:
+        account = (
+            db.query(CustomerAccount)
+            .filter(CustomerAccount.email == "password-change@example.com")
+            .one()
+        )
+        assert account.hashed_password.startswith("$argon2id$")
+        assert new_password not in account.hashed_password
+        with pytest.raises(accounts_module.CustomerAccountError):
+            accounts_module.login_customer(
+                db, email="password-change@example.com", password=PASSWORD
+            )
+    finally:
+        db.close()
+
+    logged_in = client.post(
+        "/api/customer/auth/login",
+        json={"email": "password-change@example.com", "password": new_password},
+    )
+    assert logged_in.status_code == 200, logged_in.text
+    assert client.get(
+        "/api/customer/auth/me", headers=auth(logged_in.json()["access_token"])
+    ).status_code == 200
+    assert client.post(
+        "/api/customer/auth/change-password",
+        json={"current_password": new_password, "new_password": "AnotherPass789!"},
+    ).status_code == 401
+
+
 # ---------------------------------------------------------------------------
 # Complete catalogue overviews and honest AI failure handling
 # ---------------------------------------------------------------------------

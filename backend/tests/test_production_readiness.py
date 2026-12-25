@@ -429,6 +429,43 @@ def test_fresh_database_upgrade_matches_metadata(tmp_path):
         fresh_engine.dispose()
 
 
+def test_greeting_migration_backfills_existing_customers_as_returning(tmp_path):
+    database_file = tmp_path / "greeting_migration.db"
+    url = f"sqlite:///{database_file.as_posix()}"
+    config = _alembic_config(url)
+    command.upgrade(config, "a9b8c7d6e5f4")
+    migration_engine = create_engine(url)
+    try:
+        with migration_engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO customer_accounts "
+                    "(email, full_name, hashed_password, is_active, email_verified_at) "
+                    "VALUES (:email, :name, :hashed, :active, :verified)"
+                ),
+                {
+                    "email": "legacy@example.com",
+                    "name": "Legacy Customer",
+                    "hashed": "$argon2id$legacy",
+                    "active": True,
+                    "verified": "2026-01-01 00:00:00",
+                },
+            )
+        command.upgrade(config, "head")
+        with migration_engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT returning_customer, theme_preference "
+                    "FROM customer_accounts WHERE email = :email"
+                ),
+                {"email": "legacy@example.com"},
+            ).one()
+        assert bool(row[0]) is True
+        assert row[1] == "dark"
+    finally:
+        migration_engine.dispose()
+
+
 def test_existing_database_is_stamped_without_data_loss(tmp_path):
     database_file = tmp_path / "existing.db"
     url = f"sqlite:///{database_file.as_posix()}"

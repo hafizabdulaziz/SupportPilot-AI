@@ -798,6 +798,12 @@ class CustomerAccount(Base):
     # Inactive until the emailed verification code is accepted.
     is_active = Column(Boolean, default=False, nullable=False)
     email_verified_at = Column(DateTime, nullable=True)
+    # Backend-persisted greeting state: new accounts start as "new" and become
+    # "returning" on their next successful sign-in. Existing accounts are
+    # backfilled as returning by the migration.
+    returning_customer = Column(Boolean, default=False, nullable=False)
+    # Backend-persisted portal theme preference (only real account settings).
+    theme_preference = Column(String(10), default="dark", server_default="dark", nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     updated_at = Column(
         DateTime,

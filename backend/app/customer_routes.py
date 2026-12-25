@@ -62,6 +62,7 @@ from app.schemas import (
     CustomerOrderOut,
     CustomerOrderRequirementsRequest,
     CustomerOrderSummaryOut,
+    CustomerPasswordChangeRequest,
     CustomerProfileUpdateRequest,
     CustomerPurchaseOut,
     CustomerRegisterRequest,
@@ -268,6 +269,11 @@ def login_customer(
         )
     except accounts.CustomerAccountError as exc:
         _raise_account_error(exc)
+    # A successful sign-in after the first session marks the account as
+    # returning. Persisted in the same commit as the new session so a failed
+    # session creation never flips the greeting state.
+    if not account.returning_customer:
+        account.returning_customer = True
     try:
         tokens = sessions.create_session(db, account)
     except sessions.CustomerAuthError as exc:
@@ -372,6 +378,8 @@ def _customer_me_out(account: CustomerAccount) -> CustomerMeOut:
         email=account.email,
         full_name=account.full_name,
         email_verified=account.email_verified_at is not None,
+        returning_customer=bool(account.returning_customer),
+        theme_preference=account.theme_preference if account.theme_preference in ("dark", "light") else "dark",
         created_at=account.created_at,
     )
 
@@ -384,21 +392,30 @@ def update_customer_profile(
     context: dict = Depends(get_customer_context),
     db: Session = Depends(get_db),
 ):
-    """Allows a signed-in customer to change only their display name.
+    """Updates the signed-in customer's own editable profile settings.
 
-    Email and password changes are deliberately not exposed here: email is the
-    login/verification identity and password changes need their own re-auth
-    flow. The endpoint never trusts a customer id/email from the browser.
+    Only the display name and portal theme preference can be changed. Email is
+    the login/verification identity and stays read-only; password changes use
+    their own current-password re-authentication flow. The endpoint never
+    trusts a customer id/email from the browser.
     """
     _require_csrf(request, required=False)
     account = _account(context)
-    cleaned = " ".join(payload.full_name.split())
-    if len(cleaned) < 2:
+    if payload.full_name is None and payload.theme_preference is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Enter your full name (at least 2 characters).",
+            detail="No profile changes were supplied.",
         )
-    account.full_name = cleaned[:120]
+    if payload.full_name is not None:
+        cleaned = " ".join(payload.full_name.split())
+        if len(cleaned) < 2:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Enter your full name (at least 2 characters).",
+            )
+        account.full_name = cleaned[:120]
+    if payload.theme_preference is not None:
+        account.theme_preference = payload.theme_preference
     try:
         db.commit()
         db.refresh(account)
@@ -415,6 +432,38 @@ def update_customer_profile(
         )
     logger.info("customer.profile.updated customer_id=%s", account.id)
     return _customer_me_out(account)
+
+
+@router.post("/auth/change-password", response_model=CustomerMessageResponse)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def change_customer_password(
+    request: Request,
+    payload: CustomerPasswordChangeRequest,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    """Changes the signed-in customer's password after verifying the current one."""
+    _require_csrf(request, required=False)
+    account = _account(context)
+    try:
+        accounts.change_password(
+            db,
+            account=account,
+            current_password=payload.current_password,
+            new_password=payload.new_password,
+        )
+    except accounts.CustomerAccountError as exc:
+        _raise_account_error(exc)
+    try:
+        sessions.revoke_other_sessions(db, account.id, context["session"].sid)
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "customer.password.revoke_others_failed customer_id=%s error_type=%s",
+            account.id,
+            type(exc).__name__,
+        )
+    return CustomerMessageResponse(message="Your password was updated.")
 
 
 # ---------------------------------------------------------------------------

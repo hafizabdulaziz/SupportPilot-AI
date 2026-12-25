@@ -200,6 +200,27 @@ def rotate_refresh_token(db, raw_refresh: str) -> CustomerTokens:
     return CustomerTokens(access_token=access, refresh_token=new_raw)
 
 
+def revoke_other_sessions(db, account_id: int, keep_session_id: str) -> int:
+    """Revokes every active session for an account except the current one.
+
+    Used after a password change so other browsers must sign in again.
+    """
+    sessions = (
+        db.query(CustomerSession)
+        .filter(
+            CustomerSession.customer_account_id == account_id,
+            CustomerSession.revoked_at.is_(None),
+            CustomerSession.sid != keep_session_id,
+        )
+        .all()
+    )
+    for session in sessions:
+        _revoke_session(db, session)
+    if sessions:
+        db.commit()
+    return len(sessions)
+
+
 def _session_from_refresh(db, raw_refresh: Optional[str]) -> Optional[CustomerSession]:
     if not raw_refresh:
         return None

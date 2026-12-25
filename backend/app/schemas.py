@@ -1098,11 +1098,19 @@ class CustomerMeOut(BaseModel):
     email: str
     full_name: str
     email_verified: bool
+    returning_customer: bool = False
+    theme_preference: Literal["dark", "light"] = "dark"
     created_at: Optional[datetime] = None
 
 
 class CustomerProfileUpdateRequest(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=120)
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    theme_preference: Optional[Literal["dark", "light"]] = None
+
+
+class CustomerPasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=1024)
+    new_password: str = Field(..., min_length=8, max_length=1024)
 
 
 class CustomerMessageResponse(BaseModel):

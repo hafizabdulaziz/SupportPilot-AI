@@ -395,3 +395,53 @@ def login_customer(db, *, email: str, password: str) -> CustomerAccount:
             retry_after=_resend_retry_after(db, account.id),
         )
     return account
+
+
+def change_password(
+    db, *, account: CustomerAccount, current_password: str, new_password: str
+) -> None:
+    """Changes a customer's password after verifying the current one."""
+    if not current_password or not verify_password(current_password, account.hashed_password):
+        raise CustomerAccountError(
+            "Current password is incorrect.", 400, code="invalid_current_password"
+        )
+    if not new_password or len(new_password) < 8 or len(new_password) > 1024:
+        raise CustomerAccountError(
+            "New password must be at least 8 characters.", 400, code="password_too_short"
+        )
+    if new_password == current_password:
+        raise CustomerAccountError(
+            "New password must be different from your current password.",
+            400,
+            code="password_unchanged",
+        )
+    try:
+        new_hash = hash_password(new_password)
+    except Exception as exc:
+        logger.error(
+            "customer.password.change_failed customer_id=%s reason=hash_error error_type=%s",
+            account.id,
+            type(exc).__name__,
+        )
+        raise CustomerAccountError(
+            "Your password could not be updated right now.",
+            503,
+            code="password_change_unavailable",
+        )
+    account.hashed_password = new_hash
+    try:
+        db.commit()
+        db.refresh(account)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error(
+            "customer.password.change_failed customer_id=%s reason=commit_error error_type=%s",
+            account.id,
+            type(exc).__name__,
+        )
+        raise CustomerAccountError(
+            "Your password could not be updated right now.",
+            503,
+            code="password_change_unavailable",
+        )
+    logger.info("customer.password.changed customer_id=%s", account.id)
