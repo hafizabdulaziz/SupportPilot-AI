@@ -1,6 +1,6 @@
 # SupportPilot-AI Release Checklist & Operator Handover
 
-Last updated: 2026-12-17
+Last updated: 2026-12-25
 
 This is the single consolidated checklist for releasing and operating
 SupportPilot-AI. It describes what is verified locally, what requires operator
@@ -9,19 +9,24 @@ security/deployment references it links to.
 
 ## Release status summary
 
-**Verdict: RELEASE READY WITH CONDITIONS**
+**Verdict: READY FOR VERCEL PREVIEW TESTING, WITH DOCUMENTED EXTERNAL DEPENDENCIES**
 
-- Application code, migrations, security controls, frontend build/tests and
-  backend tests are verified locally.
+- Application code, migrations, security controls, frontend build/tests,
+  backend tests, real local Ollama customer AI paths, backups and the local
+  Docker runtime are verified locally.
 - A production-like Docker Compose stack was built and exercised end-to-end
   against disposable PostgreSQL 16, Redis 7 and local Docker volumes, then
   fully removed.
-- Conditions are operator-owned external infrastructure and authorization:
-  production HTTPS/DNS, managed PostgreSQL/Redis operations, real n8n/Ollama
-  and outbound-webhook destinations, off-host backup scheduling, monitoring,
-  and explicit authorization to run remote GitHub Actions.
-- No real deployment, push, external webhook call, model download or
-  production-data migration was performed.
+- Vercel preview testing requires operator-owned external infrastructure and
+  authorization: a public HTTPS backend, managed PostgreSQL 16, a reachable
+  Ollama runtime (or another configured inference service), SMTP for customer
+  OTP, DNS/domains and explicit deployment approval.
+- Conditions for production release also include off-host backup scheduling,
+  monitoring, human visual sign-off and explicit authorization to run remote
+  GitHub Actions.
+- No real deployment, GitHub push, external webhook call, model download or
+  production-data migration was performed; no Vercel preview or production
+  deployment has been run.
 
 Status labels used below:
 
@@ -130,8 +135,9 @@ logs. Start from `deploy/.env.example` (production) or
   Alembic revision chain to fresh PostgreSQL 16; container exited `0`.
 - [x] **[Disposable-verified locally]** Backend `/health/ready` returned `200`
   after migration; `alembic current` reported the head revision
-  (`d4e5f6a7b8c9` after conversation-memory, profile-field, invitation and
-  customer-platform revisions).
+  (`a9b8c7d6e5f4` after conversation-memory, profile-field, invitation,
+  customer-platform, catalogue-orders, access-code and explicit
+  customer-code-verification revisions).
 - [x] **[Disposable-verified locally]** Disposable SQLite upgrade/downgrade/
   upgrade across the revision chain passed (`upgrade head` ->
   `downgrade db205ce4fdf1` -> `upgrade head`); new tables, columns and indexes
@@ -306,7 +312,7 @@ References: `backend/docs/BACKUP_AND_RECOVERY.md` and
 | Symptom | Checks and action |
 |---|---|
 | Stack will not start in production | Inspect startup validation errors. Set `APP_ENV=production`, `COOKIE_SECURE=true`, explicit `CORS_ORIGINS`, strong `JWT_SECRET`, valid `INTEGRATION_ENCRYPTION_KEY`, non-empty `TRUSTED_PROXY_IPS` if trusting proxy headers, and valid `RATE_LIMIT_STORAGE_URI`. |
-| `/health/ready` returns `503` | Check database reachability/credentials; confirm `alembic current` equals the shipped head (`d4e5f6a7b8c9`) and the migrate service succeeded. If an existing schema predates the later revisions, back up then `alembic stamp db205ce4fdf1` and `alembic upgrade head`; only run `alembic stamp head` when all head tables/columns already exist. Avoid reserved characters in `POSTGRES_PASSWORD` unless URL-safe/percent-encoded. |
+| `/health/ready` returns `503` | Check database reachability/credentials; confirm `alembic current` equals the shipped head (`a9b8c7d6e5f4`) and the migrate service succeeded. If an existing schema predates the later revisions, back up then `alembic stamp db205ce4fdf1` and `alembic upgrade head`; only run `alembic stamp head` when all head tables/columns already exist. Avoid reserved characters in `POSTGRES_PASSWORD` unless URL-safe/percent-encoded. |
 | Migrate container fails/exits non-zero | Read `docker compose ... logs migrate`; check DB health first. Never delete volumes or run destructive SQL to "fix" migration state; restore from backup or coordinate a reviewed migration. |
 | Login/registration returns `429` | Confirm `TRUST_PROXY_HEADERS=true` with the proxy CIDR in `TRUSTED_PROXY_IPS` so clients are not sharing one proxy IP bucket; login and signup buckets are separate per endpoint. Respect `Retry-After` / `X-Customer-Auth-Code`. |
 | Customer OTP screen resend disabled / expired code | Wait for the cooldown countdown (or `Retry-After`), request a new code, and enter the latest six-digit email code. If signup said verification pending, continue on the verification screen with the same email. |
@@ -374,7 +380,105 @@ error responses.
 - [ ] **[Operator]** Document on-call/rollback authority, maintenance window
   and communication plan before production rollout.
 
-## 14. Final local verification evidence (reverified 2026-12-17)
+## 14. Final local verification evidence (reverified 2026-12-25)
+
+### 2026-12-25 final audit and AI reliability verification
+
+- Backend full default suite: **423 passed, 11 skipped, 1 warning** in
+  **2954.79s (49:14)** on the constrained 8 GB host; the only warning is
+  anyio's `PytestRemovedIn10Warning`. New coverage verifies deterministic
+  bounded catalogue overviews (English and Roman Urdu), complete-only Ollama
+  streaming (`done: true`), `llm_incomplete` on premature stream close without
+  persisting partial assistant text, discovery fallback on `LLMError`, and
+  stream timeout/error events.
+- Frontend: `npm run test:all` passed **92 service tests** and **60 component
+  tests** across 14 files; `npm run build` passed. Component coverage includes
+  partial/interrupted stream labelling and empty vs incomplete answers.
+- Responsive browser audit: 12 staff views at 6 viewports produced 72 checks
+  per theme/run in `audit-responsive.json`, `audit-responsive-light.json` and
+  `audit-responsive-dark.json`; all reported `badCount=0`, `smallCount=0` and
+  no horizontal overflow. Customer portal screenshots covering entry,
+  discovery, company detail, support/order drawers, quotes, my-companies and AI
+  assistant were captured at 1366px and 390px in light/dark themes before the
+  final partial-label/timeout frontend edit; that edit is covered by component
+  tests.
+- Real local Ollama benchmark (2026-12-25, `llama3.2:3b`, real FastAPI customer
+  endpoints on a loopback port, disposable SQLite seeded only with fictional
+  demo data, verification email captured in-process so no real email was sent):
+  - **Deterministic broad catalogue (`model: "rules"`)**: full Webora Digital
+    overview (5,586 chars, 14 services, 21 packages with all displayed prices,
+    11 policies/FAQs, demo disclaimer, no other-company leakage, under the
+    7,200-char bound) returned in 405.4 ms for the full list query, 86.1 ms for
+    a services question, 53.1 ms for Roman Urdu sync and 57.7 ms streamed
+    (first delta 55.9 ms; event order `meta`, `delta`, `done`). Motionova
+    company-switch overview returned 4,999 chars (14 services, 19 packages, 11
+    policies) in 75.0 ms with no Webora/Business Website leakage.
+  - **Deterministic policy guards**: payment-method/deposit question as an
+    unverified customer returned `payment_verification_required` in 39.7 ms,
+    with the verification instruction plus general manual/offline payment
+    policy and no online-payment claim; the full deposit/milestone policy is
+    included in the verified catalogue overview above.
+  - **Real LLM support questions (sync)**: 8 complete HTTP 200 responses in
+    4.14–34.13s wall time (backend LLM time 4.08–34.05s; prompt 3,497–4,173
+    chars), all passing content checks: revision policy (two rounds), multi-part
+    package + revision question, Roman Urdu revision answer, unverified
+    purchase request (asks for customer code; no purchase reference),
+    verified purchase request (cites `WEB-ORD-1042`), Business Website price
+    (`USD 299.00`), Starter Website follow-up (`USD 149.00`), and Motionova
+    2D Explainer Video timeline (3–4 weeks; no Webora/Business Website leak).
+  - **Real LLM streaming**: delivery-timeline question produced 24 events
+    (`meta`, 22 `delta`, `done`), first delta at **12.33s**, total **15.56s**,
+    112-char correct answer (3–4 weeks); server LLM time 15.45s.
+  - **Customer-code privacy check**: verification flow created the relationship
+    and `verify-code` returned HTTP 200 `verified=true`; the unverified support
+    prompt contained no purchase reference and no verified-purchase-history
+    block (it instructed requesting the customer code), while the verified
+    prompt included the purchase history block and reference. The verified
+    answer cited `WEB-ORD-1042`.
+  - **Discovery (real Ollama)**: English shop request HTTP 200 in 41.55s
+    (inference 41.47s) and Roman Urdu request HTTP 200 in 16.50s (inference
+    16.44s); both returned grounded recommendations (Webora Digital, Brandora
+    Group) and language-appropriate answers. The 3B model's wording for the
+    English request recommended the adjacent Website Care Basic maintenance
+    package rather than a website-build package: grounded in persisted rows,
+    not fabricated, but wording quality remains model-dependent. Two concurrent
+    discovery requests both returned HTTP 200 (40.07s and 56.19s; 56.24s wall)
+    without a crash.
+  - **Client disconnect**: closed the stream 1.8 ms after the first delta; the
+    user message was persisted but **no assistant message followed**; health
+    remained 200. The cancelled stream did not emit a completion timing log
+    (expected; timing is logged after completion).
+  - **Fault injection (in-process simulated doubles, labelled simulated)**:
+    discovery provider unavailable returned HTTP 200 `model: "rules"` in
+    232.4 ms with 2 catalogue recommendations and an explicit "AI wording
+    service is temporarily unavailable" message; support provider unavailable
+    returned HTTP 503 "The AI provider is temporarily unavailable." in 255.3 ms;
+    streaming timeout emitted `meta` + `error` (`code: llm_timeout`) with 0
+    answer chars and no fabricated text.
+  - **Cold-start and environment limits**: the separate warm-up call took
+    3.79s because the model was already resident in Ollama memory. Earlier raw
+    `llama3.2:3b` provider baselines on this host measured about 11.17s total /
+    0.32s first token warm (~7.31 tok/s) and about 39.6s total / 28.83s first
+    token on cold model load. An intermediate benchmark run hit the 80s client
+    timeout under cold-model/host contention (backend provider call logged at
+    64.6s, 684 prompt tokens, 27 completion tokens). Cold-start latency is
+    therefore hardware-dependent and can still hit backend 70s/client 80s
+    bounds; once warm, every real-LLM scenario above completed within the
+    bounds.
+- 2026-12-25 final runtime audit: backend and frontend images rebuilt and only
+  those two containers recreated with `docker compose --env-file deploy/.env up
+  -d --no-deps --force-recreate backend frontend`; PostgreSQL volume
+  `supportpilot_postgres_data`, the DB container, Ollama and n8n were not
+  recreated or modified. `/health`, `/health/ready` and the nginx-proxied
+  `/health/ready` returned `200`; `/api/customer/companies` remained
+  authenticated (`401` unauthenticated) and the SPA served the rebuilt bundle
+  with security headers. Database state after rebuild: 6 companies (5 demo),
+  18 customer accounts, 13 relationships, 1 `customer_orders` row, 0 legacy
+  `orders`, Alembic `a9b8c7d6e5f4`. A PostgreSQL custom-format `pg_dump`
+  verification and SQLite `PRAGMA integrity_check` passed; no Vercel deployment
+  was performed.
+
+### 2026-12-17 historical evidence
 
 - Backend default SQLite suite: **279 passed, 9 skipped** (460.74s).
 - Backend disposable PostgreSQL 16 suite: **278 passed, 10 skipped**
@@ -456,3 +560,26 @@ error responses.
   and explicit logout prevents a surviving cookie from restoring the session.
 - [ ] **[Operator]** Run `python seed_customer_demo.py` in the backend
   environment if the five demonstration companies should be present.
+- [x] **[Verified locally]** Customer AI reliability hardening: broad catalogue
+  overview questions (including Roman Urdu) are answered deterministically from
+  persisted rows with `model: "rules"` and a 7,200-character bound; Ollama
+  streams are complete only on `done: true` (a premature close produces
+  `llm_incomplete` without persisting partial assistant text); discovery falls
+  back to grounded catalogue matches with `model: "rules"` when the model is
+  unavailable; client deadlines (80s request/discovery, 85s total / 75s idle
+  stream) leave headroom over the backend 70s bound and partial streamed text
+  is explicitly labelled as interrupted.
+- [x] **[Verified locally]** Backend and frontend images rebuilt on 2026-12-25
+  and only those two containers recreated with `--no-deps`; `/health`,
+  `/health/ready` and proxied `/health/ready` returned `200`, both containers
+  reported healthy, the PostgreSQL container/volume and n8n container were
+  unchanged, and data counts were preserved (6 companies / 5 demo, 18 customer
+  accounts, 13 relationships, 1 `customer_orders` record, 0 legacy `orders`;
+  Alembic head `a9b8c7d6e5f4`).
+- [ ] **[Operator]** To preview the SPA on Vercel, set the Vercel project Root
+  Directory to `frontend`, provide a public HTTPS backend via
+  `VITE_API_BASE_URL`, managed PostgreSQL 16 at Alembic head, a reachable
+  Ollama runtime with an installed chat model, SMTP for OTP, and add the exact
+  Vercel preview/production origin(s) to `CORS_ORIGINS` with
+  `COOKIE_SECURE=true` and `COOKIE_SAME_SITE=None` for cross-site refresh
+  cookies. No Vercel preview or production deployment was performed.

@@ -6,8 +6,9 @@ Two supported topologies:
 `browser -> nginx frontend :8080 -> /api proxy -> FastAPI :8000 -> PostgreSQL`
 
 **(B) Separately deployed frontend and backend**
-`browser -> static frontend (VITE_API_BASE_URL=https://api.example.com) -> FastAPI`
-with `CORS_ORIGINS` containing the frontend origin.
+`browser -> static frontend (VITE_API_BASE_URL=https://api.example.com, e.g. Vercel) -> FastAPI`
+with `CORS_ORIGINS` containing the exact frontend origin(s) and, for
+cross-site hosts, `COOKIE_SECURE=true` + `COOKIE_SAME_SITE=None`.
 
 In both cases terminate TLS at a reverse proxy in front of the stack.
 
@@ -306,6 +307,58 @@ The production frontend Dockerfile builds with `node:22.22.3-alpine`, matching
 CI and the Vite/Vitest/jsdom toolchain requirements. Node `22.22.2+` is required
 for a manual/local install of the current frontend dependencies.
 
+### Vercel frontend deployment
+
+`frontend/vercel.json` is committed for a static Vercel deployment of the SPA.
+It selects the Vite framework, runs `npm ci` and `npm run build`, publishes
+`dist/`, rewrites client-side routes to `/index.html`, caches hashed assets
+immutably and adds the same baseline security headers as the nginx image.
+
+1. Create/import the Vercel project with **Root Directory** set to
+   `frontend` (do not point it at the repository root; the backend is not a
+   Vercel function).
+2. Set the public build-time environment variable `VITE_API_BASE_URL` for
+   Preview and Production to the absolute HTTPS backend origin, for example
+   `https://api.example.com` (no trailing slash). Changing it requires a new
+   deployment. Never add backend secrets, API keys, JWTs, SMTP credentials or
+   database URLs to `VITE_*` variables; they are public in the browser bundle.
+3. The backend must be publicly reachable over HTTPS and is an external
+   dependency: Python/FastAPI with `APP_ENV=production`, managed PostgreSQL 16
+   migrated with `alembic upgrade head`, a reachable Ollama runtime with an
+   installed chat model (`OLLAMA_BASE_URL`), SMTP credentials for customer OTP
+   registration, and optional n8n/Redis if those features are enabled.
+4. Add the exact Vercel frontend origin(s) to backend `CORS_ORIGINS`, for
+   example `https://support.example.com` and each preview origin that will be
+   tested. Production rejects `*`. Vercel preview hostnames contain a unique
+   deployment suffix; either add the exact preview origin for the test
+   deployment or use a stable branch alias/custom domain. Keep the list updated
+   when preview URLs change.
+5. Because the Vercel frontend and API are on different sites, refresh cookies
+   must be allowed cross-site: set `COOKIE_SECURE=true` and
+   `COOKIE_SAME_SITE=None` on the backend (the backend validates that
+   SameSite=None requires Secure). Same-origin Compose deployments keep the
+   safer `Lax` default. The frontend sends credentials and the refresh endpoint
+   requires an `Origin` header matching `CORS_ORIGINS`, so the public frontend
+   origin must be exact (scheme + host + port).
+6. Configure `TRUST_PROXY_HEADERS=true` and the real proxy CIDR in
+   `TRUSTED_PROXY_IPS` when the backend sits behind its own TLS proxy/load
+   balancer; never trust arbitrary forwarded headers.
+
+Local preflight before deploying (operator-run, after Vercel CLI authentication):
+
+```bash
+cd frontend
+vercel pull --yes --environment=preview
+# ensure VITE_API_BASE_URL is set for the Preview environment
+npm run build          # or: vercel build --yes
+vercel deploy --prebuilt   # optional manual preview deployment
+```
+
+No Vercel deployment is performed automatically by this repository. Preview
+testing is only meaningful once the external HTTPS backend, PostgreSQL,
+Ollama and SMTP dependencies above are provisioned and configured with the
+preview origin.
+
 ## HTTPS and reverse proxy
 
 - Terminate TLS at Caddy/nginx/Traefik (operator choice).
@@ -325,6 +378,10 @@ Minimal proxy requirements: forward `Host`, `X-Forwarded-For` (overwritten),
 `CORS_ORIGINS` is a comma-separated allow-list (no wildcard with credentials).
 Same-origin deployments still need the public origin listed for browser
 preflights when the proxy changes origins; include every real frontend origin.
+For cross-site frontend/backend hosts (including Vercel) also set
+`COOKIE_SECURE=true` and `COOKIE_SAME_SITE=None` so the HttpOnly refresh cookie
+is accepted by the browser; the allow-list must still contain the exact
+frontend origin because refresh requests require a matching `Origin`.
 
 ## Health checks
 
@@ -406,3 +463,15 @@ troubleshooting table and remaining operator/authorization items.
   `/api/tags` connectivity. External production services, real webhook
   destinations, live Ollama embedding generation and remote GitHub Actions
   execution must be verified by the operator after authorization.
+- Vercel static hosting requires the external public HTTPS backend,
+  PostgreSQL, Ollama and SMTP dependencies above. No Vercel preview or
+  production deployment was performed during the final audit; `frontend/vercel.json`
+  and the required variable/origin settings are prepared for that step.
+- Customer support and discovery are bounded and honest under AI failure:
+  broad catalogue overviews are answered deterministically from persisted rows
+  (bounded at 7,200 characters), model streams require Ollama's terminal `done`
+  signal, incomplete streams produce `llm_incomplete` without persisting an
+  assistant turn, and discovery falls back to persisted catalogue matches with
+  `model: "rules"` when the model is unavailable. Cold CPU model loading can
+  still be slow; the backend keeps a 70s model bound and the browser allows
+  80s for ordinary/discovery requests and 85s total / 75s idle for streaming.

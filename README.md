@@ -15,10 +15,12 @@ keep their own independent workspace login and role-based administration.
 > fictional demonstration data. Prices are not verified market quotations.
 > The existing owner company is separate from these demo records.
 
-**Project status:** engineering complete for the current scope, automated
-tests passing and an isolated headless-browser verification performed.
-**Human visual sign-off and release approval are still pending** - the product
-is not declared finalized.
+**Project status:** engineering complete for the current scope; backend,
+frontend, production build and local Docker runtime are verified, with real
+local Ollama benchmarks recorded in the release checklist. A Vercel SPA
+configuration is prepared but no Vercel preview or production deployment has
+been performed. **Human visual sign-off, real external dependencies and
+release approval are still pending** - the product is not declared finalized.
 
 Repository: <https://github.com/hafizabdulaziz/SupportPilot-AI>
 
@@ -120,8 +122,11 @@ against the request with a deterministic matcher, and gives the bounded
 matched catalogue text plus recent conversation history to the local LLM for
 phrasing. The model has no database access; recommendations and prices are
 traceable to persisted rows, and the assistant is instructed never to invent
-companies, services or prices. Responses report model and latency metadata,
-and the client has bounded request timeouts and a cancel action.
+companies, services or prices. If the local model is unavailable or times out,
+the endpoint still returns the persisted catalogue matches with a transparent
+`model: "rules"` answer instead of failing or inventing wording. Responses
+report model and latency metadata, and the client has bounded request timeouts
+and a cancel action.
 
 ## Company-specific support and customer verification
 
@@ -138,9 +143,20 @@ Every customer/company relationship has a company-specific customer code
 - General questions use a compact retrieval-grounded prompt with bounded
   history, output tokens and timeout. Order and quotation intents are detected
   deterministically by the backend and never delegated to the LLM.
+- Broad catalogue questions ("list all services, packages, prices, policies
+  and timelines", including Roman Urdu equivalents) are answered
+  deterministically from the persisted rows with `model: "rules"`, so prices,
+  policies and timelines are not silently cut off by the small model output
+  budget. The response is bounded at 7,200 characters and shows an explicit
+  shortening notice if a future catalogue exceeds that bound. Specific
+  questions still use retrieval plus the local model.
 - `POST /api/customer/companies/{id}/support/stream` returns NDJSON events
-  (`meta`, `delta`, `done`/`error`). The portal shows elapsed time and a cancel
-  control; total and idle deadlines prevent indefinite waiting.
+  (`meta`, `delta`, `done`/`error`). The provider stream is complete only when
+  Ollama sends `done: true`; a premature close is reported as `llm_incomplete`
+  and partial text is shown as interrupted, never persisted as a completed
+  assistant turn. The portal shows elapsed time and a cancel control; total
+  and idle client deadlines (85s/75s) leave headroom after the backend's 70s
+  model bound and prevent indefinite waiting.
 
 ## Orders and quotations
 
@@ -324,6 +340,21 @@ docker compose --env-file deploy/.env up -d --build --wait
 
 The startup order is `db` healthy -> `migrate` (`alembic upgrade head`) ->
 backend -> frontend. A failed migration blocks startup.
+
+### Vercel frontend option
+
+The React SPA can be hosted on Vercel with the backend on a separate public
+HTTPS origin. `frontend/vercel.json` configures the Vite build, SPA fallback
+and security headers. This requires external infrastructure not included in
+the repository: a public HTTPS FastAPI deployment with managed PostgreSQL
+16, a reachable Ollama runtime with an installed chat model, SMTP credentials
+for customer OTP, and optionally n8n. Set the public build-time variable
+`VITE_API_BASE_URL` to the backend HTTPS origin in the Vercel project (never
+put secrets in `VITE_*`), and add the exact Vercel preview/production origin(s)
+to backend `CORS_ORIGINS` with `COOKIE_SECURE=true` and
+`COOKIE_SAME_SITE=None` for cross-site refresh cookies. Preview URLs change per
+deployment unless a stable branch alias or custom domain is used. See
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#vercel-frontend-deployment).
 
 ## Database migrations
 
@@ -574,7 +605,9 @@ real external destinations.
   overflow checks are not a substitute for a designer/product owner reviewing
   every screen against the reference. Release approval is not implied.
 - No external deployment is claimed; the repository is a local/self-hosted
-  product.
+  product. `frontend/vercel.json` is prepared for manual Vercel preview testing
+  once a public HTTPS backend, managed PostgreSQL, Ollama and SMTP are
+  available.
 
 ## Documentation
 
