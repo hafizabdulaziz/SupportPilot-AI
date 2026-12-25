@@ -29,6 +29,7 @@ node_modules/
 dist/
 build/
 .vite/
+.vercel/
 
 # Database files
 *.db

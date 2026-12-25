@@ -89,6 +89,30 @@ The repository's `frontend/Dockerfile` builds with `node:22.22.3-alpine` and
 serves the result from unprivileged nginx on port 8080, proxying `/api/` to the
 Compose `backend` service.
 
+## Vercel deployment
+
+`frontend/vercel.json` is ready for a Vercel static deployment of this SPA:
+framework `vite`, `npm ci`, `npm run build`, output `dist/`, SPA rewrites to
+`/index.html` and baseline security/cache headers. In Vercel set the project
+**Root Directory** to `frontend`.
+
+Required Vercel environment variable (set for Preview and Production):
+
+- `VITE_API_BASE_URL` - absolute HTTPS origin of the separately deployed
+  FastAPI backend, e.g. `https://api.example.com` (no trailing slash). It is
+  embedded at build time and is public; never put secrets in `VITE_*`.
+
+External dependencies not included in this repository: a public HTTPS backend
+with managed PostgreSQL 16 (migrated with `alembic upgrade head`), a reachable
+Ollama runtime with an installed chat model, SMTP for customer OTP
+registration, and optionally n8n/Redis. On the backend add the exact Vercel
+origin(s) to `CORS_ORIGINS`; for cross-site refresh cookies also set
+`COOKIE_SECURE=true` and `COOKIE_SAME_SITE=None`. Vercel preview URLs include a
+unique deployment suffix unless a stable branch alias/custom domain is used, so
+add each origin that will actually be tested. See the root
+[Deployment Guide](../docs/DEPLOYMENT.md#vercel-frontend-deployment) for the
+complete procedure.
+
 ## Tests
 
 See [TESTING.md](TESTING.md) for full details. Quick reference:
