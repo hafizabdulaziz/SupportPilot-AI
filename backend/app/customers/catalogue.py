@@ -131,6 +131,9 @@ def catalogue_company(db, company: Company) -> CatalogueCompany:
             )
             for package in packages
         ),
+        owner_name=company.owner_name or "",
+        owner_role=company.owner_role or "",
+        owner_bio=company.owner_bio or "",
     )
 
 
@@ -205,6 +208,15 @@ def public_company_context(db, company: Company) -> str:
         lines.append(f"Established: {company.founded_year}")
     if company.location:
         lines.append(f"Location: {company.location}")
+    if company.owner_name:
+        owner_line = f"Owner/founder: {company.owner_name}"
+        if company.owner_role:
+            owner_line += f" ({company.owner_role})"
+        lines.append(owner_line)
+        if company.owner_bio:
+            lines.append(f"Owner profile: {company.owner_bio}")
+    else:
+        lines.append("Owner/founder: not recorded in the public catalogue.")
     if company.description:
         lines.append(f"About: {company.description[:1200]}")
     if company.mission:
@@ -255,7 +267,7 @@ def _compact_profile_text(text: str, limit: int) -> str:
     if not lines:
         return ""
     header = lines[:3]
-    footer_prefixes = ("Founded:", "Location:", "Support:", "Website:", "Contact:")
+    footer_prefixes = ("Founded:", "Location:", "Support:", "Website:", "Contact:", "Owner/founder:", "Owner profile:")
     footer = [line for line in lines[3:] if line.startswith(footer_prefixes)]
     middle = [line for line in lines[3:] if line not in footer]
     selected = list(header)
@@ -411,6 +423,13 @@ def _overview_text(
         lines.append(profile)
     if company.description:
         lines.append(f"About: {company.description.strip()[:280]}")
+    if company.owner_name:
+        owner_line = f"Owner: {company.owner_name}"
+        if company.owner_role:
+            owner_line += f" ({company.owner_role})"
+        lines.append(owner_line)
+    else:
+        lines.append("Owner: not recorded in the public catalogue.")
     lines.append("")
 
     lines.append(
@@ -529,6 +548,23 @@ def company_knowledge_chunks(db, company: Company) -> List[Tuple[str, str]]:
         f"Support: {company.support_email or ''} {company.support_phone or ''}".strip(),
     ]
     chunks.append(("Company profile", "\n".join(bit for bit in profile_bits if bit)))
+    if company.owner_name:
+        owner_bits = [f"Company owner/founder: {company.owner_name}"]
+        if company.owner_role:
+            owner_bits.append(f"Role: {company.owner_role}")
+        if company.owner_bio:
+            owner_bits.append(f"Bio: {company.owner_bio}")
+        owner_bits.append(
+            "This is the company's owner/founder, not a staff member, employee or customer."
+        )
+        chunks.append(("Company owner", "\n".join(owner_bits)))
+    else:
+        chunks.append(
+            (
+                "Company owner",
+                "No owner or founder is recorded in this company's public catalogue.",
+            )
+        )
 
     services = company_services(db, company.id)
     service_names = {s.id: s.name for s in services}

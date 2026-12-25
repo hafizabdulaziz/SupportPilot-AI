@@ -235,6 +235,9 @@ def _seed_company(db, slug: str, spec: dict) -> Optional[Company]:
     company.website = spec["website"]
     company.support_email = spec["support_email"]
     company.support_phone = spec["support_phone"]
+    company.owner_name = spec.get("owner_name")
+    company.owner_role = spec.get("owner_role")
+    company.owner_bio = spec.get("owner_bio")
     company.is_demo = True
     return company
 

@@ -932,6 +932,94 @@ def test_directory_and_detail_expose_only_seeded_public_data(mailbox):
     )
 
 
+def test_demo_company_owners_are_persisted_exposed_and_grounded_in_ai(
+    mailbox, fake_llm
+):
+    seed_demo()
+    token = register_and_login(mailbox)
+    expected = {
+        "webora-digital": "Hassan Raza",
+        "motionova-studios": "Zara Qureshi",
+        "brandora-group": "Daniyal Farooq",
+        "nexora-technologies": "Mehreen Aslam",
+        "elevanta-consulting": "Usman Tariq",
+    }
+    directory = client.get("/api/customer/companies", headers=auth(token)).json()[
+        "companies"
+    ]
+    assert {row["slug"]: row["owner_name"] for row in directory} == expected
+    for row in directory:
+        assert row["owner_name"] and row["owner_role"] and row["owner_bio"]
+
+    webora = next(row for row in directory if row["slug"] == "webora-digital")
+    detail = client.get(
+        f"/api/customer/companies/{webora['id']}", headers=auth(token)
+    ).json()
+    assert detail["owner_name"] == "Hassan Raza"
+    assert detail["owner_role"] == "Founder & Chief Executive Officer"
+    assert "fictional founder" in detail["owner_bio"].lower()
+
+    # Owner facts come from persisted rows and reach company support + discovery.
+    db = SessionLocal()
+    try:
+        company = db.query(Company).filter(Company.slug == "webora-digital").one()
+        company.owner_name = "Persisted Owner Name"
+        company.owner_role = "Persisted Owner Role"
+        company.owner_bio = "Persisted owner biography for grounding."
+        db.commit()
+        company_id = company.id
+    finally:
+        db.close()
+
+    response = support_message(token, company_id, "Who is the owner of this company?")
+    assert response.status_code == 200, response.text
+    prompt = fake_llm.calls[-1][0].content
+    assert "Persisted Owner Name" in prompt
+    assert "Persisted Owner Role" in prompt
+    assert "Persisted owner biography" in prompt
+    assert "never confuse the owner with staff, employees or customers" in prompt.lower()
+    assert "Hassan Raza" not in prompt
+
+    discovery = client.post(
+        "/api/customer/discovery",
+        headers=auth(token),
+        json={"message": "Who owns Webora Digital?"},
+    )
+    assert discovery.status_code == 200, discovery.text
+    discovery_prompt = fake_llm.calls[-1][0].content
+    assert "Persisted Owner Name" in discovery_prompt
+
+
+def test_missing_company_owner_is_reported_honestly_without_invention(
+    mailbox, fake_llm
+):
+    seed_demo()
+    token = register_and_login(mailbox)
+    db = SessionLocal()
+    try:
+        company = db.query(Company).filter(Company.slug == "brandora-group").one()
+        company.owner_name = None
+        company.owner_role = None
+        company.owner_bio = None
+        db.commit()
+        company_id = company.id
+    finally:
+        db.close()
+
+    detail = client.get(
+        f"/api/customer/companies/{company_id}", headers=auth(token)
+    ).json()
+    assert detail["owner_name"] is None
+    assert detail["owner_bio"] is None
+
+    response = support_message(token, company_id, "Who is the company owner?")
+    assert response.status_code == 200, response.text
+    prompt = fake_llm.calls[-1][0].content
+    assert "No owner or founder is recorded" in prompt
+    assert "Daniyal Farooq" not in prompt
+    assert "never invent an owner if none is recorded" in prompt.lower()
+
+
 def test_recommendation_matching_uses_the_persisted_catalogue(mailbox):
     seed_demo()
     db = SessionLocal()

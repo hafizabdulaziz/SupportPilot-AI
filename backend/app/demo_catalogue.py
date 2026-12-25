@@ -1170,6 +1170,13 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "website": "https://webora.example.com",
         "support_email": "support@webora.example.com",
         "support_phone": "+92-42-555-0101 (demo)",
+        "owner_name": "Hassan Raza",
+        "owner_role": "Founder & Chief Executive Officer",
+        "owner_bio": (
+            "Hassan Raza is the fictional founder and CEO of Webora Digital. He "
+            "started the studio in 2018 after a decade of building business websites "
+            "and leads strategy, project scoping and quality review for client work."
+        ),
         "description": (
             "Webora Digital is a fictional demonstration web development and digital "
             "marketing agency established in 2018. It designs and builds business, "
@@ -1229,6 +1236,13 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "website": "https://motionova.example.com",
         "support_email": "hello@motionova.example.com",
         "support_phone": "+92-21-555-0102 (demo)",
+        "owner_name": "Zara Qureshi",
+        "owner_role": "Founder & Creative Director",
+        "owner_bio": (
+            "Zara Qureshi is the fictional founder and creative director of Motionova "
+            "Studios. She founded the studio in 2019 after working as an animator and "
+            "illustrator, and oversees creative direction, storyboarding and animation quality."
+        ),
         "description": (
             "Motionova Studios is a fictional animation and creative production studio "
             "established in 2019. It creates 2D and 3D animation, explainer videos, "
@@ -1287,6 +1301,13 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "website": "https://brandora.example.com",
         "support_email": "support@brandora.example.com",
         "support_phone": "+92-51-555-0103 (demo)",
+        "owner_name": "Daniyal Farooq",
+        "owner_role": "Founder & Managing Partner",
+        "owner_bio": (
+            "Daniyal Farooq is the fictional founder and managing partner of Brandora "
+            "Group. He founded the firm in 2020 and advises founder-led businesses on "
+            "brand positioning, growth planning and building their teams."
+        ),
         "description": (
             "Brandora Group is a fictional branding and business growth company "
             "established in 2020. It designs logos and complete brand identities, "
@@ -1346,6 +1367,13 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "website": "https://nexora.example.com",
         "support_email": "support@nexora.example.com",
         "support_phone": "+92-42-555-0104 (demo)",
+        "owner_name": "Mehreen Aslam",
+        "owner_role": "Founder & Chief Executive Officer",
+        "owner_bio": (
+            "Mehreen Aslam is the fictional founder and CEO of Nexora Technologies. "
+            "She founded the company in 2021 after leading software product teams and "
+            "guides engineering standards, client discovery and responsible AI delivery."
+        ),
         "description": (
             "Nexora Technologies is a fictional software engineering and technology "
             "solutions company established in 2021. It builds custom software, SaaS, "
@@ -1405,6 +1433,13 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "website": "https://elevanta.example.com",
         "support_email": "support@elevanta.example.com",
         "support_phone": "+92-21-555-0105 (demo)",
+        "owner_name": "Usman Tariq",
+        "owner_role": "Founder & Principal Consultant",
+        "owner_bio": (
+            "Usman Tariq is the fictional founder and principal consultant of Elevanta "
+            "Consulting. He founded the firm in 2022 after years of operations and "
+            "strategy advisory work, and leads client engagements and recommendations."
+        ),
         "description": (
             "Elevanta Consulting is a fictional business and operations consulting firm "
             "established in 2022. It supports leaders with business strategy, process "

@@ -29,6 +29,12 @@ class Company(Base):
     support_phone = Column(String(40), nullable=True)
     website = Column(String(200), nullable=True)
     location = Column(String(120), nullable=True)
+    # Public company owner/founder profile (fictional demo data for seeded
+    # companies). Nullable so existing companies are untouched and the AI can
+    # answer honestly when no owner is recorded.
+    owner_name = Column(String(120), nullable=True)
+    owner_role = Column(String(120), nullable=True)
+    owner_bio = Column(Text, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 

@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  UserRound,
   X,
   XCircle,
 } from 'lucide-react';
@@ -189,6 +190,49 @@ export function CompanyDetailView({
           )}
         </div>
       )}
+
+      <section className={`${panelClass} p-4`}>
+        <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
+          <UserRound className="h-3.5 w-3.5 text-brand-400" /> Company owner
+        </h2>
+        {company.owner_name ? (
+          <div className="mt-2 flex min-w-0 flex-wrap items-start gap-3">
+            <div
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-brand-500/30 bg-brand-500/10 text-xs font-semibold text-brand-200"
+            >
+              {company.owner_name
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((part) => part[0]?.toUpperCase() ?? '')
+                .join('')}
+            </div>
+            <div className="min-w-0">
+              <p className="break-words text-[12px] font-medium text-ink-100">
+                {company.owner_name}
+              </p>
+              {company.owner_role && (
+                <p className="mt-0.5 break-words text-[10px] text-brand-200">
+                  {company.owner_role}
+                </p>
+              )}
+              {company.owner_bio && (
+                <p className="mt-1.5 max-w-3xl whitespace-pre-wrap break-words text-[10px] leading-relaxed text-ink-400">
+                  {company.owner_bio}
+                </p>
+              )}
+              <p className="mt-1.5 text-[9px] text-ink-500">
+                Fictional demonstration owner profile.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-2 text-[10px] leading-relaxed text-ink-500">
+            No owner or founder profile is recorded for this company.
+          </p>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.5fr_1fr]">
         <section className={`${panelClass} p-4`}>

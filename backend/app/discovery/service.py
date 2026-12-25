@@ -70,10 +70,22 @@ class CatalogueCompany:
     description: str = ""
     services: Tuple[str, ...] = ()
     packages: Tuple[CataloguePackage, ...] = ()
+    owner_name: str = ""
+    owner_role: str = ""
+    owner_bio: str = ""
 
     def searchable_profile(self) -> str:
         return " ".join(
-            part for part in (self.name, self.industry, self.description, self.slug) if part
+            part
+            for part in (
+                self.name,
+                self.industry,
+                self.description,
+                self.slug,
+                self.owner_name,
+                self.owner_role,
+            )
+            if part
         ).lower()
 
 
@@ -173,6 +185,15 @@ def catalogue_prompt(companies: Iterable[CatalogueCompany]) -> str:
         )
         if company.description:
             lines.append(f"About: {company.description[:400]}")
+        if company.owner_name:
+            owner_line = f"Owner/founder: {company.owner_name}"
+            if company.owner_role:
+                owner_line += f" ({company.owner_role})"
+            lines.append(owner_line)
+            if company.owner_bio:
+                lines.append(f"Owner bio: {company.owner_bio[:240]}")
+        else:
+            lines.append("Owner/founder: not recorded.")
         if company.services:
             lines.append("Services: " + "; ".join(company.services))
         for package in company.packages:
@@ -208,6 +229,11 @@ def matched_catalogue_prompt(
             lines = [header]
             if company.description:
                 lines.append(f"About: {company.description[:200]}")
+            if company.owner_name:
+                owner_line = f"Owner/founder: {company.owner_name}"
+                if company.owner_role:
+                    owner_line += f" ({company.owner_role})"
+                lines.append(owner_line)
             if company.services:
                 lines.append("Services: " + "; ".join(company.services[:8]))
             matched_package_names = set(match.matched_packages)

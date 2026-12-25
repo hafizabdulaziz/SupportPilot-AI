@@ -1135,6 +1135,9 @@ class CompanySummaryOut(BaseModel):
     website: Optional[str] = None
     support_email: Optional[str] = None
     support_phone: Optional[str] = None
+    owner_name: Optional[str] = None
+    owner_role: Optional[str] = None
+    owner_bio: Optional[str] = None
     is_demo: bool = True
 
 

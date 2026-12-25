@@ -43,6 +43,9 @@ export interface CompanySummary {
   website?: string | null;
   support_email?: string | null;
   support_phone?: string | null;
+  owner_name?: string | null;
+  owner_role?: string | null;
+  owner_bio?: string | null;
   is_demo: boolean;
 }
 

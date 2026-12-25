@@ -29,6 +29,9 @@ const COMPANY = {
   website: 'https://webora.example',
   support_email: 'hello@webora.example',
   support_phone: '+1 555 0100',
+  owner_name: 'Hassan Raza',
+  owner_role: 'Founder & Chief Executive Officer',
+  owner_bio: 'Fictional founder who leads strategy and client scoping.',
   is_demo: true,
 };
 
@@ -451,5 +454,11 @@ describe('Customer portal app', () => {
     expect(link.querySelector('span')?.className).toContain('break-all');
     expect(link.getAttribute('href')).toBe(longWebsite);
     expect(link.getAttribute('target')).toBe('_blank');
+    expect(screen.getByText('Company owner')).toBeTruthy();
+    expect(screen.getByText('Hassan Raza')).toBeTruthy();
+    expect(screen.getByText('Founder & Chief Executive Officer')).toBeTruthy();
+    expect(
+      screen.getByText('Fictional founder who leads strategy and client scoping.'),
+    ).toBeTruthy();
   });
 });

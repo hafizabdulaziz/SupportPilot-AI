@@ -484,6 +484,9 @@ def _summary(company: Company) -> CompanySummaryOut:
         website=company.website,
         support_email=company.support_email,
         support_phone=company.support_phone,
+        owner_name=company.owner_name,
+        owner_role=company.owner_role,
+        owner_bio=company.owner_bio,
         is_demo=bool(company.is_demo),
     )
 
