@@ -135,9 +135,9 @@ logs. Start from `deploy/.env.example` (production) or
   Alembic revision chain to fresh PostgreSQL 16; container exited `0`.
 - [x] **[Disposable-verified locally]** Backend `/health/ready` returned `200`
   after migration; `alembic current` reported the head revision
-  (`a9b8c7d6e5f4` after conversation-memory, profile-field, invitation,
-  customer-platform, catalogue-orders, access-code and explicit
-  customer-code-verification revisions).
+  (`c1d2e3f4a5b6` after conversation-memory, profile-field, invitation,
+  customer-platform, catalogue-orders, access-code, explicit
+  customer-code-verification and persisted customer-greeting/theme revisions).
 - [x] **[Disposable-verified locally]** Disposable SQLite upgrade/downgrade/
   upgrade across the revision chain passed (`upgrade head` ->
   `downgrade db205ce4fdf1` -> `upgrade head`); new tables, columns and indexes
@@ -312,7 +312,7 @@ References: `backend/docs/BACKUP_AND_RECOVERY.md` and
 | Symptom | Checks and action |
 |---|---|
 | Stack will not start in production | Inspect startup validation errors. Set `APP_ENV=production`, `COOKIE_SECURE=true`, explicit `CORS_ORIGINS`, strong `JWT_SECRET`, valid `INTEGRATION_ENCRYPTION_KEY`, non-empty `TRUSTED_PROXY_IPS` if trusting proxy headers, and valid `RATE_LIMIT_STORAGE_URI`. |
-| `/health/ready` returns `503` | Check database reachability/credentials; confirm `alembic current` equals the shipped head (`a9b8c7d6e5f4`) and the migrate service succeeded. If an existing schema predates the later revisions, back up then `alembic stamp db205ce4fdf1` and `alembic upgrade head`; only run `alembic stamp head` when all head tables/columns already exist. Avoid reserved characters in `POSTGRES_PASSWORD` unless URL-safe/percent-encoded. |
+| `/health/ready` returns `503` | Check database reachability/credentials; confirm `alembic current` equals the shipped head (`c1d2e3f4a5b6`) and the migrate service succeeded. If an existing schema predates the later revisions, back up then `alembic stamp db205ce4fdf1` and `alembic upgrade head`; only run `alembic stamp head` when all head tables/columns already exist. Avoid reserved characters in `POSTGRES_PASSWORD` unless URL-safe/percent-encoded. |
 | Migrate container fails/exits non-zero | Read `docker compose ... logs migrate`; check DB health first. Never delete volumes or run destructive SQL to "fix" migration state; restore from backup or coordinate a reviewed migration. |
 | Login/registration returns `429` | Confirm `TRUST_PROXY_HEADERS=true` with the proxy CIDR in `TRUSTED_PROXY_IPS` so clients are not sharing one proxy IP bucket; login and signup buckets are separate per endpoint. Respect `Retry-After` / `X-Customer-Auth-Code`. |
 | Customer OTP screen resend disabled / expired code | Wait for the cooldown countdown (or `Retry-After`), request a new code, and enter the latest six-digit email code. If signup said verification pending, continue on the verification screen with the same email. |
@@ -477,6 +477,63 @@ error responses.
   `orders`, Alembic `a9b8c7d6e5f4`. A PostgreSQL custom-format `pg_dump`
   verification and SQLite `PRAGMA integrity_check` passed; no Vercel deployment
   was performed.
+
+### 2026-12-25 customer portal greeting, profile, theme and password verification
+
+- Backend full default suite: **434 passed, 11 skipped, 1 warning** in
+  **1669.85s (27:49)**; the only warning is anyio's
+  `PytestRemovedIn10Warning`. The 11 skipped tests are the opt-in live/external
+  integration suites whose environment flags were not set: 5 Redis
+  integration tests, 1 live Ollama LLM check, 2 live Ollama provider checks,
+  2 live n8n checks and 1 Mailpit SMTP test. The new customer greeting,
+  profile/theme, password-change, migration-backfill and staff regression
+  coverage ran in the default suite and passed.
+- Frontend: `npm run test:all` passed **94 service tests** and **63 component
+  tests** across 14 files; `npm run build` passed (Vite emitted its existing
+  main-chunk >500 kB advisory). Component/session coverage includes the
+  backend greeting, profile/theme persistence and failure revert, read-only
+  email, password-change validation and the neutralized entry heading.
+- Runtime PostgreSQL migration: a pre-migration `pg_dump` backup was taken,
+  then the one-shot `migrate` service applied `a9b8c7d6e5f4 -> c1d2e3f4a5b6`.
+  All 21 existing customer accounts were backfilled
+  `returning_customer = true` and `theme_preference = 'dark'`; counts were
+  preserved (21 accounts / 16 verified / 14 relationships / 1 order /
+  5 conversation messages / 6 companies / 19 email verifications). Only the
+  backend and frontend containers were rebuilt/recreated; PostgreSQL, its
+  volume and the external Ollama/n8n runtime were not replaced. `/health`,
+  `/health/ready` and the nginx-proxied `/health` returned `200`; the rebuilt
+  SPA bundle contains the profile/settings, theme and password UI; protected
+  customer endpoints returned `401` unauthenticated.
+- Live rolled-back PostgreSQL transaction verification (no test rows left
+  behind): new accounts default to `returning_customer = false` and
+  `theme_preference = 'dark'`; the login flow persists `returning_customer =
+  true` in the same commit as the new session; wrong current password, short
+  password and unchanged password are rejected; the new password is Argon2id
+  hashed and the old one no longer verifies; other customer sessions are
+  revoked while the current session stays valid; profile name and theme
+  persist; wrong and cross-owner customer codes are rejected while the
+  owner's matching code verifies and persists; another account sees no
+  relationships.
+- Live real local Ollama (`llama3.2:3b`): the full company support stream
+  produced 101 deltas / 463 characters in 19.7s with `done.model =
+  "llama3.2:3b"` and `verified = true`; global discovery returned 2 grounded
+  recommendations / 597 characters in 63.1s with `model = "llama3.2:3b"`.
+  Simulating an in-process provider outage produced an honest
+  `llm_unavailable` error event with no delta/done event and persisted only
+  the user message after the prior complete turn. Broad catalogue questions
+  remain deterministic (`model = "rules"`).
+- Customer portal sections (Dashboard, Discover, Services, Orders, Quotes,
+  Payments, Deliverables, Support, AI Assistant, Notifications, My Companies,
+  Profile) were mapped against the existing backend APIs; fixes in this pass
+  cover the greeting, profile/settings, theme persistence, password change,
+  support drawer company keying and entry heading. No staff portal frontend
+  files were changed. No browser-level visual test of the new profile UI was
+  performed in this pass; component tests cover its interactions.
+- Vercel readiness: no Vercel deployment, push or external browser test was
+  performed. The external-dependency constraints (public HTTPS backend,
+  managed PostgreSQL 16 at `c1d2e3f4a5b6`, reachable Ollama, SMTP, CORS and
+  cross-site cookies; local Ollama is unreachable from Vercel) are documented
+  in `docs/DEPLOYMENT.md`.
 
 ### 2026-12-17 historical evidence
 

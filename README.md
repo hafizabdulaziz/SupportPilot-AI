@@ -107,6 +107,15 @@ records, not sign-in accounts.
 - **Verification:** the code is required before the account becomes active or
   a session is issued.
 - **Login:** email and password only; OTP is not required on every login.
+- **Portal state and settings are backend-backed:** `customer_accounts`
+  persists the returning-customer greeting flag (`Welcome, {name}` on the
+  first verified session, `Welcome back, {name}` after a later successful
+  sign-in) and the portal theme preference. `PATCH /api/customer/auth/me`
+  updates only the signed-in customer's display name and `dark`/`light` theme
+  (email stays read-only). `POST /api/customer/auth/change-password` verifies
+  the current password, re-hashes the new one and revokes other customer
+  sessions while keeping the current session valid. See
+  [backend/docs/CUSTOMER_PLATFORM.md](backend/docs/CUSTOMER_PLATFORM.md).
 - Codes are generated with a CSPRNG, stored only as Argon2id hashes, expire
   (default 15 minutes), are single-use, attempt-limited, resend-rate-limited
   and never appear in API responses or logs.

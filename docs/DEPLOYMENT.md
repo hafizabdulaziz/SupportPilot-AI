@@ -359,6 +359,42 @@ testing is only meaningful once the external HTTPS backend, PostgreSQL,
 Ollama and SMTP dependencies above are provisioned and configured with the
 preview origin.
 
+#### Vercel readiness status and constraints (verified locally 2026-12-25)
+
+- **What is Vercel-ready:** the static React SPA build and
+  `frontend/vercel.json` (Vite build, SPA rewrite, cache/security headers).
+  `npm run build` succeeds locally, including the backend-backed customer
+  greeting, profile/settings, theme and password-change UI.
+- **What Vercel does not host:** the FastAPI backend, PostgreSQL 16, Ollama,
+  SMTP delivery and optional n8n/Redis. These are external services that must
+  be provisioned and reachable over the network from the backend. Vercel is
+  not a backend function in this repository.
+- **Local Ollama is not reachable from Vercel:** the verified local runtime
+  uses Ollama on the developer machine (`http://127.0.0.1:11434`, or
+  `http://host.docker.internal:11434` from the Compose backend container) with
+  `llama3.2:3b`. A Vercel-hosted SPA cannot call that loopback/host address;
+  the public backend must run where it can reach Ollama (or a separately
+  provisioned inference endpoint configured through `OLLAMA_BASE_URL`). Do not
+  expose Ollama directly to the public internet or put its URL in `VITE_*`.
+- **Database:** the external PostgreSQL 16 database must be backed up and
+  migrated with `alembic upgrade head` to head `c1d2e3f4a5b6` (which adds
+  `customer_accounts.returning_customer` and `theme_preference` and backfills
+  existing accounts) before the backend starts. `/health/ready` returns `503`
+  until the recorded revision matches head.
+- **SMTP:** customer registration and email verification need working SMTP
+  credentials on the backend; without them registration returns an honest
+  `503`. The Vercel build must never contain SMTP or backend secrets.
+- **Cross-site auth:** set `VITE_API_BASE_URL` to the public HTTPS backend
+  origin, add the exact Vercel preview/production origins to `CORS_ORIGINS`,
+  and set `COOKIE_SECURE=true` + `COOKIE_SAME_SITE=None` so refresh cookies
+  work cross-site. Preview hostnames change per deployment unless a stable
+  alias or custom domain is used.
+- **Verification boundary:** local verification covers the Compose stack with
+  local Ollama, a real local PostgreSQL migration and API/service checks. No
+  Vercel preview or production deployment, no push and no remote browser
+  testing were performed; live Vercel preview testing still requires operator
+  authorization and the external services above.
+
 ## HTTPS and reverse proxy
 
 - Terminate TLS at Caddy/nginx/Traefik (operator choice).

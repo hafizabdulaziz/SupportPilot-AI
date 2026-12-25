@@ -26,6 +26,29 @@ customer principal claim and are rejected by the customer dependency.
   session. `POST /api/customer/auth/login` is email + password only (no OTP).
   An unverified login returns `403` with code `verification_required`; the
   frontend moves the customer to the verification screen for recovery.
+- Persisted greeting state: `customer_accounts.returning_customer` defaults to
+  `false`. The auto sign-in after email verification leaves it `false`, so the
+  first portal greeting is `Welcome, {name}`. A later successful password
+  sign-in sets `returning_customer = true` in the same database commit that
+  creates the customer session, so the greeting becomes `Welcome back, {name}`
+  only after that sign-in actually succeeds. The flag is returned by
+  `GET /api/customer/auth/me` and survives refresh, session restoration, logout
+  and re-login. It is backend state, not `localStorage` or account-age
+  guessing.
+- Profile and settings are backend-backed: `PATCH /api/customer/auth/me`
+  updates only the signed-in customer's own editable `full_name` and
+  `theme_preference` (`dark` or `light`). Email is the login/verification
+  identity and is read-only; an empty update returns `400` and an unknown theme
+  returns `422`. The frontend applies the stored theme after authentication and
+  persists header/profile theme toggles through this endpoint, reverting the
+  UI and showing an error if the request fails.
+- Password change: `POST /api/customer/auth/change-password` verifies the
+  current password using the existing Argon2id hash, requires a new password
+  of 8-1024 characters that differs from the current one, re-hashes and
+  commits it, then revokes every other active customer session while keeping
+  the current session valid. A wrong current password returns `400` (not
+  `401`, so the client does not treat it as an expired access token). There is
+  no self-service account deletion.
 - Access tokens live in memory; the refresh token is an HttpOnly cookie with
   rotation and reuse detection (`customer_refresh_tokens`). Replaying a rotated
   token revokes the whole session. Refresh rotation also rejects accounts that
@@ -128,7 +151,9 @@ It is never part of the production stack and holds no persistent data.
 
 ## Data model
 
-- `customer_accounts` - global customer identity.
+- `customer_accounts` - global customer identity, including persisted
+  `returning_customer` (default `false`; existing rows backfilled to `true` by
+  migration `c1d2e3f4a5b6`) and `theme_preference` (default `dark`).
 - `customer_company_relationships` - one row per customer/company pair with a
   company-specific `customer_code` (unique per company) and an optional link to
   the company-scoped `customers` record.
@@ -164,14 +189,14 @@ lookup filters by the authenticated customer account **and** the company, so:
 
 | Area | Endpoints |
 |---|---|
-| Auth | `/api/customer/auth/{register,verify-email,resend-code,login,refresh,logout,me}` |
+| Auth | `/api/customer/auth/{register,verify-email,resend-code,login,refresh,logout,me,change-password}` (`GET`/`PATCH /auth/me` for profile and theme) |
 | Directory | `GET /api/customer/companies`, `GET /api/customer/companies/{id}` |
 | Discovery | `POST /api/customer/discovery` |
 | Relationships | `GET /api/customer/relationships`, `GET /api/customer/relationships/{company_id}` |
 | Codes | `POST /api/customer/companies/{id}/verify-code` |
 | Purchases | `GET /api/customer/companies/{id}/purchases` |
 | Support | `POST /api/customer/companies/{id}/support`, `POST .../support/stream`, `GET .../support/history` |
-| Orders | `POST /api/customer/orders`, `GET /api/customer/orders`, `GET /api/customer/orders/{id}`, `POST /api/customer/orders/{id}/{confirm,requirements,cancel,accept-quotation}` |
+| Orders | `POST /api/customer/orders`, `GET /api/customer/orders`, `GET /api/customer/orders/{id}`, `POST /api/customer/orders/{id}/{confirm,cancel,accept-quotation}`, `PUT /api/customer/orders/{id}/requirements` |
 | Staff orders | `GET /api/orders`, `GET /api/orders/{id}`, `POST /api/orders/{id}/{status,quotation}`, `PUT /api/orders/{id}/notes` |
 
 Only demo/discoverable companies are exposed. The existing owner company is
