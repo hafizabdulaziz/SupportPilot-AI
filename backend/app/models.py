@@ -810,6 +810,10 @@ class CustomerAccount(Base):
     returning_customer = Column(Boolean, default=False, nullable=False)
     # Backend-persisted portal theme preference (only real account settings).
     theme_preference = Column(String(10), default="dark", server_default="dark", nullable=False)
+    # Persistent profile avatar stored in the database (never container disk).
+    avatar_data = Column(LargeBinary, nullable=True)
+    avatar_content_type = Column(String(64), nullable=True)
+    avatar_updated_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     updated_at = Column(
         DateTime,

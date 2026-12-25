@@ -7,11 +7,32 @@ export interface CustomerMe {
   email: string;
   full_name: string;
   email_verified: boolean;
+  email_verified_at?: string | null;
   /** Backend-persisted greeting state: false for a new account, true after a later sign-in. */
   returning_customer: boolean;
   /** Backend-persisted portal theme preference. */
   theme_preference: CustomerTheme;
+  /** Persistent database-backed profile avatar (never container disk). */
+  has_avatar?: boolean;
+  avatar_updated_at?: string | null;
+  is_active?: boolean;
+  account_status?: string;
+  identity?: string;
   created_at?: string | null;
+}
+
+export interface CustomerSessionInfo {
+  id: number;
+  created_at?: string | null;
+  current: boolean;
+}
+
+export interface CustomerActivityEvent {
+  id: string;
+  kind: string;
+  label: string;
+  detail?: string | null;
+  created_at: string;
 }
 
 export interface CustomerAuthResponse {

@@ -422,6 +422,144 @@ describe('Customer portal app', () => {
     expect(patchBodies).toEqual([{ theme_preference: 'light' }]);
   });
 
+  it('uploads, previews and removes a persistent customer avatar with initials fallback', async () => {
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:avatar-preview');
+    URL.revokeObjectURL = vi.fn();
+    let avatarUploads = 0;
+    let avatarDeletes = 0;
+    const meWithAvatar = {
+      ...ME,
+      created_at: '2026-01-01T00:00:00Z',
+      email_verified_at: '2026-01-01T00:01:00Z',
+      has_avatar: true,
+      avatar_updated_at: '2026-01-02T00:00:00Z',
+      is_active: true,
+      account_status: 'active',
+      identity: 'customer',
+    };
+    try {
+      stubFetch((url, init) => {
+        if (url === '/api/customer/auth/refresh') {
+          return json({ access_token: 'token', token_type: 'bearer' });
+        }
+        if (url === '/api/customer/auth/me' && init?.method === 'GET') return json(ME);
+        if (url === '/api/customer/auth/avatar' && init?.method === 'POST') {
+          avatarUploads += 1;
+          return json(meWithAvatar);
+        }
+        if (url === '/api/customer/auth/avatar' && init?.method === 'GET') {
+          return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), {
+            status: 200,
+            headers: { 'content-type': 'image/png' },
+          });
+        }
+        if (url === '/api/customer/auth/avatar' && init?.method === 'DELETE') {
+          avatarDeletes += 1;
+          return json({ ...ME, has_avatar: false, avatar_updated_at: null });
+        }
+        if (url === '/api/customer/orders' || url === '/api/customer/relationships') {
+          return json([]);
+        }
+        if (url === '/api/customer/auth/sessions' || url === '/api/customer/auth/activity') {
+          return json([]);
+        }
+        return json([], 200);
+      });
+      renderCustomerApp();
+      await screen.findByText(/Welcome back/);
+      fireEvent.click(screen.getByRole('button', { name: 'Profile' }));
+
+      // Initials fallback is shown when no avatar exists.
+      expect(await screen.findByLabelText('Initials avatar')).toBeTruthy();
+      expect(screen.getByLabelText('Initials avatar').textContent).toBe('TC');
+      expect(screen.getByText('Account created')).toBeTruthy();
+      expect(screen.getByText(/Status: active/)).toBeTruthy();
+      expect(screen.getByText(/Identity: Customer account/)).toBeTruthy();
+
+      // Client-side validation rejects unsupported files before upload.
+      const input = screen.getByLabelText('Upload avatar file') as HTMLInputElement;
+      const badFile = new File(['hello'], 'avatar.txt', { type: 'text/plain' });
+      fireEvent.change(input, { target: { files: [badFile] } });
+      expect(await screen.findByText('Avatar must be a PNG, JPEG or WebP image.')).toBeTruthy();
+      expect(avatarUploads).toBe(0);
+
+      const pngFile = new File(['png-bytes'], 'avatar.png', { type: 'image/png' });
+      fireEvent.change(input, { target: { files: [pngFile] } });
+      expect(await screen.findByText('Your avatar was saved.')).toBeTruthy();
+      expect(avatarUploads).toBe(1);
+      expect(await screen.findByAltText('Profile avatar')).toBeTruthy();
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove avatar' }));
+      expect(
+        await screen.findByText('Your avatar was removed. Your initials are shown instead.'),
+      ).toBeTruthy();
+      expect(avatarDeletes).toBe(1);
+      expect(await screen.findByLabelText('Initials avatar')).toBeTruthy();
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it('lists active sessions and lets the customer revoke other sessions and view safe activity', async () => {
+    const sessionDeletes: number[] = [];
+    let revokeOthersCalls = 0;
+    stubFetch((url, init) => {
+      if (url === '/api/customer/auth/refresh') {
+        return json({ access_token: 'token', token_type: 'bearer' });
+      }
+      if (url === '/api/customer/auth/me' && init?.method === 'GET') return json(ME);
+      if (url === '/api/customer/orders' || url === '/api/customer/relationships') {
+        return json([]);
+      }
+      if (
+        url === '/api/customer/auth/sessions' &&
+        (init?.method ?? 'GET') === 'GET'
+      ) {
+        return json([
+          { id: 1, created_at: '2026-01-01T00:00:00Z', current: true },
+          { id: 2, created_at: '2026-01-02T00:00:00Z', current: false },
+        ]);
+      }
+      if (url === '/api/customer/auth/sessions/2' && init?.method === 'DELETE') {
+        sessionDeletes.push(2);
+        return json({ message: 'Session signed out.', revoked_sessions: 1 });
+      }
+      if (url === '/api/customer/auth/sessions/revoke-others' && init?.method === 'POST') {
+        revokeOthersCalls += 1;
+        return json({ message: 'Signed out 1 other session.', revoked_sessions: 1 });
+      }
+      if (url === '/api/customer/auth/activity') {
+        return json([
+          {
+            id: 'account-created-1',
+            kind: 'account_created',
+            label: 'Account created',
+            detail: 'Customer account registered.',
+            created_at: '2026-01-01T00:00:00Z',
+          },
+        ]);
+      }
+      return json([], 200);
+    });
+    renderCustomerApp();
+    await screen.findByText(/Welcome back/);
+    fireEvent.click(screen.getByRole('button', { name: 'Profile' }));
+
+    expect(await screen.findByText('This device (current session)')).toBeTruthy();
+    expect(screen.getByText('Signed-in session')).toBeTruthy();
+    expect(await screen.findByText('Customer account registered.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out this session' }));
+    expect(await screen.findByText('Session signed out.')).toBeTruthy();
+    expect(sessionDeletes).toEqual([2]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out other sessions' }));
+    await waitFor(() => expect(revokeOthersCalls).toBe(1));
+  });
+
   it('prevents a long company website anchor from overflowing the company detail layout', async () => {
     const longWebsite = `https://webora.example/${'very-long-segment-'.repeat(20)}profile`;
     const detail: CompanyDetail = {

@@ -4,7 +4,13 @@ import {
   CustomerRequestAbortedError,
   CustomerRequestTimeoutError,
 } from './types.ts';
-import type { CustomerAuthState, CustomerMe, CustomerTheme } from './types.ts';
+import type {
+  CustomerActivityEvent,
+  CustomerAuthState,
+  CustomerMe,
+  CustomerSessionInfo,
+  CustomerTheme,
+} from './types.ts';
 
 /** Default client-side bounds; the server also enforces its own LLM timeouts.
  * Client deadlines are deliberately slightly longer than the backend support
@@ -389,6 +395,80 @@ export class CustomerAuthSession {
       body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
     });
     return result.message;
+  }
+
+  /** Uploads or replaces the signed-in customer's avatar through the backend. */
+  async uploadAvatar(file: File): Promise<CustomerMe> {
+    const form = new FormData();
+    form.append('file', file);
+    const me = await this.request<CustomerMe>('/api/customer/auth/avatar', {
+      method: 'POST',
+      body: form,
+    });
+    this.setState({ me });
+    return me;
+  }
+
+  /** Removes the signed-in customer's avatar and returns to initials fallback. */
+  async removeAvatar(): Promise<CustomerMe> {
+    const me = await this.request<CustomerMe>('/api/customer/auth/avatar', {
+      method: 'DELETE',
+    });
+    this.setState({ me });
+    return me;
+  }
+
+  /** Loads the authenticated avatar bytes (null when no avatar is stored). */
+  async loadAvatar(): Promise<Blob | null> {
+    const token = this.state.accessToken;
+    if (!token) throw new CustomerAuthError('Your session has ended. Please sign in again.');
+    let response = await this.api.rawRequest('/api/customer/auth/avatar', token, {
+      method: 'GET',
+      headers: { Accept: 'image/png,image/jpeg,image/webp' },
+    });
+    if (response.status === 401) {
+      const next = await this.ensureFreshToken();
+      if (!next) throw new CustomerAuthError('Your session has expired. Please sign in again.');
+      response = await this.api.rawRequest('/api/customer/auth/avatar', next, {
+        method: 'GET',
+        headers: { Accept: 'image/png,image/jpeg,image/webp' },
+      });
+      if (response.status === 401) {
+        this.clearLocal();
+        throw new CustomerAuthError('Your session has expired. Please sign in again.');
+      }
+    }
+    if (response.status === 404) return null;
+    if (!response.ok) throw new ApiError(response.status, 'Could not load your avatar.');
+    return response.blob();
+  }
+
+  /** Lists active sessions for the signed-in customer. */
+  async listSessions(): Promise<CustomerSessionInfo[]> {
+    return this.request<CustomerSessionInfo[]>('/api/customer/auth/sessions');
+  }
+
+  /** Revokes one non-current session. */
+  async revokeSession(sessionId: number): Promise<string> {
+    const result = await this.request<{ message: string; revoked_sessions?: number }>(
+      `/api/customer/auth/sessions/${sessionId}`,
+      { method: 'DELETE' },
+    );
+    return result.message;
+  }
+
+  /** Revokes every other active session, keeping this one signed in. */
+  async revokeOtherSessions(): Promise<string> {
+    const result = await this.request<{ message: string; revoked_sessions?: number }>(
+      '/api/customer/auth/sessions/revoke-others',
+      { method: 'POST' },
+    );
+    return result.message;
+  }
+
+  /** Returns safe account activity (no tokens, IPs or passwords). */
+  async accountActivity(): Promise<CustomerActivityEvent[]> {
+    return this.request<CustomerActivityEvent[]>('/api/customer/auth/activity');
   }
 
   private ensureFreshToken(): Promise<string | null> {

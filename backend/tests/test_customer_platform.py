@@ -2298,6 +2298,200 @@ def test_customer_password_change_requires_current_password_and_revokes_other_se
     ).status_code == 401
 
 
+def test_customer_profile_reports_read_only_identity_metadata(mailbox):
+    seed_demo()
+    token = register_and_login(mailbox, "metadata@example.com", "Metadata User")
+    me = client.get("/api/customer/auth/me", headers=auth(token))
+    assert me.status_code == 200, me.text
+    body = me.json()
+    assert body["email"] == "metadata@example.com"
+    assert body["email_verified"] is True
+    assert body["email_verified_at"]
+    assert body["created_at"]
+    assert body["is_active"] is True
+    assert body["account_status"] == "active"
+    assert body["identity"] == "customer"
+    assert body["has_avatar"] is False
+    assert body["avatar_updated_at"] is None
+
+
+def test_customer_avatar_upload_replace_remove_is_authenticated_validated_and_isolated(
+    mailbox,
+):
+    seed_demo()
+    token = register_and_login(mailbox, "avatar@example.com", "Avatar User")
+    other_token = register_and_login(mailbox, "other-avatar@example.com", "Other Avatar")
+
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+    webp = b"RIFF\x10\x00\x00\x00WEBP" + b"\x00" * 32
+
+    assert client.get("/api/customer/auth/avatar").status_code == 401
+    assert client.get("/api/customer/auth/avatar", headers=auth(token)).status_code == 404
+
+    # MIME declaration, magic bytes and size are all enforced by the backend.
+    bad_type = client.post(
+        "/api/customer/auth/avatar",
+        headers=auth(token),
+        files={"file": ("avatar.txt", b"hello", "text/plain")},
+    )
+    assert bad_type.status_code == 400
+    mismatched = client.post(
+        "/api/customer/auth/avatar",
+        headers=auth(token),
+        files={"file": ("avatar.png", jpeg, "image/png")},
+    )
+    assert mismatched.status_code == 400
+    oversized = client.post(
+        "/api/customer/auth/avatar",
+        headers=auth(token),
+        files={"file": ("big.png", b"\x89PNG\r\n\x1a\n" + b"x" * (1024 * 1024), "image/png")},
+    )
+    assert oversized.status_code == 413
+    assert client.get("/api/customer/auth/me", headers=auth(token)).json()["has_avatar"] is False
+
+    uploaded = client.post(
+        "/api/customer/auth/avatar",
+        headers=auth(token),
+        files={"file": ("avatar.png", png, "image/png")},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    assert uploaded.json()["has_avatar"] is True
+    assert uploaded.json()["avatar_updated_at"]
+    fetched = client.get("/api/customer/auth/avatar", headers=auth(token))
+    assert fetched.status_code == 200
+    assert fetched.content == png
+    assert fetched.headers["content-type"].startswith("image/png")
+    assert fetched.headers["cache-control"] == "private, no-store"
+    assert fetched.headers["x-content-type-options"] == "nosniff"
+
+    # Another customer cannot read or change this avatar.
+    assert client.get("/api/customer/auth/avatar", headers=auth(other_token)).status_code == 404
+    assert client.delete("/api/customer/auth/avatar", headers=auth(other_token)).status_code == 200
+    assert client.get("/api/customer/auth/avatar", headers=auth(token)).status_code == 200
+
+    # Replace with JPEG, then WebP, then remove.
+    replaced = client.post(
+        "/api/customer/auth/avatar",
+        headers=auth(token),
+        files={"file": ("avatar.jpg", jpeg, "image/jpg")},
+    )
+    assert replaced.status_code == 200, replaced.text
+    fetched = client.get("/api/customer/auth/avatar", headers=auth(token))
+    assert fetched.content == jpeg
+    assert fetched.headers["content-type"].startswith("image/jpeg")
+
+    replaced_webp = client.post(
+        "/api/customer/auth/avatar",
+        headers=auth(token),
+        files={"file": ("avatar.webp", webp, "image/webp")},
+    )
+    assert replaced_webp.status_code == 200, replaced_webp.text
+    assert client.get("/api/customer/auth/avatar", headers=auth(token)).content == webp
+
+    removed = client.delete("/api/customer/auth/avatar", headers=auth(token))
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["has_avatar"] is False
+    assert client.get("/api/customer/auth/avatar", headers=auth(token)).status_code == 404
+
+    # The bytes are persisted on the database account row, not container disk.
+    db = SessionLocal()
+    try:
+        account = (
+            db.query(CustomerAccount)
+            .filter(CustomerAccount.email == "avatar@example.com")
+            .one()
+        )
+        assert account.avatar_data is None
+        assert account.avatar_content_type is None
+    finally:
+        db.close()
+
+
+def test_customer_session_management_and_safe_account_activity(mailbox):
+    seed_demo()
+    token = register_and_login(mailbox, "sessions@example.com", "Session User")
+    other_token = login_customer("sessions@example.com")
+    other_token_2 = login_customer("sessions@example.com")
+    other_customer_token = register_and_login(
+        mailbox, "sessions-other@example.com", "Other Session User"
+    )
+
+    listed = client.get("/api/customer/auth/sessions", headers=auth(token))
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()
+    assert len(rows) == 3
+    assert sum(1 for row in rows if row["current"]) == 1
+    current_row = next(row for row in rows if row["current"])
+    other_rows = [row for row in rows if not row["current"]]
+
+    # The current session cannot be revoked through the per-session endpoint.
+    current_attempt = client.delete(
+        f"/api/customer/auth/sessions/{current_row['id']}", headers=auth(token)
+    )
+    assert current_attempt.status_code == 400
+    assert client.get("/api/customer/auth/me", headers=auth(token)).status_code == 200
+
+    # Another customer cannot revoke someone else's session.
+    foreign_attempt = client.delete(
+        f"/api/customer/auth/sessions/{other_rows[0]['id']}",
+        headers=auth(other_customer_token),
+    )
+    assert foreign_attempt.status_code == 404
+    assert client.get("/api/customer/auth/me", headers=auth(other_token)).status_code == 200
+
+    revoked_one = client.delete(
+        f"/api/customer/auth/sessions/{other_rows[0]['id']}", headers=auth(token)
+    )
+    assert revoked_one.status_code == 200, revoked_one.text
+    assert revoked_one.json()["revoked_sessions"] == 1
+    # Exactly the session identified by the row was revoked; the other stays.
+    statuses = {
+        client.get("/api/customer/auth/me", headers=auth(other_token)).status_code,
+        client.get("/api/customer/auth/me", headers=auth(other_token_2)).status_code,
+    }
+    assert statuses == {200, 401}
+
+    revoke_others = client.post(
+        "/api/customer/auth/sessions/revoke-others", headers=auth(token)
+    )
+    assert revoke_others.status_code == 200, revoke_others.text
+    assert revoke_others.json()["revoked_sessions"] == 1
+    assert client.get("/api/customer/auth/me", headers=auth(other_token)).status_code == 401
+    assert client.get("/api/customer/auth/me", headers=auth(other_token_2)).status_code == 401
+    assert client.get("/api/customer/auth/me", headers=auth(token)).status_code == 200
+    assert len(client.get("/api/customer/auth/sessions", headers=auth(token)).json()) == 1
+
+    none_left = client.post(
+        "/api/customer/auth/sessions/revoke-others", headers=auth(token)
+    )
+    assert none_left.status_code == 200
+    assert none_left.json()["revoked_sessions"] == 0
+    assert "no other active sessions" in none_left.json()["message"].lower()
+
+    activity = client.get("/api/customer/auth/activity", headers=auth(token))
+    assert activity.status_code == 200, activity.text
+    events = activity.json()
+    kinds = {event["kind"] for event in events}
+    assert {"account_created", "email_verified", "signed_in", "signed_out"} <= kinds
+    assert any(
+        event["kind"] == "signed_in" and event["detail"] == "Current session"
+        for event in events
+    )
+    serialized = json.dumps(events)
+    assert "sessions@example.com" in serialized
+    assert token not in serialized
+    assert other_token not in serialized
+    assert "password" not in serialized.lower()
+
+    # Another customer only sees their own activity and sessions.
+    other_activity = client.get(
+        "/api/customer/auth/activity", headers=auth(other_customer_token)
+    ).json()
+    assert all("sessions@example.com" not in json.dumps(event) for event in other_activity)
+    assert len(client.get("/api/customer/auth/sessions", headers=auth(other_customer_token)).json()) == 1
+
+
 # ---------------------------------------------------------------------------
 # Complete catalogue overviews and honest AI failure handling
 # ---------------------------------------------------------------------------

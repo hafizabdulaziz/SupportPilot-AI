@@ -221,6 +221,106 @@ def revoke_other_sessions(db, account_id: int, keep_session_id: str) -> int:
     return len(sessions)
 
 
+def list_active_sessions(db, account_id: int) -> list[CustomerSession]:
+    """Returns the account's non-revoked sessions, newest first."""
+    return (
+        db.query(CustomerSession)
+        .filter(
+            CustomerSession.customer_account_id == account_id,
+            CustomerSession.revoked_at.is_(None),
+        )
+        .order_by(CustomerSession.created_at.desc(), CustomerSession.id.desc())
+        .all()
+    )
+
+
+def revoke_session_by_id(
+    db, account_id: int, session_row_id: int, current_sid: str
+) -> int:
+    """Revokes one non-current session owned by the signed-in account."""
+    session = (
+        db.query(CustomerSession)
+        .filter(
+            CustomerSession.id == session_row_id,
+            CustomerSession.customer_account_id == account_id,
+        )
+        .first()
+    )
+    if session is None or session.revoked_at is not None:
+        raise CustomerAuthError("Session not found.", status_code=404)
+    if session.sid == current_sid:
+        raise CustomerAuthError(
+            "Use sign out to end your current session.", status_code=400
+        )
+    _revoke_session(db, session)
+    db.commit()
+    return 1
+
+
+def account_activity(db, account: CustomerAccount, current_sid: str) -> list[dict]:
+    """Safe account activity derived from persisted account/session rows.
+
+    No IP addresses, user agents, tokens or passwords are recorded or returned.
+    """
+    events: list[dict] = []
+    if account.created_at is not None:
+        events.append(
+            {
+                "id": f"account-created-{account.id}",
+                "kind": "account_created",
+                "label": "Account created",
+                "detail": "Customer account registered.",
+                "created_at": account.created_at,
+            }
+        )
+    if account.email_verified_at is not None:
+        events.append(
+            {
+                "id": f"email-verified-{account.id}",
+                "kind": "email_verified",
+                "label": "Email address verified",
+                "detail": account.email,
+                "created_at": account.email_verified_at,
+            }
+        )
+    sessions = (
+        db.query(CustomerSession)
+        .filter(CustomerSession.customer_account_id == account.id)
+        .order_by(CustomerSession.created_at.desc(), CustomerSession.id.desc())
+        .limit(20)
+        .all()
+    )
+    for session in sessions:
+        if session.created_at is not None:
+            events.append(
+                {
+                    "id": f"session-in-{session.id}",
+                    "kind": "signed_in",
+                    "label": "Signed in",
+                    "detail": (
+                        "Current session"
+                        if session.sid == current_sid
+                        else "Active session"
+                        if session.revoked_at is None
+                        else "Past session"
+                    ),
+                    "created_at": session.created_at,
+                }
+            )
+        if session.revoked_at is not None:
+            events.append(
+                {
+                    "id": f"session-out-{session.id}",
+                    "kind": "signed_out",
+                    "label": "Session ended",
+                    "detail": "Session signed out or revoked.",
+                    "created_at": session.revoked_at,
+                }
+            )
+    events.sort(key=lambda event: event["created_at"], reverse=True)
+    return events[:25]
+
+
 def _session_from_refresh(db, raw_refresh: Optional[str]) -> Optional[CustomerSession]:
     if not raw_refresh:
         return None

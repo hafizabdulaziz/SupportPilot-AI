@@ -7,13 +7,20 @@ scope always comes from the backend relationship rows, never from the browser.
 import logging
 from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, Security, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, Security, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.auth_routes import _require_csrf, bearer_scheme, get_bearer_token
 from app.config import settings
-from app.customers import accounts, orders as orders_module, relationships, sessions, support
+from app.customers import (
+    accounts,
+    avatar as avatar_module,
+    orders as orders_module,
+    relationships,
+    sessions,
+    support,
+)
 from app.customers.catalogue import (
     company_packages,
     company_public_policies,
@@ -49,6 +56,7 @@ from app.schemas import (
     CompanyServiceOut,
     CompanySummaryOut,
     CompanyTestimonialOut,
+    CustomerActivityEventOut,
     CustomerAuthResponse,
     CustomerCodeVerifyRequest,
     CustomerCodeVerifyResponse,
@@ -70,6 +78,7 @@ from app.schemas import (
     CustomerRelationshipDetailOut,
     CustomerRelationshipOut,
     CustomerResendCodeRequest,
+    CustomerSessionOut,
     CustomerSupportHistoryOut,
     CustomerSupportRequest,
     CustomerSupportResponse,
@@ -378,8 +387,14 @@ def _customer_me_out(account: CustomerAccount) -> CustomerMeOut:
         email=account.email,
         full_name=account.full_name,
         email_verified=account.email_verified_at is not None,
+        email_verified_at=account.email_verified_at,
         returning_customer=bool(account.returning_customer),
         theme_preference=account.theme_preference if account.theme_preference in ("dark", "light") else "dark",
+        has_avatar=bool(account.avatar_data),
+        avatar_updated_at=account.avatar_updated_at,
+        is_active=bool(account.is_active),
+        account_status="active" if account.is_active else "inactive",
+        identity="customer",
         created_at=account.created_at,
     )
 
@@ -464,6 +479,179 @@ def change_customer_password(
             type(exc).__name__,
         )
     return CustomerMessageResponse(message="Your password was updated.")
+
+
+# ---------------------------------------------------------------------------
+# Customer profile avatar, sessions and safe account activity
+# ---------------------------------------------------------------------------
+
+
+@router.get("/auth/avatar")
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def get_customer_avatar(
+    request: Request,
+    context: dict = Depends(get_customer_context),
+):
+    stored = avatar_module.avatar_storage.load(_account(context))
+    if stored is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Avatar not found."
+        )
+    data, content_type = stored
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+        },
+    )
+
+
+@router.post("/auth/avatar", response_model=CustomerMeOut)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def upload_customer_avatar(
+    request: Request,
+    file: UploadFile = File(...),
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    _require_csrf(request, required=False)
+    account = _account(context)
+    try:
+        data, detected = avatar_module.read_validated_avatar(file)
+    except avatar_module.CustomerAvatarError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    avatar_module.avatar_storage.store(account, data, detected)
+    try:
+        db.commit()
+        db.refresh(account)
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "customer.avatar.update_failed customer_id=%s error_type=%s",
+            account.id,
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Your avatar could not be saved right now.",
+        )
+    logger.info("customer.avatar.updated customer_id=%s bytes=%s", account.id, len(data))
+    return _customer_me_out(account)
+
+
+@router.delete("/auth/avatar", response_model=CustomerMeOut)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def delete_customer_avatar(
+    request: Request,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    _require_csrf(request, required=False)
+    account = _account(context)
+    avatar_module.avatar_storage.remove(account)
+    try:
+        db.commit()
+        db.refresh(account)
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "customer.avatar.delete_failed customer_id=%s error_type=%s",
+            account.id,
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Your avatar could not be removed right now.",
+        )
+    logger.info("customer.avatar.deleted customer_id=%s", account.id)
+    return _customer_me_out(account)
+
+
+@router.get("/auth/sessions", response_model=List[CustomerSessionOut])
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def list_customer_sessions(
+    request: Request,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    current_sid = context["session"].sid
+    rows = sessions.list_active_sessions(db, _account(context).id)
+    return [
+        CustomerSessionOut(
+            id=row.id,
+            created_at=row.created_at,
+            current=row.sid == current_sid,
+        )
+        for row in rows
+    ]
+
+
+@router.delete("/auth/sessions/{session_row_id}", response_model=CustomerMessageResponse)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def revoke_customer_session(
+    session_row_id: int,
+    request: Request,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    _require_csrf(request, required=False)
+    try:
+        count = sessions.revoke_session_by_id(
+            db,
+            _account(context).id,
+            session_row_id,
+            context["session"].sid,
+        )
+    except sessions.CustomerAuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    return CustomerMessageResponse(message="Session signed out.", revoked_sessions=count)
+
+
+@router.post("/auth/sessions/revoke-others", response_model=CustomerMessageResponse)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def revoke_other_customer_sessions(
+    request: Request,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    _require_csrf(request, required=False)
+    try:
+        count = sessions.revoke_other_sessions(
+            db, _account(context).id, context["session"].sid
+        )
+    except Exception as exc:
+        db.rollback()
+        logger.error(
+            "customer.sessions.revoke_others_failed customer_id=%s error_type=%s",
+            _account(context).id,
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Other sessions could not be signed out right now.",
+        )
+    message = (
+        f"Signed out {count} other session{'s' if count != 1 else ''}."
+        if count
+        else "No other active sessions were found."
+    )
+    return CustomerMessageResponse(message=message, revoked_sessions=count)
+
+
+@router.get("/auth/activity", response_model=List[CustomerActivityEventOut])
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def customer_account_activity(
+    request: Request,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    events = sessions.account_activity(
+        db, _account(context), context["session"].sid
+    )
+    return [CustomerActivityEventOut(**event) for event in events]
 
 
 # ---------------------------------------------------------------------------

@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Bell,
   BookOpen,
   Building2,
   CheckCircle2,
   ClipboardList,
+  Clock,
   FileText,
   LayoutDashboard,
   Loader2,
@@ -18,6 +20,8 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Trash2,
+  Upload,
   UserRound,
   XCircle,
 } from 'lucide-react';
@@ -28,9 +32,11 @@ import type {
   CompanyDetail,
   CompanyDirectory,
   CompanySummary,
+  CustomerActivityEvent,
   CustomerOrder,
   CustomerOrderSummary,
   CustomerRelationship,
+  CustomerSessionInfo,
   CustomerTheme,
 } from './types.ts';
 import {
@@ -959,6 +965,18 @@ export function SupportSection({
   );
 }
 
+function customerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'CU';
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
+const AVATAR_MAX_BYTES = 1024 * 1024;
+const AVATAR_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
 export function ProfileSettingsSection({ session }: { session: CustomerAuthSession }) {
   const state = useCustomerAuthState();
   const { theme, setTheme } = useTheme();
@@ -975,10 +993,72 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [avatarNotice, setAvatarNotice] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const [sessions, setSessions] = useState<CustomerSessionInfo[]>([]);
+  const [sessionsBusy, setSessionsBusy] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [sessionsNotice, setSessionsNotice] = useState<string | null>(null);
+  const [activity, setActivity] = useState<CustomerActivityEvent[]>([]);
+  const [activityError, setActivityError] = useState<string | null>(null);
 
   useEffect(() => {
     if (state.me?.full_name) setFullName(state.me.full_name);
   }, [state.me?.full_name]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    if (!state.me?.has_avatar) {
+      setAvatarUrl(null);
+      return;
+    }
+    void session
+      .loadAvatar()
+      .then((blob) => {
+        if (cancelled || !blob) return;
+        if (typeof URL.createObjectURL === 'function') {
+          objectUrl = URL.createObjectURL(blob);
+          setAvatarUrl(objectUrl);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAvatarUrl(null);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [session, state.me?.has_avatar, state.me?.avatar_updated_at]);
+
+  const refreshSessions = async () => {
+    try {
+      setSessions(await session.listSessions());
+      setSessionsError(null);
+    } catch (caught: unknown) {
+      setSessionsError(errorText(caught, 'Could not load your active sessions.'));
+    }
+  };
+
+  const refreshActivity = async () => {
+    try {
+      setActivity(await session.accountActivity());
+      setActivityError(null);
+    } catch (caught: unknown) {
+      setActivityError(errorText(caught, 'Could not load account activity.'));
+    }
+  };
+
+  useEffect(() => {
+    void refreshSessions();
+    void refreshActivity();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
 
   const saveProfile = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -994,6 +1074,47 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
       setError(errorText(caught, 'Could not update your profile.'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const chooseAvatar = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || avatarBusy) return;
+    setAvatarError(null);
+    setAvatarNotice(null);
+    if (!AVATAR_TYPES.has(file.type)) {
+      setAvatarError('Avatar must be a PNG, JPEG or WebP image.');
+      return;
+    }
+    if (file.size > AVATAR_MAX_BYTES) {
+      setAvatarError('Avatar must be 1 MiB or smaller.');
+      return;
+    }
+    setAvatarBusy(true);
+    try {
+      await session.uploadAvatar(file);
+      setAvatarNotice('Your avatar was saved.');
+    } catch (caught: unknown) {
+      setAvatarError(errorText(caught, 'Could not upload your avatar.'));
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const removeAvatar = async () => {
+    if (avatarBusy) return;
+    setAvatarError(null);
+    setAvatarNotice(null);
+    setAvatarBusy(true);
+    try {
+      await session.removeAvatar();
+      setAvatarUrl(null);
+      setAvatarNotice('Your avatar was removed. Your initials are shown instead.');
+    } catch (caught: unknown) {
+      setAvatarError(errorText(caught, 'Could not remove your avatar.'));
+    } finally {
+      setAvatarBusy(false);
     }
   };
 
@@ -1043,12 +1164,48 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
       setNewPassword('');
       setConfirmPassword('');
       setPasswordNotice(message || 'Your password was updated.');
+      await Promise.all([refreshSessions(), refreshActivity()]);
     } catch (caught: unknown) {
       setPasswordError(errorText(caught, 'Could not update your password.'));
     } finally {
       setPasswordBusy(false);
     }
   };
+
+  const revokeSession = async (sessionId: number) => {
+    if (sessionsBusy) return;
+    setSessionsBusy(true);
+    setSessionsError(null);
+    setSessionsNotice(null);
+    try {
+      const message = await session.revokeSession(sessionId);
+      setSessionsNotice(message || 'Session signed out.');
+      await Promise.all([refreshSessions(), refreshActivity()]);
+    } catch (caught: unknown) {
+      setSessionsError(errorText(caught, 'Could not sign out that session.'));
+    } finally {
+      setSessionsBusy(false);
+    }
+  };
+
+  const revokeOtherSessions = async () => {
+    if (sessionsBusy) return;
+    setSessionsBusy(true);
+    setSessionsError(null);
+    setSessionsNotice(null);
+    try {
+      const message = await session.revokeOtherSessions();
+      setSessionsNotice(message || 'Other sessions were signed out.');
+      await Promise.all([refreshSessions(), refreshActivity()]);
+    } catch (caught: unknown) {
+      setSessionsError(errorText(caught, 'Could not sign out other sessions.'));
+    } finally {
+      setSessionsBusy(false);
+    }
+  };
+
+  const hasAvatar = Boolean(state.me?.has_avatar);
+  const otherSessionCount = sessions.filter((item) => !item.current).length;
 
   return (
     <section className="space-y-3">
@@ -1057,14 +1214,78 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
           <UserRound className="h-4 w-4 shrink-0 text-brand-400" /> Profile and settings
         </h1>
         <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
-          Manage your display name, password and portal appearance. Profile changes and preferences
-          are saved to your backend account; your email address is read-only because it is your
-          sign-in and verification identity.
+          Manage your avatar, display name, password, active sessions and portal appearance.
+          Profile changes and preferences are saved to your backend account; your email address is
+          read-only because it is your sign-in and verification identity.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
           <form onSubmit={saveProfile} className="min-w-0 space-y-2 rounded-xl border border-ink-800 bg-ink-950/40 p-3">
             <h2 className="text-xs font-semibold text-ink-200">Profile</h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <div
+                className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-ink-700 bg-ink-900 text-sm font-semibold text-brand-200"
+                aria-label="Profile avatar preview"
+              >
+                {hasAvatar && avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt="Profile avatar"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span aria-label="Initials avatar">{customerInitials(fullName || state.me?.full_name || '')}</span>
+                )}
+              </div>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <input
+                  ref={avatarInputRef}
+                  id="customer-avatar-upload"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  aria-label="Upload avatar file"
+                  className="sr-only"
+                  onChange={(event) => void chooseAvatar(event)}
+                  disabled={avatarBusy}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => avatarInputRef.current?.click()}
+                    disabled={avatarBusy}
+                    className="sp-btn-secondary px-3 py-1.5 text-[10px]"
+                  >
+                    {avatarBusy ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Upload className="h-3 w-3" />
+                    )}
+                    {hasAvatar ? 'Replace avatar' : 'Upload avatar'}
+                  </button>
+                  {hasAvatar && (
+                    <button
+                      type="button"
+                      onClick={() => void removeAvatar()}
+                      disabled={avatarBusy}
+                      className="sp-btn-secondary px-3 py-1.5 text-[10px]"
+                    >
+                      <Trash2 className="h-3 w-3" /> Remove avatar
+                    </button>
+                  )}
+                </div>
+                <p className="text-[9px] leading-relaxed text-ink-500">
+                  PNG, JPEG or WebP, up to 1 MiB. Stored persistently on your backend account.
+                  Without an avatar your initials are shown.
+                </p>
+              </div>
+            </div>
+            {avatarError && (
+              <p role="alert" className="text-[10px] text-rose-300">
+                {avatarError}
+              </p>
+            )}
+            {avatarNotice && <p className="text-[10px] text-emerald-300">{avatarNotice}</p>}
+
             <label className="block text-[10px] text-ink-400" htmlFor="customer-profile-name">
               Full name
             </label>
@@ -1094,9 +1315,30 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
                 Email {state.me?.email_verified ? 'verified' : 'not verified'}
               </span>
               <span className="rounded-full border border-ink-700 bg-ink-900 px-2 py-0.5 text-[9px] text-ink-400">
-                Account authenticated
+                Status: {state.me?.account_status ?? (state.me?.is_active === false ? 'inactive' : 'active')}
+              </span>
+              <span className="rounded-full border border-ink-700 bg-ink-900 px-2 py-0.5 text-[9px] text-ink-400">
+                Identity: {state.me?.identity === 'customer' || !state.me?.identity ? 'Customer account' : state.me.identity}
               </span>
             </div>
+            <dl className="grid grid-cols-1 gap-1 rounded-xl border border-ink-800 bg-ink-900/30 p-2.5 text-[10px] text-ink-400 sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt>Account created</dt>
+                <dd className="break-words text-ink-300">
+                  {state.me?.created_at ? formatDateTime(state.me.created_at) : 'Not available'}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt>Email verified</dt>
+                <dd className="break-words text-ink-300">
+                  {state.me?.email_verified_at
+                    ? formatDateTime(state.me.email_verified_at)
+                    : state.me?.email_verified
+                      ? 'Verified'
+                      : 'Not verified'}
+                </dd>
+              </div>
+            </dl>
             {error && (
               <p role="alert" className="text-[10px] text-rose-300">
                 {error}
@@ -1173,10 +1415,106 @@ export function ProfileSettingsSection({ session }: { session: CustomerAuthSessi
               </h2>
               <ul className="mt-2 space-y-1 text-[10px] leading-relaxed text-ink-400">
                 <li>Account session and email verification are separate from company relationships.</li>
-                <li>Company customer codes are verified explicitly and saved by the backend.</li>
+                <li>Company customer codes are checked only by the backend and never displayed or auto-filled.</li>
                 <li>Admin/company staff tools are not available in the customer portal.</li>
               </ul>
             </div>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div className="min-w-0 space-y-2 rounded-xl border border-ink-800 bg-ink-950/40 p-3">
+            <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
+              <Clock className="h-3.5 w-3.5 text-brand-400" /> Active sessions
+            </h2>
+            <p className="text-[10px] leading-relaxed text-ink-500">
+              Devices currently signed in to your account. Signing out other sessions keeps this
+              device signed in.
+            </p>
+            {sessionsError && (
+              <p role="alert" className="text-[10px] text-rose-300">
+                {sessionsError}
+              </p>
+            )}
+            {sessions.length === 0 ? (
+              <p className="text-[10px] text-ink-500">No active session details available.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {sessions.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink-800 bg-ink-900/30 px-2.5 py-2 text-[10px]"
+                  >
+                    <div className="min-w-0">
+                      <div className="break-words text-ink-300">
+                        {item.current ? 'This device (current session)' : 'Signed-in session'}
+                      </div>
+                      <div className="break-words text-[9px] text-ink-500">
+                        {item.created_at ? formatDateTime(item.created_at) : 'Session active'}
+                      </div>
+                    </div>
+                    {item.current ? (
+                      <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[9px] text-emerald-300">
+                        Current
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void revokeSession(item.id)}
+                        disabled={sessionsBusy}
+                        className="sp-btn-secondary px-2.5 py-1 text-[9px]"
+                      >
+                        Sign out this session
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button
+              type="button"
+              onClick={() => void revokeOtherSessions()}
+              disabled={sessionsBusy || otherSessionCount === 0}
+              className="sp-btn-secondary px-3 py-1.5 text-[10px]"
+            >
+              <LogOut className="h-3 w-3" /> Sign out other sessions
+            </button>
+            {sessionsNotice && <p className="text-[10px] text-emerald-300">{sessionsNotice}</p>}
+          </div>
+
+          <div className="min-w-0 space-y-2 rounded-xl border border-ink-800 bg-ink-950/40 p-3">
+            <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
+              <Activity className="h-3.5 w-3.5 text-brand-400" /> Account activity
+            </h2>
+            <p className="text-[10px] leading-relaxed text-ink-500">
+              Recent safe account events. Tokens, passwords and private company data are never
+              included.
+            </p>
+            {activityError && (
+              <p role="alert" className="text-[10px] text-rose-300">
+                {activityError}
+              </p>
+            )}
+            {activity.length === 0 ? (
+              <p className="text-[10px] text-ink-500">No account activity available.</p>
+            ) : (
+              <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                {activity.map((event) => (
+                  <li
+                    key={event.id}
+                    className="min-w-0 rounded-lg border border-ink-800 bg-ink-900/30 px-2.5 py-2 text-[10px]"
+                  >
+                    <div className="break-words text-ink-300">{event.label}</div>
+                    {event.detail && (
+                      <div className="break-words text-[9px] text-ink-500">{event.detail}</div>
+                    )}
+                    <div className="break-words text-[9px] text-ink-600">
+                      {formatDateTime(event.created_at)}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
 

@@ -1098,9 +1098,29 @@ class CustomerMeOut(BaseModel):
     email: str
     full_name: str
     email_verified: bool
+    email_verified_at: Optional[datetime] = None
     returning_customer: bool = False
     theme_preference: Literal["dark", "light"] = "dark"
+    has_avatar: bool = False
+    avatar_updated_at: Optional[datetime] = None
+    is_active: bool = True
+    account_status: str = "active"
+    identity: str = "customer"
     created_at: Optional[datetime] = None
+
+
+class CustomerSessionOut(BaseModel):
+    id: int
+    created_at: Optional[datetime] = None
+    current: bool = False
+
+
+class CustomerActivityEventOut(BaseModel):
+    id: str
+    kind: str
+    label: str
+    detail: Optional[str] = None
+    created_at: datetime
 
 
 class CustomerProfileUpdateRequest(BaseModel):
@@ -1116,6 +1136,7 @@ class CustomerPasswordChangeRequest(BaseModel):
 class CustomerMessageResponse(BaseModel):
     message: str
     resend_cooldown_seconds: Optional[int] = None
+    revoked_sessions: int = 0
 
 
 class CustomerRegisterResponse(CustomerMessageResponse):

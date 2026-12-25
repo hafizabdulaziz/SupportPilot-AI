@@ -45,7 +45,10 @@ export function createCustomerApi(
   ): Promise<Response> {
     const headers = new Headers(init.headers);
     if (!headers.has('Accept')) headers.set('Accept', 'application/json');
-    if (init.body !== undefined && !headers.has('Content-Type')) {
+    const isFormBody =
+      typeof FormData !== 'undefined' && init.body instanceof FormData;
+    const isBlobBody = typeof Blob !== 'undefined' && init.body instanceof Blob;
+    if (init.body !== undefined && !isFormBody && !isBlobBody && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
     if (token) headers.set('Authorization', `Bearer ${token}`);
