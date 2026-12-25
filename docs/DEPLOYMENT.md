@@ -1,20 +1,175 @@
 # Deployment Guide
 
-Two supported topologies:
+Three supported topologies:
 
-**(A) Docker Compose (same origin, recommended for self-hosting)**
+**(A) Docker Compose (same origin, recommended for local/self-hosting)**
 `browser -> nginx frontend :8080 -> /api proxy -> FastAPI :8000 -> PostgreSQL`
 
-**(B) Separately deployed frontend and backend**
-`browser -> static frontend (VITE_API_BASE_URL=https://api.example.com, e.g. Vercel) -> FastAPI`
+**(B) Public serverless deployment (verified: Vercel frontend + Vercel backend + Neon + Gemini + SMTP)**
+`browser -> Vercel SPA + same-origin /api proxy -> Vercel FastAPI function -> Neon PostgreSQL`
+The frontend proxies `/api`, `/health` and `/health/*` to the backend so the
+browser sees a single HTTPS origin; the HttpOnly refresh cookie therefore stays
+first-party (`COOKIE_SAME_SITE=Lax`). See
+[Public production deployment (Vercel + Neon + Gemini)](#public-production-deployment-vercel--neon--gemini).
+
+**(C) Separately deployed frontend and backend**
+`browser -> static frontend (VITE_API_BASE_URL=https://api.example.com) -> FastAPI`
 with `CORS_ORIGINS` containing the exact frontend origin(s) and, for
 cross-site hosts, `COOKIE_SECURE=true` + `COOKIE_SAME_SITE=None`.
 
-In both cases terminate TLS at a reverse proxy in front of the stack.
+In all cases terminate TLS at the public edge. For the consolidated release
+checklist, operator handover, troubleshooting, security responsibilities and
+rollback runbook, see [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
-For the consolidated release checklist, operator handover, troubleshooting,
-security responsibilities and rollback runbook, see
-[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+## Public production deployment (Vercel + Neon + Gemini)
+
+This deployment was built and verified on 2026-12-26 using free-tier services
+only; no paid infrastructure or billing was activated.
+
+| Component | Public endpoint / configuration |
+|---|---|
+| Frontend | `https://supportpilot-ai-frontend.vercel.app` (Vercel project `hafizabdulazizs-projects/supportpilot-ai-frontend`, Root Directory `frontend`) |
+| Backend | `https://supportpilot-ai-backend.vercel.app` (Vercel project `hafizabdulazizs-projects/supportpilot-ai-backend`, Root Directory `backend`) |
+| Database | Neon PostgreSQL (pooled connection string), Alembic head `f5a6b7c8d9e0`, seeded demo catalogue/owners |
+| Public AI | Google Gemini through `LLM_PROVIDER=gemini` and backend-only `GEMINI_API_KEY` |
+| Email | Configured SMTP provider for real OTP delivery |
+
+### Frontend
+
+- Build command `npm ci && npm run build` (Vite), output `dist/`.
+- No `VITE_API_BASE_URL` is set. `frontend/vercel.json` rewrites
+  `/api/(.*)` to `https://supportpilot-ai-backend.vercel.app/api/$1`,
+  `/health` and `/health/(.*)` to the backend, and all other paths to
+  `/index.html` for SPA routing. Cookies are first-party; the Playwright
+  profile reload check passes through this proxy.
+- Baseline security headers and immutable hashed-asset caching are configured
+  in `frontend/vercel.json`.
+- Because of the same-origin proxy, `COOKIE_SAME_SITE=Lax` is kept (no
+  cross-site cookie relaxation) and backend `CORS_ORIGINS` contains the exact
+  production origin `https://supportpilot-ai-frontend.vercel.app`.
+- `vercel deploy --prod --yes --cwd frontend` is the deployment command once
+  authenticated with `vercel login`. Preview deployments have different
+  origins and need their own `CORS_ORIGINS` entry if tested cross-origin.
+
+### Backend
+
+- Vercel detects FastAPI natively from `backend/app/main.py` exposing `app`
+  (`.python-version` pins Python 3.12; `requirements.txt` installs
+  dependencies). `backend/vercel.json` sets a 60-second function duration and
+  excludes tests/docs/scripts/seed/db files. No rewrite is configured because
+  Vercel serves the original request path directly to FastAPI.
+- `backend/app/database.py` and `backend/migrations/env.py` normalize generic
+  `postgres://`/`postgresql://` URLs to `postgresql+psycopg2://` because
+  SQLAlchemy 2.1 otherwise selects psycopg v3 while the project ships
+  `psycopg2-binary`. Non-SQLite engines use `pool_pre_ping=True` and
+  `pool_recycle=300` for managed/serverless PostgreSQL.
+- Production environment variables are backend-only (never `VITE_*`, never
+  committed, never printed): `APP_ENV=production`, `SCHEMA_AUTO_CREATE=false`,
+  `LOG_FORMAT=json`, `DATABASE_URL` (Neon pooled URL), fresh generated
+  `JWT_SECRET`/`API_KEY`/`INTEGRATION_ENCRYPTION_KEY`/`N8N_WEBHOOK_SECRET`,
+  `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=Lax`,
+  `CORS_ORIGINS=https://supportpilot-ai-frontend.vercel.app`, auth rate-limit
+  settings, `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`,
+  `GEMINI_MODEL=gemini-3.5-flash-lite`, `EMBEDDING_PROVIDER=hashing`,
+  SMTP settings, `TRUST_PROXY_HEADERS=true` with the Vercel/private proxy CIDR
+  list, `RATE_LIMIT_REQUIRE_SHARED_STORAGE=false`,
+  `RATE_LIMIT_IN_MEMORY_FALLBACK=true`, and intentionally disabled
+  `N8N_WEBHOOK_URL`/`OLLAMA_BASE_URL` placeholders (`*.invalid`).
+- Deploy with `vercel deploy --prod --yes --cwd backend`; verify
+  `GET https://supportpilot-ai-backend.vercel.app/health/ready` returns
+  `{"status":"ready","database_status":"connected"}`.
+- The Neon database was migrated with `alembic upgrade head` (not
+  `create_all`) and seeded with the five demo companies, their persisted
+  owners, and ten demo customers using `seed_demo_data`/`seed_customer_demo.py`
+  semantics. Take a pre-migration backup before any future migration.
+
+### Public AI provider (Gemini)
+
+- `LLM_PROVIDER=gemini` selects `GeminiChatProvider`. `GEMINI_API_KEY` is
+  read only on the backend, is never logged or returned, and never appears in
+  the frontend bundle. `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite` with
+  fallback preferences; non-chat models are rejected and errors map to safe
+  generic messages.
+- Streaming uses Gemini's streaming endpoint and only treats a stream as
+  complete when a terminal finish reason is present; partial streams produce a
+  safe `llm_incomplete` event and are not persisted as completed assistant
+  turns.
+- Local Docker Compose keeps using the real local Ollama provider
+  (`llama3.2:3b`) by default; local `deploy/.env` normally has no
+  `LLM_PROVIDER`/`GEMINI_API_KEY`. The public Vercel backend has no dependency
+  on a laptop, Ollama, localhost, `127.0.0.1` or `host.docker.internal`.
+- `/api/ai/status` (staff-authenticated) reports the active provider/model or
+  a safe error code. Customer support metadata in the stream `done` event
+  reports the model that answered.
+
+### Production limitations and operator notes
+
+- **Rate limiting:** no shared Redis/Valkey store is provisioned on the free
+  plan; Vercel uses per-instance in-memory fixed-window limits. This is weaker
+  than a global store for multi-instance abuse protection; configure
+  `RATE_LIMIT_STORAGE_URI` and `RATE_LIMIT_REQUIRE_SHARED_STORAGE=true` on a
+  host with a shared store if stronger guarantees are needed.
+- **Staff knowledge storage:** Vercel's `/tmp/knowledge_storage` is ephemeral
+  per instance. Customer portal public AI uses the database catalogue/owner
+  rows and does not depend on staff knowledge files. Production staff
+  knowledge uploads would require durable object storage; the Vercel/serverless
+  request body limit (~4.5 MiB) is also below the 10 MiB knowledge upload
+  limit. Customer avatars are capped at 1 MiB and are stored in PostgreSQL.
+- **Avatar storage:** no paid object-storage bucket was provisioned. Avatars
+  are stored as binary columns on `customer_accounts`
+  (`avatar_data`, `avatar_content_type`, `avatar_updated_at`) in external
+  PostgreSQL, so they persist across redeploys/restarts. `AvatarStorage` is a
+  swappable interface if object storage is added later.
+- **SMTP:** the production backend uses the operator-provided SMTP credentials;
+  without them registration honestly returns `503`. Asynchronous bounces are
+  not delivery guarantees.
+- **No push/deploy webhook:** deployment was performed explicitly with the
+  Vercel CLI; no GitHub push or automatic Vercel Git deployment was configured.
+
+### Verified public evidence (2026-12-26)
+
+The following were exercised against `https://supportpilot-ai-frontend.vercel.app`
+with the public Vercel backend and Neon database through real browser/service
+checks (`public-verify.mjs`, log stored outside the repo; final summary
+`61/61 checks passed; failed=no`):
+
+- `/health/live`, `/health` and `/health/ready` return healthy/ready with
+  `database_status: connected`; `/api/customer/*` unauthenticated requests are
+  rejected with `401`.
+- A brand-new customer registered through the public UI, received a real SMTP
+  OTP email (retrieved from the operator's mailbox via IMAP), verified the
+  email, and signed in with a persistent session; a full page reload restored
+  the session through the same-origin proxy refresh cookie.
+- Profile/settings showed read-only email, `Email verified`, `Status: active`,
+  `Identity: Customer account` and account creation date; initials fallback,
+  avatar upload, external-DB persistence, replacement, removal, theme
+  persistence and restoration after reload all passed.
+- New account My Companies started empty; browsing Brandora Group and holding
+  general support created no relationship. Brandora detail showed persisted
+  owner `Daniyal Farooq` (`Founder & Managing Partner`), `Logo Design`,
+  `Logo Essentials` and `$179`; no verification code was displayed.
+- Public Gemini answers (stream `done` event reported
+  `model=gemini-3.5-flash-lite intent=general`): owner question -> `The owner
+  and founder of Brandora Group is Daniyal Farooq (Founder & Managing
+  Partner).`; pricing -> `The Logo Essentials package costs USD 179.00.` with
+  no verification warnings or repeated code prompts. (An earlier run also
+  observed a transient provider-unavailable event for one back-to-back call;
+  the retried public verification run passed all 61 checks.)
+- Purchase-specific support without verification returned
+  `payment_verification_required` with `verified=false` and no code exposed; a
+  wrong customer code returned the generic `404` and created no relationship.
+- Authenticated public customer Dashboard, Discover, My Companies, Profile,
+  Support, company detail and support drawer had no horizontal overflow at
+  360px and 390px; public login/register/staff-login screens passed at 360,
+  390 and 1280px. Local full audit covers 320/360/375/390/414/430/768/1280/1440
+  with 295/295 checks and no overflow issues.
+
+Local regression evidence: backend `448 passed, 11 skipped`; focused backend
+recheck after database URL normalization (`test_production_readiness`,
+`test_migration`, `test_llm_provider`, `test_customer_platform`) `119 passed`;
+browser E2E regression `68/68` checks passed; responsive audit `295/295`
+passed; frontend `npm run test:all` (94 node tests + 65 component tests) and
+`npm run build` passed after final changes.
 
 ## Docker Compose
 
@@ -180,14 +335,20 @@ manager and rotate it according to your onboarding policy. Then invite
 employees from Team Management (owner/admin create a single-use expiring access
 link and share it out of band; invitees register or sign in and accept).
 
-Conversational AI answers require a reachable Ollama runtime
-(`OLLAMA_BASE_URL`) with at least one installed chat model; the backend picks
+Conversational AI answers require a reachable chat provider selected by
+`LLM_PROVIDER` (default `ollama`). For Ollama (`LLM_PROVIDER=ollama`), set
+`OLLAMA_BASE_URL` with at least one installed chat model; the backend picks
 the strongest practical installed model at runtime (`LLM_MODEL` /
 `LLM_MODEL_PREFERENCES` / `LLM_MAX_PARAMETERS_B`) and reports availability at
-`GET /api/ai/status`. No model is downloaded automatically. Optional SearXNG
-web search is off unless `WEB_SEARCH_PROVIDER=searxng` and `SEARXNG_BASE_URL`
-are set; `/web <query>` then uses it explicitly. See
-`backend/docs/AGENT_PLATFORM.md` and `backend/.env.example`.
+`GET /api/ai/status`. No model is downloaded automatically. For a public
+deployment without a local runtime, set `LLM_PROVIDER=gemini`,
+`GEMINI_API_KEY` (backend-only), and optionally `GEMINI_MODEL` /
+`GEMINI_MODEL_PREFERENCES`; see
+[Public production deployment (Vercel + Neon + Gemini)](#public-production-deployment-vercel--neon--gemini).
+Local Compose remains on real Ollama. Optional SearXNG web search is off unless
+`WEB_SEARCH_PROVIDER=searxng` and `SEARXNG_BASE_URL` are set; `/web <query>`
+then uses it explicitly. See `backend/docs/AGENT_PLATFORM.md` and
+`backend/.env.example`.
 
 ### Customer portal
 
@@ -307,93 +468,37 @@ The production frontend Dockerfile builds with `node:22.22.3-alpine`, matching
 CI and the Vite/Vitest/jsdom toolchain requirements. Node `22.22.2+` is required
 for a manual/local install of the current frontend dependencies.
 
-### Vercel frontend deployment
+### Vercel deployment notes
 
-`frontend/vercel.json` is committed for a static Vercel deployment of the SPA.
-It selects the Vite framework, runs `npm ci` and `npm run build`, publishes
-`dist/`, rewrites client-side routes to `/index.html`, caches hashed assets
-immutably and adds the same baseline security headers as the nginx image.
+The committed `frontend/vercel.json` and `backend/vercel.json` are the exact
+configuration used for the verified public deployment described in
+[Public production deployment (Vercel + Neon + Gemini)](#public-production-deployment-vercel--neon--gemini).
+Key points:
 
-1. Create/import the Vercel project with **Root Directory** set to
-   `frontend` (do not point it at the repository root; the backend is not a
-   Vercel function).
-2. Set the public build-time environment variable `VITE_API_BASE_URL` for
-   Preview and Production to the absolute HTTPS backend origin, for example
-   `https://api.example.com` (no trailing slash). Changing it requires a new
-   deployment. Never add backend secrets, API keys, JWTs, SMTP credentials or
-   database URLs to `VITE_*` variables; they are public in the browser bundle.
-3. The backend must be publicly reachable over HTTPS and is an external
-   dependency: Python/FastAPI with `APP_ENV=production`, managed PostgreSQL 16
-   migrated with `alembic upgrade head`, a reachable Ollama runtime with an
-   installed chat model (`OLLAMA_BASE_URL`), SMTP credentials for customer OTP
-   registration, and optional n8n/Redis if those features are enabled.
-4. Add the exact Vercel frontend origin(s) to backend `CORS_ORIGINS`, for
-   example `https://support.example.com` and each preview origin that will be
-   tested. Production rejects `*`. Vercel preview hostnames contain a unique
-   deployment suffix; either add the exact preview origin for the test
-   deployment or use a stable branch alias/custom domain. Keep the list updated
-   when preview URLs change.
-5. Because the Vercel frontend and API are on different sites, refresh cookies
-   must be allowed cross-site: set `COOKIE_SECURE=true` and
-   `COOKIE_SAME_SITE=None` on the backend (the backend validates that
-   SameSite=None requires Secure). Same-origin Compose deployments keep the
-   safer `Lax` default. The frontend sends credentials and the refresh endpoint
-   requires an `Origin` header matching `CORS_ORIGINS`, so the public frontend
-   origin must be exact (scheme + host + port).
-6. Configure `TRUST_PROXY_HEADERS=true` and the real proxy CIDR in
-   `TRUSTED_PROXY_IPS` when the backend sits behind its own TLS proxy/load
-   balancer; never trust arbitrary forwarded headers.
-
-Local preflight before deploying (operator-run, after Vercel CLI authentication):
-
-```bash
-cd frontend
-vercel pull --yes --environment=preview
-# ensure VITE_API_BASE_URL is set for the Preview environment
-npm run build          # or: vercel build --yes
-vercel deploy --prebuilt   # optional manual preview deployment
-```
-
-No Vercel deployment is performed automatically by this repository. Preview
-testing is only meaningful once the external HTTPS backend, PostgreSQL,
-Ollama and SMTP dependencies above are provisioned and configured with the
-preview origin.
-
-#### Vercel readiness status and constraints (verified locally 2026-12-25)
-
-- **What is Vercel-ready:** the static React SPA build and
-  `frontend/vercel.json` (Vite build, SPA rewrite, cache/security headers).
-  `npm run build` succeeds locally, including the backend-backed customer
-  greeting, profile/settings, theme and password-change UI.
-- **What Vercel does not host:** the FastAPI backend, PostgreSQL 16, Ollama,
-  SMTP delivery and optional n8n/Redis. These are external services that must
-  be provisioned and reachable over the network from the backend. Vercel is
-  not a backend function in this repository.
-- **Local Ollama is not reachable from Vercel:** the verified local runtime
-  uses Ollama on the developer machine (`http://127.0.0.1:11434`, or
-  `http://host.docker.internal:11434` from the Compose backend container) with
-  `llama3.2:3b`. A Vercel-hosted SPA cannot call that loopback/host address;
-  the public backend must run where it can reach Ollama (or a separately
-  provisioned inference endpoint configured through `OLLAMA_BASE_URL`). Do not
-  expose Ollama directly to the public internet or put its URL in `VITE_*`.
-- **Database:** the external PostgreSQL 16 database must be backed up and
-  migrated with `alembic upgrade head` to head `c1d2e3f4a5b6` (which adds
-  `customer_accounts.returning_customer` and `theme_preference` and backfills
-  existing accounts) before the backend starts. `/health/ready` returns `503`
-  until the recorded revision matches head.
-- **SMTP:** customer registration and email verification need working SMTP
-  credentials on the backend; without them registration returns an honest
-  `503`. The Vercel build must never contain SMTP or backend secrets.
-- **Cross-site auth:** set `VITE_API_BASE_URL` to the public HTTPS backend
-  origin, add the exact Vercel preview/production origins to `CORS_ORIGINS`,
-  and set `COOKIE_SECURE=true` + `COOKIE_SAME_SITE=None` so refresh cookies
-  work cross-site. Preview hostnames change per deployment unless a stable
-  alias or custom domain is used.
-- **Verification boundary:** local verification covers the Compose stack with
-  local Ollama, a real local PostgreSQL migration and API/service checks. No
-  Vercel preview or production deployment, no push and no remote browser
-  testing were performed; live Vercel preview testing still requires operator
-  authorization and the external services above.
+- **Frontend** Root Directory is `frontend`. It builds with Vite and proxies
+  `/api`, `/health` and `/health/*` to `https://supportpilot-ai-backend.vercel.app`
+  via `rewrites`; `VITE_API_BASE_URL` is omitted so the SPA uses the same-origin
+  proxy. Never put backend secrets in `VITE_*` values (they are public).
+- **Backend** Root Directory is `backend`; Vercel detects the FastAPI app in
+  `app/main.py` and runs it as a serverless function (maxDuration 60s). It
+  normalizes generic PostgreSQL URLs to `psycopg2` and uses pool pre-ping for
+  Neon. Production env vars (database URL, JWT/API/integration keys, SMTP,
+  Gemini key) are configured in the Vercel project, never in the repo.
+- **Database** must be migrated to Alembic head `f5a6b7c8d9e0`; `/health/ready`
+  returns `503` until the revision matches. Current head migrations include
+  company owners (`d2e3f4a5b6c7`), company-scoped support conversations
+  (`d3e4f5a6b7c8`), customer avatar fields (`e4f5a6b7c8d9`) and the idempotent
+  demo-owner backfill (`f5a6b7c8d9e0`).
+- **Same-origin vs cross-site:** the verified setup uses the frontend proxy so
+  cookies are first-party with `COOKIE_SECURE=true`,
+  `COOKIE_SAME_SITE=Lax` and exact `CORS_ORIGINS`. If you instead set
+  `VITE_API_BASE_URL` to a different backend host and call it cross-site, set
+  `COOKIE_SAME_SITE=None` and add the exact frontend origin to `CORS_ORIGINS`
+  (preview hostnames are unique per deployment).
+- **Deploy commands** (operator-run after `vercel login`):
+  `vercel deploy --prod --yes --cwd backend` and
+  `vercel deploy --prod --yes --cwd frontend`. No automatic Git deployment or
+  push is configured.
 
 ## HTTPS and reverse proxy
 
@@ -414,10 +519,14 @@ Minimal proxy requirements: forward `Host`, `X-Forwarded-For` (overwritten),
 `CORS_ORIGINS` is a comma-separated allow-list (no wildcard with credentials).
 Same-origin deployments still need the public origin listed for browser
 preflights when the proxy changes origins; include every real frontend origin.
-For cross-site frontend/backend hosts (including Vercel) also set
-`COOKIE_SECURE=true` and `COOKIE_SAME_SITE=None` so the HttpOnly refresh cookie
-is accepted by the browser; the allow-list must still contain the exact
-frontend origin because refresh requests require a matching `Origin`.
+The verified Vercel deployment proxies `/api` through the frontend origin, so
+cookies stay first-party (`COOKIE_SECURE=true`, `COOKIE_SAME_SITE=Lax`) and the
+exact frontend origin is still listed in `CORS_ORIGINS` for origin checks.
+For genuinely cross-site frontend/backend hosts (for example `VITE_API_BASE_URL`
+pointing to a separate API origin) also set `COOKIE_SAME_SITE=None` so the
+HttpOnly refresh cookie is accepted by the browser; the allow-list must still
+contain the exact frontend origin because refresh requests require a matching
+`Origin`.
 
 ## Health checks
 
@@ -488,26 +597,32 @@ troubleshooting table and remaining operator/authorization items.
 ## Known limitations
 
 - No automatic deployment, TLS provisioning or backup scheduling is included;
-  those remain operator actions.
-- The compose stack is production-like for local use; a real deployment needs
-  a TLS proxy, off-host backups and a pinned image registry strategy.
+  those remain operator actions. Deployments are explicit CLI commands.
+- The compose stack is production-like for local use; a real self-hosted
+  deployment needs a TLS proxy, off-host backups and a pinned image registry
+  strategy.
 - n8n and Ollama are external service boundaries (not Compose services in this
   repository); attach them to the Compose network with the expected hostnames
-  or configure real reachable URLs.
-- Local final-phase verification covers disposable PostgreSQL 16, Redis 7,
-  loopback signed webhooks, a disposable n8n container and local Ollama
-  `/api/tags` connectivity. External production services, real webhook
-  destinations, live Ollama embedding generation and remote GitHub Actions
-  execution must be verified by the operator after authorization.
-- Vercel static hosting requires the external public HTTPS backend,
-  PostgreSQL, Ollama and SMTP dependencies above. No Vercel preview or
-  production deployment was performed during the final audit; `frontend/vercel.json`
-  and the required variable/origin settings are prepared for that step.
+  or configure real reachable URLs. The public Vercel backend intentionally
+  points `N8N_WEBHOOK_URL`/`OLLAMA_BASE_URL` at `*.invalid` placeholders and
+  uses Gemini instead.
+- The public Vercel deployment has no shared Redis/Valkey rate-limit store
+  (per-instance in-memory limits), no durable object storage for staff
+  knowledge files (`/tmp/knowledge_storage` is ephemeral; serverless body
+  limit ~4.5 MiB), and no paid avatar bucket (avatar bytes are persisted in
+  Neon PostgreSQL). Customer support/discovery do not depend on staff
+  knowledge files.
+- Local verification covers the Compose stack with local Ollama, disposable
+  PostgreSQL 16/Redis 7 and browser E2E; public verification covers the
+  Vercel/Neon/Gemini/SMTP path through the same-origin frontend proxy.
+  GitHub push, automatic Vercel Git deployment, live n8n workflow execution and
+  real webhook destinations remain operator/manual steps.
 - Customer support and discovery are bounded and honest under AI failure:
   broad catalogue overviews are answered deterministically from persisted rows
-  (bounded at 7,200 characters), model streams require Ollama's terminal `done`
-  signal, incomplete streams produce `llm_incomplete` without persisting an
-  assistant turn, and discovery falls back to persisted catalogue matches with
-  `model: "rules"` when the model is unavailable. Cold CPU model loading can
-  still be slow; the backend keeps a 70s model bound and the browser allows
-  80s for ordinary/discovery requests and 85s total / 75s idle for streaming.
+  (bounded at 7,200 characters), model streams require the provider's terminal
+  completion signal (Ollama `done` / Gemini finish reason), incomplete streams
+  produce `llm_incomplete` without persisting an assistant turn, and discovery
+  falls back to persisted catalogue matches with `model: "rules"` when the
+  model is unavailable. Local cold CPU model loading can still be slow; the
+  backend keeps a 70s model bound and the browser allows 80s for
+  ordinary/discovery requests and 85s total / 75s idle for streaming.

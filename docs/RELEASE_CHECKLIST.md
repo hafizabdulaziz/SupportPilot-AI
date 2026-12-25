@@ -1,6 +1,20 @@
 # SupportPilot-AI Release Checklist & Operator Handover
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
+
+> **Public production deployment update (2026-12-26):** the project is now
+> deployed and verified on Vercel (frontend SPA with same-origin `/api` proxy
+> + FastAPI backend serverless function), Neon PostgreSQL at Alembic head
+> `f5a6b7c8d9e0`, Google Gemini (`LLM_PROVIDER=gemini`, backend-only key) and
+> real SMTP. Public URLs:
+> `https://supportpilot-ai-frontend.vercel.app` and
+> `https://supportpilot-ai-backend.vercel.app`. See
+> [DEPLOYMENT.md](DEPLOYMENT.md#public-production-deployment-vercel--neon--gemini)
+> for the current architecture, env vars, verification evidence and remaining
+> limitations. Earlier date-stamped notes below describe the local Compose
+> audit and are retained as historical evidence; where they state that no
+> Vercel deployment exists or cite an older migration head, this update
+> supersedes them.
 
 This is the single consolidated checklist for releasing and operating
 SupportPilot-AI. It describes what is verified locally, what requires operator
@@ -9,24 +23,23 @@ security/deployment references it links to.
 
 ## Release status summary
 
-**Verdict: READY FOR VERCEL PREVIEW TESTING, WITH DOCUMENTED EXTERNAL DEPENDENCIES**
+**Verdict: DEPLOYED AND VERIFIED PUBLICLY (Vercel + Neon + Gemini + SMTP), WITH DOCUMENTED LIMITATIONS**
 
 - Application code, migrations, security controls, frontend build/tests,
-  backend tests, real local Ollama customer AI paths, backups and the local
-  Docker runtime are verified locally.
-- A production-like Docker Compose stack was built and exercised end-to-end
-  against disposable PostgreSQL 16, Redis 7 and local Docker volumes, then
-  fully removed.
-- Vercel preview testing requires operator-owned external infrastructure and
-  authorization: a public HTTPS backend, managed PostgreSQL 16, a reachable
-  Ollama runtime (or another configured inference service), SMTP for customer
-  OTP, DNS/domains and explicit deployment approval.
-- Conditions for production release also include off-host backup scheduling,
-  monitoring, human visual sign-off and explicit authorization to run remote
-  GitHub Actions.
-- No real deployment, GitHub push, external webhook call, model download or
-  production-data migration was performed; no Vercel preview or production
-  deployment has been run.
+  backend `448 passed, 11 skipped`, browser E2E `68/68`, responsive audit
+  `295/295`, real local Ollama customer AI paths, backups and the local Docker
+  runtime are verified locally.
+- Public production is verified end-to-end on Vercel + Neon + Gemini + SMTP:
+  backend `/health`, `/health/live`, `/health/ready` ready with database
+  connected; real registration + SMTP OTP + verification + session reload via
+  the same-origin proxy; profile/avatar/theme persistence; Brandora owner and
+  pricing answers from persisted data via Gemini with no relationship created;
+  purchase-specific verification gating; mobile overflow checks on public
+  pages. Details and remaining limitations (no shared Redis rate-limit store,
+  ephemeral staff knowledge `/tmp` storage, no paid avatar bucket) are in
+  DEPLOYMENT.md.
+- No GitHub push or automatic Vercel Git deployment was performed; deployments
+  were explicit Vercel CLI commands.
 
 Status labels used below:
 
