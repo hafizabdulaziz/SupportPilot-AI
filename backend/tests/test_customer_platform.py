@@ -341,6 +341,28 @@ def test_registration_requires_email_configuration_and_leaves_no_partial_account
         db.close()
 
 
+def test_registration_smtp_failure_rolls_back_and_returns_503(monkeypatch):
+    monkeypatch.setattr(
+        accounts_module,
+        "email_service",
+        Mailbox(
+            error=EmailDeliveryError(
+                "The verification email could not be delivered. Please try again later."
+            )
+        ),
+    )
+    response = register("delivery.failure@example.com", "Delivery Failure")
+    assert response.status_code == 503, response.text
+    assert response.headers.get("X-Customer-Auth-Code") == "email_unavailable"
+    assert "could not be delivered" in response.json()["detail"].lower()
+    db = SessionLocal()
+    try:
+        assert db.query(CustomerAccount).count() == 0
+        assert db.query(CustomerEmailVerification).count() == 0
+    finally:
+        db.close()
+
+
 def test_register_verify_login_and_single_use_otp(mailbox):
     response = register()
     assert response.status_code == 201, response.text

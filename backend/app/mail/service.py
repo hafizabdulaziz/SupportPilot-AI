@@ -3,17 +3,22 @@
 The deployment owner supplies SMTP settings through environment variables.
 There is no paid provider and no mock fallback: if SMTP is missing the caller
 receives :class:`EmailNotConfiguredError` and the API reports it clearly.
+
+SMTP submission is not a delivery guarantee: a server can accept a message
+and later bounce it asynchronously (for example when the recipient mailbox
+does not exist). Only synchronous SMTP failures are reported by this layer.
 """
 
 from __future__ import annotations
 
 import logging
 import smtplib
+import ssl
 from dataclasses import dataclass
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.utils import formataddr
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 from html import escape
 from typing import Optional, Tuple
 
@@ -55,7 +60,32 @@ def _build_mime(
     # From: SupportPilot <configured-sender@example.com>
     mime["From"] = formataddr((SENDER_DISPLAY_NAME, sender))
     mime["To"] = recipient
+    # RFC 5322 originator headers. Missing Date/Message-ID headers make
+    # automated messages look malformed and can trigger spam filtering.
+    mime["Date"] = formatdate(localtime=False)
+    sender_address = parseaddr(sender)[1] or sender
+    sender_domain = (
+        sender_address.rsplit("@", 1)[1] if "@" in sender_address else None
+    )
+    mime["Message-ID"] = make_msgid(domain=sender_domain)
     return mime
+
+
+def _smtp_password_for(config: Settings) -> str:
+    """Returns the SMTP password in the form the provider expects.
+
+    Gmail displays App Passwords as four groups of four characters separated
+    by spaces. Google accepts either form, but normalizing the displayed spaces
+    for Gmail avoids providers/proxies that reject whitespace in AUTH secrets.
+    Other providers keep their password byte-for-byte.
+    """
+    password = config.smtp_password or ""
+    host = (config.smtp_host or "").strip().lower()
+    if host == "smtp.gmail.com" and " " in password:
+        compact = password.replace(" ", "")
+        if len(compact) == 16 and compact.isalnum():
+            return compact
+    return password
 
 
 def _clean_name(full_name: Optional[str]) -> str:
@@ -176,33 +206,48 @@ class EmailService:
         host = self.config.smtp_host.strip()
         port = int(self.config.smtp_port)
         timeout = float(self.config.smtp_timeout_seconds)
+        password = _smtp_password_for(self.config)
+        client = None
         try:
             if self.config.smtp_use_ssl:
                 client = smtplib.SMTP_SSL(host, port, timeout=timeout)
             else:
                 client = smtplib.SMTP(host, port, timeout=timeout)
-            try:
-                if self.config.smtp_use_tls and not self.config.smtp_use_ssl:
-                    client.starttls()
-                if self.config.smtp_username:
-                    client.login(
-                        self.config.smtp_username, self.config.smtp_password
-                    )
-                client.sendmail(
-                    sender, [recipient], mime.as_string()
-                )
-            finally:
-                try:
-                    client.quit()
-                except smtplib.SMTPException:
-                    client.close()
+            if self.config.smtp_use_tls and not self.config.smtp_use_ssl:
+                client.starttls(context=ssl.create_default_context())
+            if self.config.smtp_username:
+                client.login(self.config.smtp_username, password)
+            refused = client.sendmail(sender, [recipient], mime.as_string())
+            if refused:
+                # Some servers return refused recipients instead of raising.
+                # Never report submission success when any recipient failed.
+                raise smtplib.SMTPRecipientsRefused(refused)
         except (smtplib.SMTPException, OSError) as exc:
-            # Never log credentials, the OTP or the upstream response body.
-            logger.error("email.delivery.failed error=%s", type(exc).__name__)
+            # Never log credentials, the OTP, recipient address or upstream body.
+            smtp_code = getattr(exc, "smtp_code", None)
+            logger.error(
+                "email.delivery.failed error=%s smtp_code=%s",
+                type(exc).__name__,
+                smtp_code if isinstance(smtp_code, int) else "none",
+            )
             raise EmailDeliveryError(
                 "The verification email could not be delivered. Please try again later."
             ) from exc
-        logger.info("email.delivery.sent")
+        finally:
+            if client is not None:
+                try:
+                    client.quit()
+                except (smtplib.SMTPException, OSError):
+                    # The message was already accepted or the failure was
+                    # already reported; a broken QUIT must not mask either.
+                    try:
+                        client.close()
+                    except OSError:
+                        pass
+        # The SMTP server accepted the message for delivery. This is not proof
+        # that it reached the recipient's inbox; asynchronous bounces happen
+        # after this function returns.
+        logger.info("email.delivery.accepted")
 
     def send_verification_code(
         self,

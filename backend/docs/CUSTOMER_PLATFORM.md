@@ -101,7 +101,15 @@ Operator setup for a real SMTP provider:
    `SMTP_USE_SSL=false`); implicit TLS is usually port 465
    (`SMTP_USE_SSL=true`). `SMTP_USE_SSL` takes precedence if both are set.
 5. Start the backend, register a customer and confirm the OTP email arrives.
-   Until then, registration returns an honest `503` configuration error.
+   Registration returns an honest `503` when SMTP is unconfigured or rejects
+   the message synchronously. A successful log line is
+   `email.delivery.accepted`: it means the SMTP server accepted the message for
+   delivery, not that the recipient's mailbox accepted it. Asynchronous bounces
+   (for example a non-existent recipient address, or a full mailbox) are sent
+   to the sender mailbox; check the recipient address and bounce notices if no
+   email appears. Failed synchronous sends log `email.delivery.failed` with the
+   exception type and SMTP response code only; no credentials, recipient
+   address, upstream body or OTP values are logged.
 
 ### Local email testing with Mailpit
 

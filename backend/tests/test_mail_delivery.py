@@ -11,7 +11,9 @@ success when SMTP settings are missing.
 
 from __future__ import annotations
 
+import logging
 import os
+import smtplib
 from email.parser import Parser
 from email.utils import parseaddr
 
@@ -124,7 +126,7 @@ def test_from_header_uses_supportpilot_display_name_and_preserves_sender_address
     assert address == "billing@support.example"
 
 
-def test_smtp_send_uses_centralized_sender_header(monkeypatch):
+def test_smtp_send_uses_centralized_sender_header(monkeypatch, caplog):
     captured = {}
 
     class FakeSMTP:
@@ -132,8 +134,9 @@ def test_smtp_send_uses_centralized_sender_header(monkeypatch):
             captured["host"] = host
             captured["port"] = port
 
-        def starttls(self):
+        def starttls(self, context=None):
             captured["starttls"] = True
+            captured["tls_context"] = context
 
         def login(self, username, password):
             captured["login"] = username
@@ -142,6 +145,7 @@ def test_smtp_send_uses_centralized_sender_header(monkeypatch):
             captured["envelope_sender"] = sender
             captured["recipients"] = recipients
             captured["message"] = message
+            return {}
 
         def quit(self):
             captured["quit"] = True
@@ -161,16 +165,263 @@ def test_smtp_send_uses_centralized_sender_header(monkeypatch):
             smtp_use_ssl=False,
         )
     )
-    service.send(
-        EmailMessage(to="customer@example.com", subject="Subject", text="Body")
-    )
+    with caplog.at_level(logging.INFO):
+        service.send(
+            EmailMessage(to="customer@example.com", subject="Subject", text="Body")
+        )
 
     parsed = Parser().parsestr(captured["message"])
     assert parseaddr(parsed["From"]) == ("SupportPilot", "support@example.com")
     assert captured["envelope_sender"] == "support@example.com"
     assert captured["recipients"] == ["customer@example.com"]
     assert captured["starttls"] is True
+    assert captured["tls_context"] is not None
     assert captured["quit"] is True
+    assert parsed["Date"]
+    assert parsed["Message-ID"].endswith("@example.com>")
+    # SMTP acceptance is logged honestly, not as guaranteed delivery.
+    assert "email.delivery.accepted" in caplog.text
+    assert "email.delivery.sent" not in caplog.text
+    assert "smtp-pass" not in caplog.text
+
+
+def test_smtp_authentication_failure_is_safe_and_redacts_secrets(monkeypatch, caplog):
+    captured = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            pass
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, username, password):
+            raise smtplib.SMTPAuthenticationError(535, b"5.7.8 auth failed")
+
+        def quit(self):
+            captured["quit"] = True
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("app.mail.service.smtplib.SMTP", FakeSMTP)
+    service = EmailService(
+        Settings(
+            smtp_host="smtp.example.com",
+            smtp_username="smtp-user",
+            smtp_password="smtp-pass",
+            smtp_from_email="support@example.com",
+        )
+    )
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(EmailDeliveryError) as excinfo:
+            service.send(
+                EmailMessage(
+                    to="customer@example.com",
+                    subject="Subject",
+                    text="OTP 123456",
+                )
+            )
+
+    assert "could not be delivered" in str(excinfo.value)
+    assert "email.delivery.failed error=SMTPAuthenticationError" in caplog.text
+    assert "email.delivery.accepted" not in caplog.text
+    assert captured["quit"] is True
+    for secret in ("smtp-user", "smtp-pass", "123456", "5.7.8"):
+        assert secret not in caplog.text
+        assert secret not in str(excinfo.value)
+
+
+def test_smtp_connection_failure_is_reported_without_upstream_details(
+    monkeypatch, caplog
+):
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            raise OSError("connection refused to smtp.example.com")
+
+    monkeypatch.setattr("app.mail.service.smtplib.SMTP", FakeSMTP)
+    service = EmailService(
+        Settings(
+            smtp_host="smtp.example.com",
+            smtp_from_email="support@example.com",
+        )
+    )
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(EmailDeliveryError) as excinfo:
+            service.send(
+                EmailMessage(to="customer@example.com", subject="Subject", text="Body")
+            )
+
+    assert "could not be delivered" in str(excinfo.value)
+    assert "email.delivery.failed error=OSError" in caplog.text
+    assert "connection refused" not in str(excinfo.value)
+    assert "connection refused" not in caplog.text
+
+
+def test_smtp_refused_recipient_is_not_logged_as_accepted(monkeypatch, caplog):
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            pass
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, username, password):
+            pass
+
+        def sendmail(self, sender, recipients, message):
+            return {"customer@example.com": (550, b"5.1.1 no such user")}
+
+        def quit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("app.mail.service.smtplib.SMTP", FakeSMTP)
+    service = EmailService(
+        Settings(
+            smtp_host="smtp.example.com",
+            smtp_from_email="support@example.com",
+        )
+    )
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(EmailDeliveryError) as excinfo:
+            service.send(
+                EmailMessage(to="customer@example.com", subject="Subject", text="Body")
+            )
+
+    assert "could not be delivered" in str(excinfo.value)
+    assert "email.delivery.failed error=SMTPRecipientsRefused" in caplog.text
+    assert "email.delivery.accepted" not in caplog.text
+    assert "5.1.1" not in caplog.text
+
+
+def test_gmail_app_password_spaces_are_normalized_before_authentication(
+    monkeypatch, caplog
+):
+    captured = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            captured["host"] = host
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, username, password):
+            captured["password"] = password
+
+        def sendmail(self, sender, recipients, message):
+            return {}
+
+        def quit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("app.mail.service.smtplib.SMTP", FakeSMTP)
+    service = EmailService(
+        Settings(
+            smtp_host="smtp.gmail.com",
+            smtp_port=587,
+            smtp_username="sender@gmail.com",
+            smtp_password="abcd efgh ijkl mnop",
+            smtp_from_email="sender@gmail.com",
+            smtp_use_tls=True,
+            smtp_use_ssl=False,
+        )
+    )
+    with caplog.at_level(logging.INFO):
+        service.send(
+            EmailMessage(to="customer@example.com", subject="Subject", text="Body")
+        )
+
+    assert captured["host"] == "smtp.gmail.com"
+    assert captured["password"] == "abcdefghijklmnop"
+    assert "email.delivery.accepted" in caplog.text
+    assert "abcdefghijklmnop" not in caplog.text
+
+
+def test_non_gmail_password_with_spaces_is_preserved(monkeypatch):
+    captured = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            pass
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, username, password):
+            captured["password"] = password
+
+        def sendmail(self, sender, recipients, message):
+            return {}
+
+        def quit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("app.mail.service.smtplib.SMTP", FakeSMTP)
+    service = EmailService(
+        Settings(
+            smtp_host="smtp.example.com",
+            smtp_username="smtp-user",
+            smtp_password="pass word with spaces",
+            smtp_from_email="support@example.com",
+        )
+    )
+    service.send(
+        EmailMessage(to="customer@example.com", subject="Subject", text="Body")
+    )
+    assert captured["password"] == "pass word with spaces"
+
+
+def test_quit_failure_after_accepted_submission_does_not_fail_delivery(
+    monkeypatch, caplog
+):
+    captured = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            pass
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, username, password):
+            pass
+
+        def sendmail(self, sender, recipients, message):
+            captured["sent"] = True
+            return {}
+
+        def quit(self):
+            raise OSError("connection dropped during QUIT")
+
+        def close(self):
+            captured["closed"] = True
+
+    monkeypatch.setattr("app.mail.service.smtplib.SMTP", FakeSMTP)
+    service = EmailService(
+        Settings(
+            smtp_host="smtp.example.com",
+            smtp_from_email="support@example.com",
+        )
+    )
+    with caplog.at_level(logging.INFO):
+        service.send(
+            EmailMessage(to="customer@example.com", subject="Subject", text="Body")
+        )
+
+    assert captured["sent"] is True
+    assert captured["closed"] is True
+    assert "email.delivery.accepted" in caplog.text
+    assert "email.delivery.failed" not in caplog.text
 
 
 def test_plain_text_only_message_stays_single_part():

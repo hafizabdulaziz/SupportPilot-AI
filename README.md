@@ -474,6 +474,15 @@ code, its 15-minute expiry, single-use wording, a security notice for
 recipients who did not request the code, and both plain-text and HTML bodies
 (`multipart/alternative`) with customer-provided values HTML-escaped.
 
+SMTP acceptance is not inbox-delivery confirmation. A provider can accept a
+message and later return an asynchronous bounce (for example Gmail's
+`550 5.1.1` for a non-existent recipient) to the sender mailbox. The backend
+logs a successful SMTP handoff as `email.delivery.accepted`; synchronous
+connection/authentication/refusal failures are logged as
+`email.delivery.failed` and surface as `503 email_unavailable` without leaving
+a partial account behind. Operators testing delivery should use an existing
+recipient mailbox and check its spam folder plus the sender's bounce notices.
+
 SMTP credentials are secrets and stay in the git-ignored `deploy/.env`; never
 commit them to the repository.
 
