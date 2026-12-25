@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/auth.test.ts tests/support.test.ts tests/agents.test.ts tests/knowledge.test.ts tests/automation.test.ts tests/company-dashboard.test.ts tests/customer-platform.test.ts tests/orders.test.ts tests/production-config.test.ts tests/logout-privacy.test.ts",
     "test:components": "vitest run",
-    "test:all": "npm test && npm run test:components"
+    "test:all": "npm test && npm run test:components",
+    "test:browser:responsive": "node tests/browser/responsive-audit.mjs",
+    "test:browser:e2e": "node tests/browser/e2e-regression.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.16.0",
@@ -26,6 +28,7 @@
     "autoprefixer": "^10.4.19",
     "cross-env": "^10.1.0",
     "jsdom": "^31.3.0",
+    "playwright-core": "^1.66.1",
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.3",
     "typescript": "^5.4.5",
