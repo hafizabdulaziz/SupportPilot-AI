@@ -144,7 +144,6 @@ export interface CustomerRelationship {
   id: number;
   company_id: number;
   company_name: string;
-  customer_code: string;
   status: string;
   /** True only after an explicit backend verify-code check (never implied by relationship). */
   code_verified: boolean;
@@ -170,7 +169,6 @@ export interface CustomerRelationshipDetail extends CustomerRelationship {
 export interface CodeVerifyResponse {
   verified: boolean;
   company_id: number;
-  customer_code?: string | null;
 }
 
 export interface SupportResponse {

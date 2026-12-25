@@ -39,7 +39,6 @@ const RELATIONSHIP = {
   id: 11,
   company_id: 5,
   company_name: 'Webora Digital',
-  customer_code: 'WEB-1042',
   status: 'active',
   code_verified: false,
   code_verified_at: null,
@@ -210,13 +209,18 @@ describe('Customer portal app', () => {
     expect(await screen.findByText('Support and company AI')).toBeTruthy();
     fireEvent.click(await screen.findByRole('button', { name: 'Open company support' }));
 
+    // The verification request is contextual: general support opens without it.
+    expect(screen.getByText('Company relationship:')).toBeTruthy();
+    expect(screen.getByText(/Not verified — general support available/)).toBeTruthy();
+    expect(screen.queryByLabelText('Verify customer code for Webora Digital')).toBeNull();
+    const verifyButton = await screen.findByRole('button', { name: 'Verify customer code' });
+    fireEvent.click(verifyButton);
+
     const codeInput = (await screen.findByLabelText(
       'Verify customer code for Webora Digital',
     )) as HTMLInputElement;
     // The stored code is never auto-populated or auto-sent by the drawer.
     expect(codeInput.value).toBe('');
-    expect(screen.getByText('Company relationship:')).toBeTruthy();
-    expect(screen.getByText(/Not verified — purchase details hidden/)).toBeTruthy();
 
     fireEvent.change(codeInput, { target: { value: 'WEB-1042' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));

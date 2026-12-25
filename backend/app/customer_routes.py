@@ -620,7 +620,6 @@ def _relationship_out(
         id=relationship.id,
         company_id=relationship.company_id,
         company_name=company.name if company else "",
-        customer_code=relationship.customer_code,
         status=relationship.status,
         code_verified=relationship.code_verified_at is not None,
         code_verified_at=relationship.code_verified_at,
@@ -700,7 +699,6 @@ def verify_company_customer_code(
     return CustomerCodeVerifyResponse(
         verified=True,
         company_id=company.id,
-        customer_code=relationship.customer_code,
     )
 
 
@@ -943,18 +941,18 @@ def company_support(
     company = get_demo_company(db, company_id)
     if company is None:
         raise HTTPException(status_code=404, detail="Company not found.")
-    try:
-        relationship = relationships.get_or_create_relationship(db, account, company)
-    except relationships.CustomerRelationshipError as exc:
-        _raise_relationship_error(exc)
-
-    verified = relationship.code_verified_at is not None
+    # General support works for any signed-in customer without a relationship
+    # or customer code. A relationship is only looked up, never auto-created.
+    relationship = relationships.get_relationship(db, account, company.id)
+    verified = relationships.is_code_verified(relationship)
     if payload.customer_code:
         # Backend-only verification: code + company + authenticated owner.
         matched = relationships.verify_customer_code(
             db, account, company.id, payload.customer_code, mark_verified=True
         )
         verified = matched is not None
+        if matched is not None:
+            relationship = matched
     try:
         result = support.process_support_message(
             db,
@@ -1007,18 +1005,17 @@ def company_support_stream(
     company = get_demo_company(db, company_id)
     if company is None:
         raise HTTPException(status_code=404, detail="Company not found.")
-    try:
-        relationship = relationships.get_or_create_relationship(db, account, company)
-    except relationships.CustomerRelationshipError as exc:
-        _raise_relationship_error(exc)
-    verified = relationship.code_verified_at is not None
+    relationship = relationships.get_relationship(db, account, company.id)
+    verified = relationships.is_code_verified(relationship)
     if payload.customer_code:
         matched = relationships.verify_customer_code(
             db, account, company.id, payload.customer_code, mark_verified=True
         )
         verified = matched is not None
+        if matched is not None:
+            relationship = matched
     account_id = account.id
-    relationship_id = relationship.id
+    relationship_id = relationship.id if relationship is not None else None
     message = payload.message
 
     def event_stream():
@@ -1030,16 +1027,18 @@ def company_support_stream(
                 .first()
             )
             stream_company = get_demo_company(stream_db, company_id)
-            stream_relationship = (
-                stream_db.query(CustomerCompanyRelationship)
-                .filter(
-                    CustomerCompanyRelationship.id == relationship_id,
-                    CustomerCompanyRelationship.customer_account_id == account_id,
-                    CustomerCompanyRelationship.company_id == company_id,
+            stream_relationship = None
+            if relationship_id is not None:
+                stream_relationship = (
+                    stream_db.query(CustomerCompanyRelationship)
+                    .filter(
+                        CustomerCompanyRelationship.id == relationship_id,
+                        CustomerCompanyRelationship.customer_account_id == account_id,
+                        CustomerCompanyRelationship.company_id == company_id,
+                    )
+                    .first()
                 )
-                .first()
-            )
-            if stream_account is None or stream_company is None or stream_relationship is None:
+            if stream_account is None or stream_company is None:
                 yield support._sse_event(
                     {
                         "type": "error",
@@ -1097,8 +1096,6 @@ def company_support_history(
     if company is None:
         raise HTTPException(status_code=404, detail="Company not found.")
     relationship = relationships.get_relationship(db, account, company.id)
-    if relationship is None:
-        return CustomerSupportHistoryOut(messages=[])
     return CustomerSupportHistoryOut(
         messages=support.conversation_history(db, account, company, relationship)
     )

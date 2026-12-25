@@ -731,10 +731,10 @@ function deriveNotifications(
     if (!relationship.code_verified) {
       items.push({
         id: `verify-${relationship.id}`,
-        title: `Customer code not verified for ${relationship.company_name}`,
+        title: `Purchase-specific support locked for ${relationship.company_name}`,
         detail:
-          'Your company relationship is linked, but purchase-specific help in company support stays hidden until you explicitly verify the customer code.',
-        tone: 'attention',
+          'General company support works normally. Verify the customer code provided by the company in My companies when you need purchase-specific help.',
+        tone: 'info',
         section: 'companies',
       });
     }

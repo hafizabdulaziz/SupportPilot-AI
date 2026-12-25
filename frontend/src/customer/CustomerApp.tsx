@@ -534,8 +534,9 @@ function MyCompaniesSection({
   if (rows.length === 0) {
     return (
       <div className={`${panelClass} p-6 text-center text-sm text-ink-400`}>
-        You have no company relationships yet. Open a company profile or start company support to
-        create one, then verify its customer code for purchase-specific help.
+        You have no company relationships yet. Browse any company profile or ask company support
+        questions without creating a relationship. A relationship is created only when you
+        intentionally start an order or quotation request.
       </div>
     );
   }
@@ -544,8 +545,8 @@ function MyCompaniesSection({
       <div className={`${panelClass} flex flex-wrap items-center justify-between gap-2 p-3`}>
         <p className="max-w-2xl text-[10px] leading-relaxed text-ink-400">
           Your company relationships and purchase history. A company relationship is not the same as
-          customer-code verification: verify the code explicitly below to unlock purchase-specific
-          help. Order actions live under Orders, Quotes and Payments.
+          customer-code verification: verify the code provided by the company to unlock
+          purchase-specific help. Order actions live under Orders, Quotes and Payments.
         </p>
         <button
           type="button"
@@ -636,10 +637,6 @@ function RelationshipCard({
           <h2 className="break-words text-sm font-semibold text-ink-100">
             {relationship.company_name}
           </h2>
-          <p className="mt-0.5 break-all text-[10px] text-ink-500">
-            Company customer code:{' '}
-            <span className="font-mono text-brand-200">{relationship.customer_code}</span>
-          </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <span className="rounded-full border border-ink-700 bg-ink-900 px-2 py-0.5 text-[9px] text-ink-300">
               Company relationship linked
@@ -691,8 +688,9 @@ function RelationshipCard({
           className="mt-3 space-y-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3"
         >
           <p className="text-[10px] leading-relaxed text-ink-300">
-            Your company relationship exists, but purchase-specific support stays hidden until you
-            explicitly verify the customer code. The code is never sent to the AI automatically.
+            Purchase-specific support stays hidden until you explicitly verify the customer code
+            provided by the company. The code is checked by the backend and is never sent to the AI
+            automatically.
           </p>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
             <div className="min-w-0 flex-1">
@@ -790,6 +788,8 @@ function SupportDrawer({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [verified, setVerified] = useState<boolean | null>(null);
+  const [showVerify, setShowVerify] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [activeOrder, setActiveOrder] = useState<CustomerOrder | null>(null);
   const [orderBusy, setOrderBusy] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -802,6 +802,8 @@ function SupportDrawer({
     setCode('');
     setRelationship(null);
     setVerified(null);
+    setShowVerify(false);
+    setNeedsVerification(false);
     setVerifyError(null);
     setVerifyNotice(null);
     setStreamText('');
@@ -882,6 +884,8 @@ function SupportDrawer({
         );
         setCode('');
         setVerifyNotice('Customer code verified by the backend. Purchase-specific help is now enabled.');
+        setShowVerify(false);
+        setNeedsVerification(false);
       } else {
         setVerifyError('That code could not be verified for this company.');
       }
@@ -934,6 +938,9 @@ function SupportDrawer({
               doneEvent = streamEvent;
               if (typeof streamEvent.verified === 'boolean') setVerified(streamEvent.verified);
               if (streamEvent.order) setActiveOrder(streamEvent.order);
+              if (streamEvent.intent === 'payment_verification_required') {
+                setNeedsVerification(true);
+              }
             }
           },
         },
@@ -983,6 +990,13 @@ function SupportDrawer({
         },
       ]);
       setStreamText('');
+      if (
+        relationship &&
+        verified !== true &&
+        /customer code|verification/i.test(content)
+      ) {
+        setNeedsVerification(true);
+      }
       if (!relationship) {
         void session
           .request<CustomerRelationship[]>('/api/customer/relationships')
@@ -1116,24 +1130,33 @@ function SupportDrawer({
             <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
               <span>Company relationship:</span>
               <span className="text-ink-300">
-                {relationship ? 'Linked' : 'Not linked yet (created with your first message)'}
+                {relationship ? 'Linked' : 'Not linked (created only when you place an order)'}
               </span>
             </div>
             <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
               <span>Customer code:</span>
-              <span className={verified ? 'text-emerald-300' : 'text-amber-200'}>
+              <span className={verified ? 'text-emerald-300' : 'text-ink-300'}>
                 {verified === true
                   ? 'Verified by the backend'
                   : verifying
                     ? 'Verifying…'
                     : relationship
-                      ? 'Not verified — purchase details hidden'
-                      : 'Not verified'}
+                      ? 'Not verified — general support available'
+                      : 'Not verified — general support available'}
               </span>
             </div>
+            {relationship && verified !== true && !showVerify && (
+              <button
+                type="button"
+                onClick={() => setShowVerify(true)}
+                className="mt-1 inline-flex items-center gap-1 rounded-lg border border-ink-700 px-2 py-0.5 text-[9px] text-ink-300 hover:bg-ink-800 hover:text-ink-100"
+              >
+                <ShieldCheck className="h-3 w-3" /> Verify customer code
+              </button>
+            )}
           </div>
 
-          {relationship && verified !== true && (
+          {relationship && verified !== true && (showVerify || needsVerification) && (
             <form
               onSubmit={submitVerification}
               className="space-y-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3"
@@ -1145,8 +1168,9 @@ function SupportDrawer({
                 Verify customer code for {company.name}
               </label>
               <p className="text-[9px] leading-relaxed text-ink-500">
-                Enter the code explicitly to unlock purchase-specific help. It is checked by the
-                backend and never sent to the AI model. Company profile questions work without it.
+                Enter the code provided by the company to unlock purchase-specific help. It is
+                checked by the backend and never sent to the AI model. Company profile questions
+                work without it.
               </p>
               <div className="flex flex-wrap gap-2">
                 <input
@@ -1181,9 +1205,8 @@ function SupportDrawer({
 
           {messages.length === 0 && !busy && (
             <p className="mx-auto max-w-sm py-4 text-center text-[11px] leading-relaxed text-ink-500">
-              Ask about services, pricing or an existing purchase, or say “order the Business Website
-              package” to prepare a draft. Purchase-specific help requires explicitly verifying your
-              company customer code.
+              Ask about services, pricing, company owners or an existing purchase, or say “order the
+              Business Website package” to prepare a draft.
             </p>
           )}
           {messages.map((message, index) => (
@@ -1326,13 +1349,6 @@ function SupportDrawer({
               <CheckCircle2 className="h-3 w-3" /> Customer code verified by the backend
             </p>
           )}
-          {verified === false && (
-            <p className="text-[9px] leading-relaxed text-ink-500">
-              {relationship
-                ? 'Customer code not verified. Purchase details stay hidden until you verify it explicitly above.'
-                : 'Send a message to create the company relationship, then verify your customer code to unlock purchase details.'}
-            </p>
-          )}
           {notice && <p className="text-[10px] text-ink-400">{notice}</p>}
           {error && <p role="alert" className="text-[10px] text-rose-300">{error}</p>}
           <p className="flex items-start gap-1 rounded-lg border border-ink-800/70 bg-ink-950/40 px-2 py-1.5 text-[9px] leading-relaxed text-ink-500">
@@ -1364,7 +1380,7 @@ function SupportDrawer({
           </div>
           <p className="text-[9px] leading-relaxed text-ink-500">
             For example: “What does the Business Website package include?” or “Where is my order?”
-            Purchase-specific questions need explicit customer-code verification first.
+            Purchase-specific details stay hidden until a customer code is verified.
           </p>
         </form>
       </div>

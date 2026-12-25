@@ -41,6 +41,7 @@ from app.models import (
     Customer,
     CustomerAccount,
     CustomerCompanyRelationship,
+    CustomerConversation,
     CustomerEmailVerification,
     CustomerPurchase,
     User,
@@ -1180,7 +1181,7 @@ def test_support_context_requires_backend_code_verification(mailbox, fake_llm):
     assert unverified.status_code == 200, unverified.text
     assert unverified.json()["verified"] is False
     prompt = fake_llm.calls[-1][0].content
-    assert "NOT verified" in prompt
+    assert "has not verified" in prompt
     assert "WEB-SECRET-77" not in prompt
     assert "Private delivery configuration" not in prompt
 
@@ -1236,6 +1237,168 @@ def test_support_reports_provider_failure_honestly(mailbox, monkeypatch):
     response = support_message(token, relationship["company_id"], "Hello?")
     assert response.status_code == 503
     assert "unavailable" in response.json()["detail"].lower()
+
+
+def test_general_company_support_works_without_relationship_or_code_and_creates_none(
+    mailbox, fake_llm
+):
+    seed_demo()
+    token = register_and_login(mailbox, "browse@example.com", "Browse Customer")
+    companies = client.get("/api/customer/companies", headers=auth(token)).json()[
+        "companies"
+    ]
+    brandora = next(c for c in companies if c["slug"] == "brandora-group")
+
+    # Browsing the directory and opening a company profile creates nothing.
+    detail = client.get(
+        f"/api/customer/companies/{brandora['id']}", headers=auth(token)
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["owner_name"] == "Daniyal Farooq"
+    assert client.get("/api/customer/relationships", headers=auth(token)).json() == []
+    db = SessionLocal()
+    try:
+        account = (
+            db.query(CustomerAccount)
+            .filter(CustomerAccount.email == "browse@example.com")
+            .one()
+        )
+        assert (
+            db.query(CustomerCompanyRelationship)
+            .filter(CustomerCompanyRelationship.customer_account_id == account.id)
+            .count()
+            == 0
+        )
+        # A support conversation for this account/company has no relationship.
+        assert (
+            db.query(CustomerConversation)
+            .filter(
+                CustomerConversation.customer_account_id == account.id,
+                CustomerConversation.company_id == brandora["id"],
+            )
+            .count()
+            == 0
+        )
+    finally:
+        db.close()
+
+    # General owner/services/pricing questions work with no relationship/code.
+    answer = support_message(
+        token,
+        brandora["id"],
+        "Who is the owner of Brandora Group?",
+    )
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["verified"] is False
+    assert body["response"]
+    assert "company-specific code" not in body["response"].lower()
+    prompt = fake_llm.calls[-1][0].content
+    assert "Daniyal Farooq" in prompt
+    assert "has not verified" in prompt
+    assert "do not repeat a verification warning" in prompt.lower()
+    assert "BRA-" not in prompt
+    assert "customer code shown" not in prompt.lower()
+
+    overview = support_message(
+        token,
+        brandora["id"],
+        "List all services, packages, prices, policies and timelines",
+    )
+    assert overview.status_code == 200, overview.text
+    assert overview.json()["intent"] == "catalogue_overview"
+    assert "Logo" in overview.json()["response"] or "Brand" in overview.json()["response"]
+    assert "verify" not in overview.json()["response"].lower()
+
+    # Neither support nor history created a relationship or verification code.
+    assert client.get("/api/customer/relationships", headers=auth(token)).json() == []
+    db = SessionLocal()
+    try:
+        account = (
+            db.query(CustomerAccount)
+            .filter(CustomerAccount.email == "browse@example.com")
+            .one()
+        )
+        assert (
+            db.query(CustomerCompanyRelationship)
+            .filter(CustomerCompanyRelationship.customer_account_id == account.id)
+            .count()
+            == 0
+        )
+        conversation = (
+            db.query(CustomerConversation)
+            .filter(
+                CustomerConversation.customer_account_id == account.id,
+                CustomerConversation.company_id == brandora["id"],
+            )
+            .one()
+        )
+        assert conversation.relationship_id is None
+    finally:
+        db.close()
+
+    history = client.get(
+        f"/api/customer/companies/{brandora['id']}/support/history",
+        headers=auth(token),
+    )
+    assert history.status_code == 200, history.text
+    history_messages = history.json()["messages"]
+    assert [m["content"] for m in history_messages] == [
+        "Who is the owner of Brandora Group?",
+        body["response"],
+        "List all services, packages, prices, policies and timelines",
+        overview.json()["response"],
+    ]
+
+    # Streaming general support also works with no relationship.
+    stream = client.post(
+        f"/api/customer/companies/{brandora['id']}/support/stream",
+        headers=auth(token),
+        json={"message": "Tell me about Brandora Group"},
+    )
+    assert stream.status_code == 200, stream.text
+    events = [json.loads(line) for line in stream.text.splitlines() if line.strip()]
+    assert [event["type"] for event in events] == ["meta", "delta", "done"]
+    assert events[0]["verified"] is False
+    assert client.get("/api/customer/relationships", headers=auth(token)).json() == []
+
+
+def test_purchase_specific_support_without_relationship_or_verified_code_hides_data(
+    mailbox, fake_llm
+):
+    seed_demo()
+    token = register_and_login(mailbox, "private@example.com", "Private Customer")
+    company = company_by_slug("webora-digital")
+
+    response = support_message(token, company.id, "Did my payment go through?")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["verified"] is False
+    assert body["intent"] == "payment_verification_required"
+    assert "verified" in body["response"].lower()
+    assert fake_llm.calls == []
+    assert client.get("/api/customer/relationships", headers=auth(token)).json() == []
+
+
+def test_order_action_intentionally_creates_relationship_without_exposing_code(
+    mailbox, fake_llm
+):
+    token, webora, detail = webora_company_and_packages(mailbox)
+    assert client.get("/api/customer/relationships", headers=auth(token)).json() == []
+    business = next(p for p in detail["packages"] if p["name"] == "Business Website")
+
+    created = client.post(
+        "/api/customer/orders",
+        headers=auth(token),
+        json={"company_id": webora["id"], "package_id": business["id"]},
+    )
+    assert created.status_code == 201, created.text
+    rows = client.get("/api/customer/relationships", headers=auth(token)).json()
+    assert len(rows) == 1
+    assert rows[0]["company_id"] == webora["id"]
+    assert rows[0]["code_verified"] is False
+    assert "customer_code" not in rows[0]
+    assert "WEB-" not in json.dumps(rows)
 
 
 # ---------------------------------------------------------------------------
@@ -1699,10 +1862,12 @@ def test_code_verification_state_is_distinct_and_persisted(mailbox, fake_llm):
     )
     company_id = relationship["company_id"]
 
-    # A relationship and its visible code are not the same as code verification.
+    # A relationship is not the same as code verification, and its expected
+    # customer code is never exposed by the API.
     row = _relationship_row(token, company_id)
     assert row["code_verified"] is False
     assert row["code_verified_at"] is None
+    assert "customer_code" not in row
 
     unverified = support_message(token, company_id, "Where is my order?")
     assert unverified.json()["verified"] is False
@@ -1723,6 +1888,8 @@ def test_code_verification_state_is_distinct_and_persisted(mailbox, fake_llm):
         json={"customer_code": relationship["code"]},
     )
     assert verified.status_code == 200, verified.text
+    assert verified.json()["verified"] is True
+    assert "customer_code" not in verified.json()
     row = _relationship_row(token, company_id)
     assert row["code_verified"] is True
     assert row["code_verified_at"]
@@ -1801,11 +1968,28 @@ def test_payment_question_is_backend_grounded_and_never_claims_paid(mailbox, fak
     assert "manually/offline" in unverified.json()["response"].lower()
     assert fake_llm.calls == []
 
-    relationship = _relationship_row(token, company_id)
+    db = SessionLocal()
+    try:
+        account = (
+            db.query(CustomerAccount)
+            .filter(CustomerAccount.email == "new.customer@example.com")
+            .one()
+        )
+        relationship_row = (
+            db.query(CustomerCompanyRelationship)
+            .filter(
+                CustomerCompanyRelationship.customer_account_id == account.id,
+                CustomerCompanyRelationship.company_id == company_id,
+            )
+            .one()
+        )
+        customer_code = relationship_row.customer_code
+    finally:
+        db.close()
     verified = client.post(
         f"/api/customer/companies/{company_id}/verify-code",
         headers=auth(token),
-        json={"customer_code": relationship["customer_code"]},
+        json={"customer_code": customer_code},
     )
     assert verified.status_code == 200, verified.text
 

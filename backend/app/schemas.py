@@ -1215,7 +1215,6 @@ class CustomerRelationshipOut(BaseModel):
     id: int
     company_id: int
     company_name: str
-    customer_code: str
     status: str
     code_verified: bool = False
     code_verified_at: Optional[datetime] = None
@@ -1244,7 +1243,6 @@ class CustomerCodeVerifyRequest(BaseModel):
 class CustomerCodeVerifyResponse(BaseModel):
     verified: bool
     company_id: int
-    customer_code: Optional[str] = None
 
 
 class DiscoveryHistoryMessage(BaseModel):

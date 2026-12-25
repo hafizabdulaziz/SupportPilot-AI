@@ -23,7 +23,11 @@ from typing import Any, Dict, Iterator, List, Optional
 from app.customers import orders
 from app.llm.bounds import support_llm_limits
 from app.customers.catalogue import catalogue_overview_text, relevant_company_context
-from app.customers.relationships import relationship_purchases
+from app.customers.relationships import (
+    CustomerRelationshipError,
+    get_or_create_relationship,
+    relationship_purchases,
+)
 from app.llm.contracts import ChatMessage
 from app.llm.errors import LLMError, LLMResponseError, LLMTimeoutError, LLMUnavailableError
 from app.llm.service import llm_service
@@ -121,11 +125,14 @@ def get_or_create_conversation(
     db,
     account: CustomerAccount,
     company: Company,
-    relationship: CustomerCompanyRelationship,
+    relationship: Optional[CustomerCompanyRelationship] = None,
 ) -> CustomerConversation:
     conversation = (
         db.query(CustomerConversation)
-        .filter(CustomerConversation.relationship_id == relationship.id)
+        .filter(
+            CustomerConversation.customer_account_id == account.id,
+            CustomerConversation.company_id == company.id,
+        )
         .first()
     )
     if conversation is None:
@@ -133,9 +140,15 @@ def get_or_create_conversation(
             id=uuid.uuid4().hex,
             customer_account_id=account.id,
             company_id=company.id,
-            relationship_id=relationship.id,
+            relationship_id=relationship.id if relationship is not None else None,
         )
         db.add(conversation)
+        db.flush()
+    elif (
+        relationship is not None
+        and conversation.relationship_id is None
+    ):
+        conversation.relationship_id = relationship.id
         db.flush()
     return conversation
 
@@ -194,7 +207,6 @@ def _system_prompt(
     company: Company,
     public_context: str,
     *,
-    relationship: CustomerCompanyRelationship,
     verified: bool,
     purchase_context: str,
 ) -> str:
@@ -221,7 +233,7 @@ def _system_prompt(
         )
     else:
         lines.append(
-            "The customer's customer code for this company is NOT verified in this message. Do not reveal any purchase, order, invoice or account data, and never claim that verification succeeded. If the customer asks about an existing purchase, order or payment, politely ask for the company-specific customer code shown in their SupportPilot account. You may still answer general questions about the company's services and demo prices from the context above."
+            "The customer has not verified a company-specific customer code. Answer general questions about the company, its services, pricing and public policies normally from the context above. Do not reveal any purchase, order, invoice or account-specific data, and never claim that verification succeeded. Only if the customer asks about their own existing purchase, order, invoice or payment, briefly explain that purchase-specific help requires verifying their company customer code in the company's support panel; do not repeat a verification warning for general questions."
         )
     return "\n".join(lines)[:8000]
 
@@ -246,7 +258,7 @@ def _build_llm_messages(
     db,
     *,
     company: Company,
-    relationship: CustomerCompanyRelationship,
+    relationship: Optional[CustomerCompanyRelationship],
     conversation: CustomerConversation,
     message: str,
     verified: bool,
@@ -254,8 +266,19 @@ def _build_llm_messages(
     # Conversation history may contain turns recorded with purchase context
     # (a verified code). Never expose that history to an unverified prompt:
     # the model must not learn about orders or purchases from earlier turns.
-    history = _history_for_llm(db, conversation) if verified else []
-    purchase_context = _purchase_context(db, relationship) if verified else ""
+    # A conversation for a customer/company with no verification history is
+    # safe to replay for general follow-up context.
+    history_is_safe = (
+        verified
+        or relationship is None
+        or relationship.code_verified_at is None
+    )
+    history = _history_for_llm(db, conversation) if history_is_safe else []
+    purchase_context = (
+        _purchase_context(db, relationship)
+        if verified and relationship is not None
+        else ""
+    )
     public_context = _compact_public_context(db, company, message)
     messages = [
         ChatMessage(
@@ -263,7 +286,6 @@ def _build_llm_messages(
             _system_prompt(
                 company,
                 public_context,
-                relationship=relationship,
                 verified=verified,
                 purchase_context=purchase_context,
             ),
@@ -461,7 +483,7 @@ def _payment_query_reply(
     *,
     account: CustomerAccount,
     company: Company,
-    relationship: CustomerCompanyRelationship,
+    relationship: Optional[CustomerCompanyRelationship],
     verified: bool,
 ) -> str:
     """Deterministic, database-grounded answer for payment questions.
@@ -469,11 +491,11 @@ def _payment_query_reply(
     Payment status must never be guessed or changed from chat; the model is not
     used for these claims.
     """
-    if not verified:
+    if not verified or relationship is None:
         return (
             "I can't check or confirm any payment or order details until your "
             "company-specific customer code is verified for this company. Enter your "
-            "code in My companies or in the support panel, then ask again.\n\n"
+            "code in the support panel, then ask again.\n\n"
             f"In general, this portal takes no online payments. Payment for "
             f"{company.name} is arranged manually/offline with the company, and the "
             "catalogue does not specify payment-after-delivery terms."
@@ -520,7 +542,7 @@ def _deterministic_response(
     *,
     account: CustomerAccount,
     company: Company,
-    relationship: CustomerCompanyRelationship,
+    relationship: Optional[CustomerCompanyRelationship],
     conversation: CustomerConversation,
     message: str,
     verified: bool,
@@ -634,6 +656,14 @@ def _deterministic_response(
                     "actions": ["confirm_order", "cancel_order"],
                 }
 
+        # Order/quotation intent is an intentional business action, so it is
+        # the point where a company relationship is created if none exists yet.
+        if relationship is None:
+            try:
+                relationship = get_or_create_relationship(db, account, company)
+            except CustomerRelationshipError as exc:
+                raise orders.OrderError(str(exc), exc.status_code) from exc
+
         order = orders.create_order(
             db,
             account=account,
@@ -723,7 +753,7 @@ def process_support_message(
     *,
     account: CustomerAccount,
     company: Company,
-    relationship: CustomerCompanyRelationship,
+    relationship: Optional[CustomerCompanyRelationship],
     message: str,
     verified: bool,
 ) -> Dict[str, Any]:
@@ -799,7 +829,7 @@ def generate_support_reply(
     *,
     account: CustomerAccount,
     company: Company,
-    relationship: CustomerCompanyRelationship,
+    relationship: Optional[CustomerCompanyRelationship],
     message: str,
     verified: bool,
 ) -> tuple[CustomerConversation, str]:
@@ -818,12 +848,11 @@ def conversation_history(
     db,
     account: CustomerAccount,
     company: Company,
-    relationship: CustomerCompanyRelationship,
+    relationship: Optional[CustomerCompanyRelationship] = None,
 ) -> List[dict]:
     conversation = (
         db.query(CustomerConversation)
         .filter(
-            CustomerConversation.relationship_id == relationship.id,
             CustomerConversation.customer_account_id == account.id,
             CustomerConversation.company_id == company.id,
         )
@@ -855,7 +884,7 @@ def stream_support_events(
     *,
     account: CustomerAccount,
     company: Company,
-    relationship: CustomerCompanyRelationship,
+    relationship: Optional[CustomerCompanyRelationship],
     message: str,
     verified: bool,
 ) -> Iterator[str]:

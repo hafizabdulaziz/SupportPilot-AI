@@ -1011,18 +1011,28 @@ class CustomerPurchase(Base):
 
 
 class CustomerConversation(Base):
-    """One private support conversation per customer/company relationship."""
+    """One private support conversation per customer account and company.
+
+    The conversation is company-scoped, not relationship-scoped: any signed-in
+    customer can ask general company questions without creating a relationship.
+    ``relationship_id`` is set when a relationship exists (for example after an
+    intentional order action) but never required for general support.
+    """
 
     __tablename__ = "customer_conversations"
     __table_args__ = (
-        UniqueConstraint('relationship_id', name='_customer_conversation_relationship_uc'),
+        UniqueConstraint(
+            'customer_account_id',
+            'company_id',
+            name='_customer_conversation_account_company_uc',
+        ),
         {'extend_existing': True},
     )
 
     id = Column(String(36), primary_key=True)
     customer_account_id = Column(Integer, ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
     company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
-    relationship_id = Column(Integer, ForeignKey("customer_company_relationships.id", ondelete="CASCADE"), nullable=False, index=True)
+    relationship_id = Column(Integer, ForeignKey("customer_company_relationships.id", ondelete="CASCADE"), nullable=True, index=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     updated_at = Column(
         DateTime,
