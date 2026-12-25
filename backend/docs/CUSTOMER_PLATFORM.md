@@ -177,7 +177,25 @@ conversation history are the only company information sent to the model,
 which is instructed to quote the exact listed prices and never invent
 services. Recommendations returned to the client come from the backend
 ranking, not from the model. Responses include intent, model and latency
-metadata.
+metadata. If the model is unavailable, times out or returns an invalid
+response, the endpoint still returns the persisted catalogue matches with an
+honest deterministic answer (`model: "rules"`) that states AI wording is
+temporarily unavailable and never invents companies, prices or services.
+
+## Complete catalogue overviews
+
+Broad catalogue questions - listing services, packages, prices, policies and
+timelines, including Roman Urdu phrasings such as "saari services aur packages
+ki prices batao" - are detected deterministically and answered directly from
+the persisted company-scoped rows with `model: "rules"`. This avoids asking a
+small local model to summarise a truncated retrieval context and silently drop
+rows. The output is bounded at 7,200 characters: if a future catalogue is too
+large it is first compacted (descriptions removed, shorter policy excerpts)
+and then clipped with an explicit "Overview shortened" notice rather than
+silently losing rows. Specific questions (for example "What is the revision
+policy?" or "How much is the Business Website package?") still use bounded
+retrieval plus the local model. Order, quotation and payment intents remain
+deterministic and take precedence.
 
 ## Support streaming and bounded requests
 
@@ -195,10 +213,18 @@ messages) with `llm_support_max_output_tokens` (default 180),
 `llm_support_timeout_seconds` (default 70) and
 `llm_stream_timeout_seconds` (default 70). The effective LLM timeout is the
 maximum of the two timeout settings, so a valid streamed response is not cut
-off before the portal's total stream timeout. Order and quotation intents are
-detected and answered deterministically by the backend. The frontend applies
-both a total timeout (70s) and an idle timeout (50s) while reading the stream,
-shows elapsed time and lets the customer cancel at any point.
+off before the portal's client deadlines. Order and quotation intents are
+detected and answered deterministically by the backend, as are broad catalogue
+overviews described above. The provider stream completes only when Ollama
+reports `done: true`; an early close or non-JSON/empty stream raises
+`LLMResponseError`. In streaming mode that maps to a safe `llm_incomplete`
+error event, the user message remains persisted, and partial output is never
+stored as a completed assistant turn. The frontend applies both a total
+timeout (85s) and an idle timeout (75s) while reading the stream (ordinary and
+discovery requests allow 80s, leaving headroom after the backend's 70s model
+bound), shows elapsed time, lets the customer cancel, and labels any partial
+text received before an interruption with "(Response interrupted before
+completion.)" instead of presenting it as complete.
 
 ## Orders and quotations
 

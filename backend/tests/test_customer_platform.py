@@ -18,13 +18,19 @@ from app import auth_routes
 from app.config import settings
 from app.customers import accounts as accounts_module
 from app.customers import relationships, support as support_module
-from app.customers.catalogue import load_catalogue
+from app.customers.catalogue import (
+    catalogue_overview_text,
+    company_packages,
+    company_public_policies,
+    company_services,
+    load_catalogue,
+)
 from app.database import Base, SessionLocal, engine, get_db
 from app.demo_seed import seed_demo_data
 from app.discovery import assistant as discovery_assistant_module
-from app.discovery.service import match_companies
+from app.discovery.service import format_price, match_companies
 from app.llm.contracts import LLMResponse
-from app.llm.errors import LLMTimeoutError
+from app.llm.errors import LLMResponseError, LLMTimeoutError, LLMUnavailableError
 from app.mail.errors import EmailDeliveryError, EmailNotConfiguredError
 from app.main import app
 from app.models import (
@@ -1844,3 +1850,222 @@ def test_customer_profile_name_update_is_self_scoped_and_keeps_email_read_only(m
 
     anonymous = client.patch("/api/customer/auth/me", json={"full_name": "No Session"})
     assert anonymous.status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Complete catalogue overviews and honest AI failure handling
+# ---------------------------------------------------------------------------
+
+
+def test_broad_catalogue_question_answers_completely_without_llm(mailbox, fake_llm):
+    seed_demo()
+    token = register_and_login(mailbox, "catalogue@example.com")
+    relationship = make_relationship("catalogue@example.com", "webora-digital")
+    company_id = relationship["company_id"]
+
+    response = support_message(
+        token,
+        company_id,
+        "List all services, packages, prices, policies and timelines for Webora Digital",
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["intent"] == "catalogue_overview"
+    assert body["model"] == "rules"
+    assert fake_llm.calls == []
+    text = body["response"]
+    # The deterministic overview is bounded and must never silently omit rows.
+    assert len(text) <= 7200
+
+    db = SessionLocal()
+    try:
+        company = db.query(Company).filter(Company.id == company_id).one()
+        services = company_services(db, company_id)
+        packages = company_packages(db, company_id)
+        policies = company_public_policies(db, company_id)
+    finally:
+        db.close()
+    assert company.name == "Webora Digital"
+    assert len(services) >= 10 and len(packages) >= 10 and len(policies) >= 5
+    for service in services:
+        assert service.name in text
+        if service.duration:
+            assert service.duration in text
+    for package in packages:
+        assert package.name in text
+        if package.is_quote_based:
+            assert "custom quotation" in text
+        else:
+            assert format_price(package.price_cents, package.currency) in text
+    for policy in policies:
+        assert policy.title in text
+    assert "fictional demonstration data" in text.lower()
+    assert "no online payments" in text.lower()
+
+    # Specific questions still use the bounded retrieval + model path.
+    specific = support_message(token, company_id, "What is the revision policy?")
+    assert specific.status_code == 200, specific.text
+    assert specific.json()["intent"] == "general"
+    assert len(fake_llm.calls) == 1
+
+    # Roman Urdu broad questions and the streaming endpoint use the same
+    # deterministic, complete overview without calling the model.
+    fake_llm.calls.clear()
+    roman = support_message(
+        token, company_id, "Webora ki saari services aur packages ki prices batao"
+    )
+    assert roman.status_code == 200, roman.text
+    assert roman.json()["intent"] == "catalogue_overview"
+    assert fake_llm.calls == []
+
+    stream = client.post(
+        f"/api/customer/companies/{company_id}/support/stream",
+        headers=auth(token),
+        json={"message": "Show me the complete catalogue overview"},
+    )
+    assert stream.status_code == 200, stream.text
+    events = [json.loads(line) for line in stream.text.splitlines() if line.strip()]
+    assert [event["type"] for event in events] == ["meta", "delta", "done"]
+    assert events[0]["intent"] == "catalogue_overview"
+    assert events[-1]["intent"] == "catalogue_overview"
+    assert events[-1]["model"] == "rules"
+    assert "Services and packages" in events[1]["content"]
+    assert events[1]["content"] == text
+    assert fake_llm.calls == []
+
+    history = client.get(
+        f"/api/customer/companies/{company_id}/support/history",
+        headers=auth(token),
+    ).json()["messages"]
+    assert [item["role"] for item in history] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert any("Services and packages" in item["content"] for item in history)
+
+
+def test_catalogue_overview_is_bounded_with_an_explicit_notice():
+    seed_demo()
+    db = SessionLocal()
+    try:
+        company = db.query(Company).filter(Company.slug == "webora-digital").one()
+        service = company_services(db, company.id)[0]
+        for index in range(400):
+            db.add(
+                CompanyPackage(
+                    company_id=company.id,
+                    service_id=service.id,
+                    code=f"BOUND-{index}",
+                    name=f"Extra Package {index} With A Long Descriptive Name",
+                    price_cents=1000 + index,
+                    currency="USD",
+                    sort_order=1000 + index,
+                    is_active=True,
+                )
+            )
+        db.commit()
+        text = catalogue_overview_text(db, company)
+    finally:
+        db.close()
+    assert len(text) <= 7200
+    assert "Overview shortened to fit the response bound" in text
+    assert "Webora Digital - public catalogue overview" in text
+
+
+def test_support_stream_reports_incomplete_model_stream_without_persisting_partial(
+    mailbox, monkeypatch
+):
+    seed_demo()
+    token = register_and_login(mailbox, "incomplete@example.com")
+    relationship = make_relationship("incomplete@example.com", "webora-digital")
+    company_id = relationship["company_id"]
+
+    class IncompleteStreamLLM:
+        def __init__(self) -> None:
+            self.calls: List[tuple] = []
+
+        def chat(self, messages, **kwargs):
+            raise AssertionError("streaming endpoint must use chat_stream")
+
+        def chat_stream(self, messages, **kwargs):
+            self.calls.append(tuple(messages))
+            yield "Partial answer"
+            raise LLMResponseError("AI provider ended the stream before completion.")
+
+    failing = IncompleteStreamLLM()
+    monkeypatch.setattr(support_module, "llm_service", failing)
+    response = client.post(
+        f"/api/customer/companies/{company_id}/support/stream",
+        headers=auth(token),
+        json={"message": "Tell me about Webora services"},
+    )
+    assert response.status_code == 200, response.text
+    events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert [event["type"] for event in events] == ["meta", "delta", "error"]
+    assert events[1]["content"] == "Partial answer"
+    assert events[-1]["code"] == "llm_incomplete"
+    assert "complete answer" in events[-1]["detail"].lower()
+    assert "AI provider" not in events[-1]["detail"]
+    assert len(failing.calls) == 1
+
+    # Partial model output is never persisted as a completed assistant turn.
+    history = client.get(
+        f"/api/customer/companies/{company_id}/support/history",
+        headers=auth(token),
+    ).json()["messages"]
+    assert [(item["role"], item["content"]) for item in history] == [
+        ("user", "Tell me about Webora services")
+    ]
+
+
+def test_discovery_falls_back_to_persisted_catalogue_when_model_unavailable(
+    mailbox, monkeypatch
+):
+    seed_demo()
+    token = register_and_login(mailbox, "fallback@example.com")
+
+    class FailingLLM:
+        def __init__(self) -> None:
+            self.calls: List[tuple] = []
+
+        def chat(self, messages, **kwargs):
+            self.calls.append(tuple(messages))
+            raise LLMUnavailableError("AI provider is unavailable.")
+
+    failing = FailingLLM()
+    monkeypatch.setattr(discovery_assistant_module, "llm_service", failing)
+    response = client.post(
+        "/api/customer/discovery",
+        headers=auth(token),
+        json={"message": "I need an affordable website for my shop"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(failing.calls) == 1
+    assert body["model"] == "rules"
+    assert body["recommendations"][0]["company_name"] == "Webora Digital"
+    answer = body["answer"]
+    assert "temporarily unavailable" in answer.lower()
+    assert "Webora Digital" in answer
+    assert "Business Website" in answer
+    assert "$299.00" in answer
+    assert "fictional demonstration data" in answer.lower()
+
+    # No matching company still returns an honest grounded fallback answer.
+    empty = client.post(
+        "/api/customer/discovery",
+        headers=auth(token),
+        json={"message": "zzzzqqq"},
+    )
+    assert empty.status_code == 200, empty.text
+    empty_body = empty.json()
+    assert empty_body["model"] == "rules"
+    assert empty_body["recommendations"] == []
+    assert "temporarily unavailable" in empty_body["answer"].lower()
+    assert "could not find" in empty_body["answer"].lower()

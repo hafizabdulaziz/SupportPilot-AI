@@ -11,7 +11,7 @@ import json
 import re
 from typing import Iterable, List, Optional, Sequence, Tuple
 
-from app.discovery.service import CatalogueCompany, CataloguePackage
+from app.discovery.service import CatalogueCompany, CataloguePackage, format_price
 from app.models import (
     Company,
     CompanyPackage,
@@ -381,6 +381,121 @@ def relevant_company_context(
         parts.append(block)
         used += len(block) + 2
     return "\n\n".join(parts)
+
+
+_MAX_OVERVIEW_CHARS = 7200
+
+
+def _overview_text(
+    company: Company,
+    services: Sequence[CompanyService],
+    packages: Sequence[CompanyPackage],
+    policies: Sequence[CompanyPolicy],
+    *,
+    include_descriptions: bool,
+    policy_limit: int,
+) -> str:
+    by_service: dict[int, List[CompanyPackage]] = {}
+    for package in packages:
+        by_service.setdefault(package.service_id, []).append(package)
+
+    lines: List[str] = [f"**{company.name} - public catalogue overview**"]
+    profile_bits = [
+        company.tagline or "",
+        f"Industry: {company.industry}" if company.industry else "",
+        f"Location: {company.location}" if company.location else "",
+        f"Support: {company.support_email}" if company.support_email else "",
+    ]
+    profile = " | ".join(bit for bit in profile_bits if bit)
+    if profile:
+        lines.append(profile)
+    if company.description:
+        lines.append(f"About: {company.description.strip()[:280]}")
+    lines.append("")
+
+    lines.append(
+        f"**Services and packages ({len(services)} services, {len(packages)} packages)**"
+    )
+    if not services:
+        lines.append("- No active services are listed in the public catalogue.")
+    for service in services:
+        category = f" ({service.category})" if service.category else ""
+        timeline = service.duration or "timeline not specified"
+        lines.append(f"- **{service.name}**{category} - timeline: {timeline}")
+        if include_descriptions and service.description:
+            description = " ".join(service.description.split())
+            lines.append(f"  {description[:200]}")
+        service_packages = by_service.get(service.id, [])
+        if not service_packages:
+            lines.append("  - No packages listed; contact the company for a quote.")
+        for package in service_packages:
+            price = (
+                "custom quotation"
+                if package.is_quote_based
+                else format_price(package.price_cents, package.currency)
+            )
+            package_line = f"  - {package.name}: {price}"
+            if package.duration:
+                package_line += f" ({package.duration})"
+            lines.append(package_line)
+
+    lines.append("")
+    lines.append(f"**Policies and FAQs ({len(policies)})**")
+    if not policies:
+        lines.append("- No public policies or FAQs are listed.")
+    for policy in policies:
+        content = " ".join((policy.content or "").split())
+        if len(content) > policy_limit:
+            content = content[: max(0, policy_limit - 3)].rstrip() + "..."
+        lines.append(f"- **{policy.title}** ({policy.kind}): {content}")
+
+    lines.extend(
+        [
+            "",
+            "All prices and details above are fictional demonstration data, not market quotations. "
+            "Payment is arranged manually/offline with the company; this portal takes no online payments.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def catalogue_overview_text(db, company: Company) -> str:
+    """Deterministic, complete overview of the company's public catalogue.
+
+    Broad questions ("list all services, packages, prices, policies and
+    timelines") are answered directly from persisted rows instead of asking a
+    small local model to summarise a truncated retrieval context. The response
+    is still bounded; if a future catalogue is unusually large it is compacted
+    and then clipped with an explicit note rather than silently losing rows.
+    """
+    services = company_services(db, company.id)
+    packages = company_packages(db, company.id)
+    policies = company_public_policies(db, company.id)
+    full = _overview_text(
+        company,
+        services,
+        packages,
+        policies,
+        include_descriptions=True,
+        policy_limit=240,
+    )
+    if len(full) <= _MAX_OVERVIEW_CHARS:
+        return full
+    compact = _overview_text(
+        company,
+        services,
+        packages,
+        policies,
+        include_descriptions=False,
+        policy_limit=140,
+    )
+    if len(compact) <= _MAX_OVERVIEW_CHARS:
+        return compact
+    cut = compact[: _MAX_OVERVIEW_CHARS - 90].rsplit("\n", 1)[0].rstrip()
+    return (
+        cut
+        + "\n... (Overview shortened to fit the response bound; ask about a specific service or policy for details.)"
+    )
 
 
 def _query_tokens(query: str) -> List[str]:

@@ -322,6 +322,7 @@ class OllamaChatProvider(BaseChatProvider):
             raise LLMUnavailableError("AI provider is unavailable.") from exc
 
         emitted = 0
+        done_received = False
         try:
             if response.status_code == 404:
                 raise LLMModelNotFoundError("The configured AI model is not available.")
@@ -346,9 +347,14 @@ class OllamaChatProvider(BaseChatProvider):
                     emitted += len(piece)
                     yield piece
                 if data.get("done") is True:
+                    done_received = True
                     break
             if emitted == 0:
                 raise LLMResponseError("AI provider returned an empty response.")
+            if not done_received:
+                # A dropped connection can close the NDJSON iterator early.
+                # Never present a partial answer as if the model completed it.
+                raise LLMResponseError("AI provider ended the stream before completion.")
         except requests.Timeout as exc:
             raise LLMTimeoutError("AI provider timed out.") from exc
         except requests.RequestException as exc:

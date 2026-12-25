@@ -8,18 +8,23 @@ follow-up requests; the backend keyword match remains database-driven.
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, List, Optional, Sequence
 
 from app.customers.catalogue import load_catalogue
 from app.discovery.service import (
     CompanyMatch,
+    format_price,
     match_companies,
     matched_catalogue_prompt,
 )
 from app.llm.bounds import support_llm_limits
 from app.llm.contracts import ChatMessage
+from app.llm.errors import LLMError
 from app.llm.service import llm_service
+
+logger = logging.getLogger(__name__)
 
 
 def recommended_companies(db, message: str) -> List[CompanyMatch]:
@@ -38,6 +43,55 @@ def _history_text(history: Sequence[Any]) -> List[tuple[str, str]]:
         if role in ("user", "assistant") and isinstance(content, str) and content.strip():
             cleaned.append((role, content.strip()[:1500]))
     return cleaned
+
+
+def _fallback_answer(matches: Sequence[CompanyMatch], catalogue: Sequence[Any]) -> str:
+    """Deterministic, grounded wording used only when the LLM is unavailable.
+
+    Recommendations still come from persisted catalogue rows. The answer says
+    plainly that AI wording is unavailable and never invents companies, prices
+    or services.
+    """
+    if not matches:
+        return (
+            "The AI wording service is temporarily unavailable. I could not find a "
+            "matching demonstration company from the public catalogue directly. "
+            "Try describing the service you need, such as a website, logo, "
+            "animation, automation or consulting."
+        )
+    by_id = {company.company_id: company for company in catalogue}
+    lines = [
+        "The AI wording service is temporarily unavailable, so here are the "
+        "catalogue matches directly (fictional demo data):"
+    ]
+    for match in matches[:3]:
+        company = by_id.get(match.company_id)
+        details: List[str] = []
+        if match.matched_services:
+            details.append("services: " + ", ".join(match.matched_services[:4]))
+        if match.matched_packages:
+            priced: List[str] = []
+            packages_by_name = (
+                {package.name: package for package in company.packages}
+                if company is not None
+                else {}
+            )
+            for name in match.matched_packages[:4]:
+                package = packages_by_name.get(name)
+                if package is not None:
+                    priced.append(
+                        f"{name} ({format_price(package.price_cents, package.currency)})"
+                    )
+                else:
+                    priced.append(name)
+            details.append("packages: " + ", ".join(priced))
+        suffix = f" - {'; '.join(details)}" if details else ""
+        lines.append(f"- **{match.name}**{suffix}")
+    lines.append(
+        "Open a company profile for full package details. All prices are "
+        "fictional demonstration data, not market quotations."
+    )
+    return "\n".join(lines)
 
 
 def answer_discovery(
@@ -76,12 +130,23 @@ def answer_discovery(
         messages.append(ChatMessage(role, content))
     messages.append(ChatMessage("user", message))
     max_tokens, timeout = support_llm_limits()
-    response = llm_service.chat(
-        messages, max_tokens=max_tokens, timeout_seconds=timeout
-    )
+    try:
+        response = llm_service.chat(
+            messages, max_tokens=max_tokens, timeout_seconds=timeout
+        )
+        answer = response.content
+        model = response.model
+    except LLMError as exc:
+        logger.warning(
+            "discovery.llm_failed error=%s matches=%s",
+            type(exc).__name__,
+            len(matches),
+        )
+        answer = _fallback_answer(matches, catalogue)
+        model = "rules"
     latency_ms = int((time.monotonic() - started) * 1000)
     return {
-        "answer": response.content,
+        "answer": answer,
         "recommendations": [
             {
                 "company_id": match.company_id,
@@ -92,6 +157,6 @@ def answer_discovery(
             }
             for match in matches
         ],
-        "model": response.model,
+        "model": model,
         "latency_ms": latency_ms,
     }

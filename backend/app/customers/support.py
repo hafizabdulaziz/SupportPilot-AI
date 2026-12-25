@@ -22,10 +22,10 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from app.customers import orders
 from app.llm.bounds import support_llm_limits
-from app.customers.catalogue import relevant_company_context
+from app.customers.catalogue import catalogue_overview_text, relevant_company_context
 from app.customers.relationships import relationship_purchases
 from app.llm.contracts import ChatMessage
-from app.llm.errors import LLMError, LLMTimeoutError, LLMUnavailableError
+from app.llm.errors import LLMError, LLMResponseError, LLMTimeoutError, LLMUnavailableError
 from app.llm.service import llm_service
 from app.models import (
     Company,
@@ -47,6 +47,74 @@ _PAYMENT_QUERY_RE = re.compile(
     r"transaction|paisa|paisay|paise|payment\s+kr|payment\s+kar)\b",
     re.IGNORECASE,
 )
+_CATALOGUE_ALL_RE = re.compile(
+    r"\b(?:all|full|complete|entire|whole|list|everything|overview|summary|"
+    r"catalogue|catalog|saari|sari|sab|sabhi|tamam|mukammal|poori|puri)\b",
+    re.IGNORECASE,
+)
+_CATALOGUE_SERVICE_RE = re.compile(r"\b(?:services?|service)\b", re.IGNORECASE)
+_CATALOGUE_PACKAGE_RE = re.compile(
+    r"\b(?:packages?|plans?|prices?|pricing|costs?|rates?|charges?|qimat|qeemat|how\s+much)\b",
+    re.IGNORECASE,
+)
+_CATALOGUE_POLICY_RE = re.compile(
+    r"\b(?:policies|policy|terms?|faqs?|refunds?|revisions?|warranty)\b",
+    re.IGNORECASE,
+)
+_CATALOGUE_TIMELINE_RE = re.compile(
+    r"\b(?:timelines?|durations?|deadlines?|how\s+long|kitna\s+(?:time|din))\b",
+    re.IGNORECASE,
+)
+_CATALOGUE_OFFER_RE = re.compile(
+    r"\b(?:offer|offers|provide|provides|available|kya\s+(?:karte|dete))\b",
+    re.IGNORECASE,
+)
+_CATALOGUE_QUESTION_RE = re.compile(
+    r"\b(?:what|which|show|list|tell|kya)\b", re.IGNORECASE
+)
+
+
+def _looks_like_catalogue_overview(message: str) -> bool:
+    """True for broad questions that should list the whole public catalogue.
+
+    Specific questions ("How much is Managed Hosting?", "What is the revision
+    policy?") still use bounded retrieval + the local model. Overview questions
+    are answered deterministically so every service, package, price, policy and
+    timeline is included instead of being cut off by a small model budget.
+    """
+    text = (message or "").strip()
+    if not text:
+        return False
+    categories = sum(
+        bool(pattern.search(text))
+        for pattern in (
+            _CATALOGUE_SERVICE_RE,
+            _CATALOGUE_PACKAGE_RE,
+            _CATALOGUE_POLICY_RE,
+            _CATALOGUE_TIMELINE_RE,
+        )
+    )
+    all_hint = bool(_CATALOGUE_ALL_RE.search(text))
+    offer_hint = bool(_CATALOGUE_OFFER_RE.search(text))
+    if ("catalogue" in text.lower() or "catalog" in text.lower()) and (
+        all_hint or categories >= 2
+    ):
+        return True
+    if all_hint and categories >= 1:
+        return True
+    if categories >= 3:
+        return True
+    if offer_hint and categories >= 2:
+        return True
+    if offer_hint and categories >= 1 and _CATALOGUE_QUESTION_RE.search(text):
+        return True
+    if (
+        offer_hint
+        and categories == 0
+        and re.search(r"\b(?:what|which)\b", text, re.IGNORECASE)
+    ):
+        return True
+    return False
 
 
 def get_or_create_conversation(
@@ -624,6 +692,29 @@ def _deterministic_response(
             "actions": [],
         }
 
+    # 4. Broad catalogue questions are answered completely from persisted rows.
+    # A small local model with a bounded retrieval context cannot reliably list
+    # an entire catalogue, so this path never depends on model output.
+    if _looks_like_catalogue_overview(message):
+        reply = catalogue_overview_text(db, company)
+        if reply:
+            _record_turn(
+                db,
+                conversation=conversation,
+                company=company,
+                user_message=message,
+                assistant_text=reply,
+            )
+            return {
+                "conversation": conversation,
+                "response": reply,
+                "intent": "catalogue_overview",
+                "order": None,
+                "model": "rules",
+                "latency_ms": int((time.monotonic() - started) * 1000),
+                "actions": [],
+            }
+
     return None
 
 
@@ -887,6 +978,15 @@ def stream_support_events(
                 "type": "error",
                 "code": "llm_timeout",
                 "detail": "The local AI model took too long to answer. Please retry or contact the company directly.",
+            }
+        )
+    except LLMResponseError:
+        db.rollback()
+        yield _sse_event(
+            {
+                "type": "error",
+                "code": "llm_incomplete",
+                "detail": "The assistant did not return a complete answer. Please retry or contact the company directly.",
             }
         )
     except LLMError:

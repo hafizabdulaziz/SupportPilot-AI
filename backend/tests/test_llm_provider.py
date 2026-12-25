@@ -6,6 +6,7 @@ mock AI implementation.
 
 from __future__ import annotations
 
+import json
 import logging
 
 import pytest
@@ -265,3 +266,103 @@ def test_prompt_content_is_never_logged(monkeypatch, caplog):
         )
     assert secret_prompt not in caplog.text
     assert "safe answer" not in caplog.text
+
+
+class _FakeStreamResponse:
+    def __init__(self, status_code: int, lines):
+        self.status_code = status_code
+        self._lines = lines
+        self.closed = False
+
+    def iter_lines(self, decode_unicode: bool = False):
+        for line in self._lines:
+            yield line
+
+    def close(self):
+        self.closed = True
+
+
+def test_ollama_stream_emits_deltas_until_done_and_closes_response(monkeypatch):
+    captured = {}
+    response = _FakeStreamResponse(
+        200,
+        [
+            json.dumps({"message": {"content": "Hel"}}),
+            json.dumps({"message": {"content": "lo"}, "done": True}),
+            json.dumps({"message": {"content": "ignored after done"}}),
+        ],
+    )
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return response
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    chunks = list(
+        _provider().chat_stream(
+            _messages(), model="llama3.2:3b", temperature=0.2, max_tokens=16
+        )
+    )
+    assert chunks == ["Hel", "lo"]
+    assert captured["url"].endswith("/api/chat")
+    assert captured["json"]["stream"] is True
+    assert captured["json"]["messages"][1] == {"role": "user", "content": "Hello"}
+    assert response.closed is True
+
+
+def test_ollama_stream_rejects_partial_stream_without_done(monkeypatch):
+    response = _FakeStreamResponse(
+        200, [json.dumps({"message": {"content": "Partial"}})]
+    )
+    monkeypatch.setattr(requests, "post", lambda *args, **kwargs: response)
+    stream = _provider().chat_stream(
+        _messages(), model="llama3.2:3b", temperature=0.2, max_tokens=16
+    )
+    assert next(stream) == "Partial"
+    with pytest.raises(LLMResponseError) as excinfo:
+        next(stream)
+    assert "before completion" in str(excinfo.value)
+    assert response.closed is True
+
+
+def test_ollama_stream_rejects_empty_and_error_payloads(monkeypatch):
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: _FakeStreamResponse(
+            200, [json.dumps({"message": {"content": ""}, "done": True})]
+        ),
+    )
+    with pytest.raises(LLMResponseError):
+        list(
+            _provider().chat_stream(
+                _messages(), model="llama3.2:3b", temperature=0.2, max_tokens=16
+            )
+        )
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: _FakeStreamResponse(
+            200, [json.dumps({"error": "model failed"})]
+        ),
+    )
+    with pytest.raises(LLMUnavailableError):
+        list(
+            _provider().chat_stream(
+                _messages(), model="llama3.2:3b", temperature=0.2, max_tokens=16
+            )
+        )
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *args, **kwargs: _FakeStreamResponse(200, ["not-json"]),
+    )
+    with pytest.raises(LLMResponseError):
+        list(
+            _provider().chat_stream(
+                _messages(), model="llama3.2:3b", temperature=0.2, max_tokens=16
+            )
+        )
