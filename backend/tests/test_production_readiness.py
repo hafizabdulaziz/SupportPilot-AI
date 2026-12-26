@@ -466,6 +466,103 @@ def test_greeting_migration_backfills_existing_customers_as_returning(tmp_path):
         migration_engine.dispose()
 
 
+def test_contact_and_quote_pricing_migration_backfills_legacy_catalogue(tmp_path):
+    database_file = tmp_path / "contact_pricing_migration.db"
+    url = f"sqlite:///{database_file.as_posix()}"
+    config = _alembic_config(url)
+    command.upgrade(config, "f5a6b7c8d9e0")
+    migration_engine = create_engine(url)
+    try:
+        with migration_engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO companies "
+                    "(name, slug, status, is_demo, website, support_email, support_phone, "
+                    "location, owner_name, owner_role, owner_bio, created_at) "
+                    "VALUES (:name, :slug, :status, :is_demo, :website, :email, :phone, "
+                    ":location, :owner, :role, :bio, CURRENT_TIMESTAMP)"
+                ),
+                {
+                    "name": "Webora Digital",
+                    "slug": "webora-digital",
+                    "status": "active",
+                    "is_demo": True,
+                    "website": "https://webora.example.com",
+                    "email": "support@webora.example.com",
+                    "phone": "+92-42-555-0101 (demo)",
+                    "location": "Lahore, Pakistan (fictional studio)",
+                    "owner": "Hassan Raza",
+                    "role": "Founder & Chief Executive Officer",
+                    "bio": "Legacy bio",
+                },
+            )
+            company_id = connection.execute(
+                text("SELECT id FROM companies WHERE slug = 'webora-digital'")
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO company_services "
+                    "(company_id, code, name, is_active, is_quote_based, sort_order) "
+                    "VALUES (:company_id, 'web-apps', 'Web Apps', 1, 1, 0)"
+                ),
+                {"company_id": company_id},
+            )
+            service_id = connection.execute(
+                text("SELECT id FROM company_services WHERE company_id = :company_id"),
+                {"company_id": company_id},
+            ).scalar_one()
+            for code, name in (
+                ("custom-web-app-build", "Custom Web Application Build"),
+                ("custom-3d-production", "Custom 3D Production"),
+            ):
+                connection.execute(
+                    text(
+                        "INSERT INTO company_packages "
+                        "(company_id, service_id, code, name, price_cents, currency, "
+                        "is_active, is_demo, is_quote_based, sort_order) "
+                        "VALUES (:company_id, :service_id, :code, :name, 0, 'USD', "
+                        "1, 1, 1, 0)"
+                    ),
+                    {
+                        "company_id": company_id,
+                        "service_id": service_id,
+                        "code": code,
+                        "name": name,
+                    },
+                )
+        command.upgrade(config, "head")
+        with migration_engine.connect() as connection:
+            company = connection.execute(
+                text(
+                    "SELECT website, website_status, support_email, email_status, "
+                    "support_phone, phone_status, location, location_status, "
+                    "owner_name, owner_role FROM companies WHERE slug = 'webora-digital'"
+                )
+            ).one()
+            assert company[:8] == (
+                None, "not_provided", None, "not_provided",
+                None, "not_provided", "Lahore, Pakistan", "city_only",
+            )
+            assert company[8] == "Hassan Raza"
+            assert company[9] == "Founder & CEO"
+            fixed = connection.execute(
+                text(
+                    "SELECT price_cents, is_quote_based FROM company_packages "
+                    "WHERE code = 'custom-web-app-build'"
+                )
+            ).one()
+            quote = connection.execute(
+                text(
+                    "SELECT price_cents, is_quote_based FROM company_packages "
+                    "WHERE code = 'custom-3d-production'"
+                )
+            ).one()
+            assert fixed[0] == 299900 and not bool(fixed[1])
+            assert quote[0] is None and bool(quote[1])
+    finally:
+        migration_engine.dispose()
+
+
 def test_existing_database_is_stamped_without_data_loss(tmp_path):
     database_file = tmp_path / "existing.db"
     url = f"sqlite:///{database_file.as_posix()}"

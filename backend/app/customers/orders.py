@@ -20,6 +20,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.discovery.service import format_price
 from app.models import (
     Company,
     CompanyPackage,
@@ -215,11 +216,17 @@ def create_order(
         raise OrderError("Select a company service or package first.", 400)
 
     if package is not None:
-        quote_based = bool(
-            request_quotation
-            or package.is_quote_based
-            or int(package.price_cents or 0) <= 0
-        )
+        if package.is_quote_based:
+            if package.price_cents is not None:
+                raise OrderError(
+                    "The selected package does not have a valid fixed price.", 400
+                )
+        elif package.price_cents is None or int(package.price_cents) <= 0:
+            # Never turn an accidental zero/negative paid package into a quote.
+            raise OrderError(
+                "The selected package does not have a valid fixed price.", 400
+            )
+        quote_based = bool(request_quotation or package.is_quote_based)
         unit_price = 0 if quote_based else int(package.price_cents)
         currency = package.currency or "USD"
         service_name = service.name
@@ -989,15 +996,20 @@ def package_suggestions(db, company: Company, *, limit: int = 8) -> List[str]:
         .all()
     }
     suggestions = []
-    for package in packages[:limit]:
-        price = (
-            "custom quotation"
-            if package.is_quote_based or package.price_cents <= 0
-            else f"{package.currency} {package.price_cents / 100:.2f}"
-        )
+    for package in packages:
+        if package.is_quote_based:
+            if package.price_cents is not None:
+                continue
+            price = "custom quotation"
+        else:
+            if package.price_cents is None or int(package.price_cents) <= 0:
+                continue
+            price = format_price(package.price_cents, package.currency)
         service_name = service_names.get(package.service_id, "")
         suffix = f" - {service_name}" if service_name else ""
         suggestions.append(f"{package.name}{suffix} ({price})")
+        if len(suggestions) >= limit:
+            break
     if not suggestions:
         suggestions = list(service_names.values())[:limit]
     return suggestions

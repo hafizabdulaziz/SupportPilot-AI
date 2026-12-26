@@ -1,7 +1,7 @@
 """Customer platform: separate identity, OTP, directory, discovery and support.
 
 All customer flows run against disposable SQLite and a test mailbox double.
-No real email is sent and the fictional demo data lives only in the test DB.
+No real email is sent and the seeded catalogue data lives only in the test DB.
 """
 
 from __future__ import annotations
@@ -893,7 +893,9 @@ def test_directory_and_detail_expose_only_seeded_public_data(mailbox):
 
     response = client.get("/api/customer/companies", headers=auth(token))
     assert response.status_code == 200, response.text
-    companies = response.json()["companies"]
+    directory_body = response.json()
+    assert "demo_data" not in directory_body
+    companies = directory_body["companies"]
     assert len(companies) == 5
     assert {company["name"] for company in companies} == {
         "Webora Digital",
@@ -902,7 +904,7 @@ def test_directory_and_detail_expose_only_seeded_public_data(mailbox):
         "Nexora Technologies",
         "Elevanta Consulting",
     }
-    assert all(company["is_demo"] for company in companies)
+    assert all("is_demo" not in company for company in companies)
     # The real owner company is not part of the customer directory.
     assert all(company["slug"] != "owner-company" for company in companies)
 
@@ -924,13 +926,159 @@ def test_directory_and_detail_expose_only_seeded_public_data(mailbox):
     assert any(policy["kind"] == "faq" for policy in detail["policies"])
     assert detail["about"] and detail["mission"] and detail["vision"]
     assert len(detail["testimonials"]) == 3
-    assert detail["testimonials"][0]["is_demo"] is True
+    assert "is_demo" not in detail["testimonials"][0]
+    assert "demo_data" not in detail
     assert detail["requirement_questions"]
 
     assert (
         client.get("/api/customer/companies/999999", headers=auth(token)).status_code
         == 404
     )
+
+
+
+def test_catalogue_contact_metadata_never_exposes_placeholders(mailbox):
+    seed_demo()
+    token = register_and_login(mailbox, "contacts@example.com")
+
+    directory = client.get("/api/customer/companies", headers=auth(token)).json()
+    assert len(directory["companies"]) == 5
+    for company in directory["companies"]:
+        payload = json.dumps(company).lower()
+        assert company["website_url"] is None
+        assert company["contact_email"] is None
+        assert company["phone"] is None
+        assert company["website_status"] == "not_provided"
+        assert company["email_status"] == "not_provided"
+        assert company["phone_status"] == "not_provided"
+        assert company["location_status"] == "city_only"
+        assert company["location"]
+        for forbidden in ("example.com", "(demo)", "fictional"):
+            assert forbidden not in payload
+
+    webora = next(c for c in directory["companies"] if c["slug"] == "webora-digital")
+    detail = client.get(
+        f"/api/customer/companies/{webora['id']}", headers=auth(token)
+    ).json()
+    assert detail["location"] == "Lahore, Pakistan"
+    assert detail["location_status"] == "city_only"
+    assert detail["website_status"] == "not_provided"
+    assert detail["email_status"] == "not_provided"
+    assert detail["phone_status"] == "not_provided"
+    for trigger in ("demo", "fictional", "example.com"):
+        assert trigger not in json.dumps(detail).lower()
+
+
+def test_quote_packages_have_null_price_and_fixed_packages_are_positive(mailbox):
+    seed_demo()
+    token = register_and_login(mailbox, "pricing@example.com")
+    companies = client.get("/api/customer/companies", headers=auth(token)).json()[
+        "companies"
+    ]
+    quote_codes = set()
+    fixed_prices = {}
+    fixed_count = 0
+    for company in companies:
+        detail = client.get(
+            f"/api/customer/companies/{company['id']}", headers=auth(token)
+        ).json()
+        for package in detail["packages"]:
+            if package["is_quote_based"]:
+                assert package["price_cents"] is None
+                quote_codes.add(package["code"])
+            else:
+                assert isinstance(package["price_cents"], int)
+                assert package["price_cents"] > 0
+                fixed_count += 1
+                fixed_prices[(company["slug"], package["code"])] = package["price_cents"]
+    assert fixed_count > 0
+    assert quote_codes == {
+        "custom-3d-production",
+        "brand-launch-rollout",
+        "systems-integration",
+        "digital-transformation",
+        "custom-engagement",
+    }
+    # The two previously zero-priced packages are published fixed-price
+    # packages with a reasonable positive demonstration price.
+    assert fixed_prices[("webora-digital", "custom-web-app-build")] == 299900
+    assert fixed_prices[("nexora-technologies", "custom-software-build")] == 499900
+
+
+def test_package_pricing_contract_and_database_reject_invalid_amounts(mailbox):
+    from pydantic import ValidationError
+    from sqlalchemy.exc import IntegrityError
+
+    from app.schemas import CompanyPackageOut
+
+    seed_demo()
+    token = register_and_login(mailbox, "pricing-guard@example.com")
+    companies = client.get("/api/customer/companies", headers=auth(token)).json()[
+        "companies"
+    ]
+    sample = client.get(
+        f"/api/customer/companies/{companies[0]['id']}", headers=auth(token)
+    ).json()["packages"][0]
+
+    base = {
+        "id": sample["id"],
+        "code": sample["code"],
+        "name": sample["name"],
+        "currency": sample["currency"],
+        "service_id": sample["service_id"],
+        "service_name": sample["service_name"],
+    }
+    for invalid in (
+        {"is_quote_based": False, "price_cents": 0},
+        {"is_quote_based": False, "price_cents": -100},
+        {"is_quote_based": False, "price_cents": None},
+        {"is_quote_based": True, "price_cents": 100},
+    ):
+        with pytest.raises(ValidationError):
+            CompanyPackageOut(**base, **invalid)
+
+    db = SessionLocal()
+    try:
+        fixed = (
+            db.query(CompanyPackage)
+            .filter(
+                CompanyPackage.is_active.is_(True),
+                CompanyPackage.is_quote_based.is_(False),
+            )
+            .first()
+        )
+        quote = (
+            db.query(CompanyPackage)
+            .filter(
+                CompanyPackage.is_active.is_(True),
+                CompanyPackage.is_quote_based.is_(True),
+            )
+            .first()
+        )
+        assert fixed is not None and quote is not None
+        original_reference = quote.price_cents
+        quote.price_cents = 100
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+        quote.price_cents = original_reference
+        fixed.price_cents = 0
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+        fixed.price_cents = -500
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+
+        fixed.price_cents = None
+        with pytest.raises(IntegrityError):
+            db.commit()
+        db.rollback()
+    finally:
+        db.close()
 
 
 def test_demo_company_owners_are_persisted_exposed_and_grounded_in_ai(
@@ -949,6 +1097,14 @@ def test_demo_company_owners_are_persisted_exposed_and_grounded_in_ai(
         "companies"
     ]
     assert {row["slug"]: row["owner_name"] for row in directory} == expected
+    expected_roles = {
+        "webora-digital": "Founder & CEO",
+        "motionova-studios": "Founder & Creative Director",
+        "brandora-group": "Founder & Managing Partner",
+        "nexora-technologies": "Founder & CEO",
+        "elevanta-consulting": "Founder & CEO",
+    }
+    assert {row["slug"]: row["owner_role"] for row in directory} == expected_roles
     for row in directory:
         assert row["owner_name"] and row["owner_role"] and row["owner_bio"]
 
@@ -957,8 +1113,9 @@ def test_demo_company_owners_are_persisted_exposed_and_grounded_in_ai(
         f"/api/customer/companies/{webora['id']}", headers=auth(token)
     ).json()
     assert detail["owner_name"] == "Hassan Raza"
-    assert detail["owner_role"] == "Founder & Chief Executive Officer"
-    assert "fictional founder" in detail["owner_bio"].lower()
+    assert detail["owner_role"] == "Founder & CEO"
+    assert "founder and ceo" in detail["owner_bio"].lower()
+    assert "fictional" not in detail["owner_bio"].lower()
 
     # Owner facts come from persisted rows and reach company support + discovery.
     db = SessionLocal()
@@ -1056,8 +1213,8 @@ def test_discovery_api_is_authenticated_and_grounded(mailbox, fake_llm):
     system_prompt = fake_llm.calls[-1][0].content
     assert "Webora Digital" in system_prompt
     assert "Business Website" in system_prompt
-    assert "$299.00" in system_prompt
-    assert "fictional demonstration" in system_prompt.lower()
+    assert "USD 299.00" in system_prompt
+    assert "fictional demonstration" not in system_prompt.lower()
 
 
 def test_discovery_prompt_contains_only_public_catalogue_data(
@@ -1837,7 +1994,7 @@ def test_discovery_uses_recent_history_and_reports_latency(mailbox, fake_llm):
     prompt = messages[0].content
     assert "Brandora Group" in prompt
     assert "Logo Essentials" in prompt
-    assert "fictional demonstration" in prompt.lower()
+    assert "fictional demonstration" not in prompt.lower()
 
 
 # ---------------------------------------------------------------------------
@@ -2539,7 +2696,7 @@ def test_broad_catalogue_question_answers_completely_without_llm(mailbox, fake_l
             assert format_price(package.price_cents, package.currency) in text
     for policy in policies:
         assert policy.title in text
-    assert "fictional demonstration data" in text.lower()
+    assert "fictional demonstration data" not in text.lower()
     assert "no online payments" in text.lower()
 
     # Specific questions still use the bounded retrieval + model path.
@@ -2694,8 +2851,8 @@ def test_discovery_falls_back_to_persisted_catalogue_when_model_unavailable(
     assert "temporarily unavailable" in answer.lower()
     assert "Webora Digital" in answer
     assert "Business Website" in answer
-    assert "$299.00" in answer
-    assert "fictional demonstration data" in answer.lower()
+    assert "USD 299.00" in answer
+    assert "fictional demonstration data" not in answer.lower()
 
     # No matching company still returns an honest grounded fallback answer.
     empty = client.post(

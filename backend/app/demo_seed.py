@@ -1,10 +1,8 @@
-"""Idempotent fictional demo data for the five-company customer platform.
+"""Idempotent catalogue seed data for the five published companies.
 
-All companies, people, emails (reserved example.com), prices and scenarios are
-fictional demonstration data. The seed only creates or updates rows that belong
-to demo companies (``is_demo``) and never overwrites a non-demo company,
-existing accounts, relationships, purchases or memberships. Re-running it
-creates no duplicates.
+The seed only creates or updates rows that belong to seeded companies
+(``is_demo``) and never overwrites a non-seeded company, existing accounts,
+relationships, purchases or memberships. Re-running it creates no duplicates.
 """
 
 from __future__ import annotations
@@ -32,11 +30,11 @@ from app.security import hash_password
 
 logger = logging.getLogger(__name__)
 
-# Shared unusable password for fictional demo customer accounts: they are
+# Shared unusable password for seeded sample customer records: they are
 # records, not sign-in accounts, and are seeded inactive.
 _DEMO_PASSWORD_HASH = hash_password(secrets.token_urlsafe(48))
 
-# Existing fictional customer scenarios (kept stable so existing development
+# Seeded customer sample scenarios (kept stable so existing development
 # data and customer-code tests remain valid).
 DEMO_CUSTOMERS: Dict[str, List[dict]] = {
     "webora-digital": [
@@ -232,9 +230,19 @@ def _seed_company(db, slug: str, spec: dict) -> Optional[Company]:
     company.industry = spec["industry"]
     company.founded_year = spec["founded_year"]
     company.location = spec["location"]
+    company.location_status = spec.get("location_status", "city_only" if spec["location"] else "not_provided")
     company.website = spec["website"]
+    company.website_status = spec.get(
+        "website_status", "verified" if spec["website"] else "not_provided"
+    )
     company.support_email = spec["support_email"]
+    company.email_status = spec.get(
+        "email_status", "verified" if spec["support_email"] else "not_provided"
+    )
     company.support_phone = spec["support_phone"]
+    company.phone_status = spec.get(
+        "phone_status", "verified" if spec["support_phone"] else "not_provided"
+    )
     company.owner_name = spec.get("owner_name")
     company.owner_role = spec.get("owner_role")
     company.owner_bio = spec.get("owner_bio")
@@ -295,6 +303,21 @@ def _seed_packages(
     packages: Dict[str, CompanyPackage] = {}
     wanted_codes = {item["code"] for item in spec["packages"]}
     for item in spec["packages"]:
+        quote_based = bool(item["is_quote_based"])
+        price_cents = item["price_cents"]
+        if quote_based:
+            if price_cents is not None:
+                raise ValueError(
+                    f"Quote-based package {item['code']!r} must not define a price."
+                )
+        elif (
+            not isinstance(price_cents, int)
+            or isinstance(price_cents, bool)
+            or price_cents <= 0
+        ):
+            raise ValueError(
+                f"Fixed-price package {item['code']!r} must define a positive price."
+            )
         row = (
             db.query(CompanyPackage)
             .filter(
@@ -309,7 +332,7 @@ def _seed_packages(
         row.service_id = services[item["service"]].id
         row.name = item["name"]
         row.description = item["description"]
-        row.price_cents = int(item["price_cents"])
+        row.price_cents = None if quote_based else int(price_cents)
         row.currency = item["currency"]
         row.features = _json_list(item["features"])
         row.deliverables = _json_list(item["deliverables"])

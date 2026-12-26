@@ -666,7 +666,35 @@ def customer_account_activity(
 # ---------------------------------------------------------------------------
 
 
+def _safe_channel(status: Optional[str], value: Optional[str], *, allowed: tuple) -> tuple:
+    text = (value or "").strip() if isinstance(value, str) else ""
+    normalized = (status or "").strip().lower()
+    if text and normalized in allowed:
+        return normalized, text
+    return "not_provided", None
+
+
 def _summary(company: Company) -> CompanySummaryOut:
+    website_status, website_url = _safe_channel(
+        getattr(company, "website_status", None),
+        company.website,
+        allowed=("verified",),
+    )
+    email_status, contact_email = _safe_channel(
+        getattr(company, "email_status", None),
+        company.support_email,
+        allowed=("verified",),
+    )
+    phone_status, phone = _safe_channel(
+        getattr(company, "phone_status", None),
+        company.support_phone,
+        allowed=("verified",),
+    )
+    location_status, location = _safe_channel(
+        getattr(company, "location_status", None),
+        company.location,
+        allowed=("verified", "city_only"),
+    )
     return CompanySummaryOut(
         id=company.id,
         name=company.name,
@@ -675,26 +703,45 @@ def _summary(company: Company) -> CompanySummaryOut:
         description=company.description,
         industry=company.industry,
         founded_year=company.founded_year,
-        location=company.location,
-        website=company.website,
-        support_email=company.support_email,
-        support_phone=company.support_phone,
+        location=location,
+        location_status=location_status,
+        website_url=website_url,
+        website_status=website_status,
+        contact_email=contact_email,
+        email_status=email_status,
+        phone=phone,
+        phone_status=phone_status,
+        website=website_url,
+        support_email=contact_email,
+        support_phone=phone,
         owner_name=company.owner_name,
         owner_role=company.owner_role,
         owner_bio=company.owner_bio,
-        is_demo=bool(company.is_demo),
     )
 
 
 def _package_out(
     package: CompanyPackage, *, service_name: str
 ) -> CompanyPackageOut:
+    quote_based = bool(package.is_quote_based)
+    price_cents = package.price_cents
+    if quote_based:
+        if price_cents is not None:
+            raise HTTPException(
+                status_code=500,
+                detail="Catalogue pricing data is currently unavailable.",
+            )
+    elif price_cents is None or int(price_cents) <= 0:
+        raise HTTPException(
+            status_code=500,
+            detail="Catalogue pricing data is currently unavailable.",
+        )
     return CompanyPackageOut(
         id=package.id,
         code=package.code,
         name=package.name,
         description=package.description,
-        price_cents=package.price_cents,
+        price_cents=price_cents,
         currency=package.currency,
         service_id=package.service_id,
         service_name=service_name,
@@ -705,9 +752,7 @@ def _package_out(
         requirements=json_list(package.requirements),
         terms=package.terms,
         pricing_note=package.pricing_note,
-        is_quote_based=bool(
-            package.is_quote_based or int(package.price_cents or 0) <= 0
-        ),
+        is_quote_based=quote_based,
     )
 
 
@@ -794,7 +839,6 @@ def company_detail(
                 title=item.title,
                 content=item.content,
                 rating=item.rating,
-                is_demo=bool(item.is_demo),
             )
             for item in company_testimonials(db, company.id)
         ],

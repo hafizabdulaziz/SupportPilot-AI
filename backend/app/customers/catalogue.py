@@ -1,6 +1,6 @@
 """Tenant-safe loaders for the public company catalogue and company knowledge.
 
-Only explicitly demo/discoverable companies and their public profile, services,
+Only explicitly published companies and their public profile, services,
 packages, policies, testimonials and FAQs are exposed to customers. Internal
 company workspace data and knowledge-base documents are never selected here.
 """
@@ -31,6 +31,47 @@ def json_list(raw: Optional[str]) -> List[str]:
     if not isinstance(value, list):
         return []
     return [str(item) for item in value if isinstance(item, (str, int, float))]
+
+
+def _package_price_label(package: CompanyPackage) -> str:
+    """Returns the catalogue price label, rejecting inconsistent pricing data."""
+    if package.is_quote_based:
+        if package.price_cents is not None:
+            raise ValueError("Quote-based package must not define a numeric price.")
+        return "custom quotation"
+    if package.price_cents is None or int(package.price_cents) <= 0:
+        raise ValueError("Fixed-price package must define a positive price.")
+    return format_price(package.price_cents, package.currency)
+
+
+def _verified_contact(company: Company) -> dict:
+    """Returns only contact channels whose explicit status is verified."""
+    website = (
+        (company.website or "").strip()
+        if getattr(company, "website_status", None) == "verified"
+        else ""
+    )
+    email = (
+        (company.support_email or "").strip()
+        if getattr(company, "email_status", None) == "verified"
+        else ""
+    )
+    phone = (
+        (company.support_phone or "").strip()
+        if getattr(company, "phone_status", None) == "verified"
+        else ""
+    )
+    location = (
+        (company.location or "").strip()
+        if getattr(company, "location_status", None) in ("verified", "city_only")
+        else ""
+    )
+    return {
+        "website": website or None,
+        "email": email or None,
+        "phone": phone or None,
+        "location": location or None,
+    }
 
 
 def demo_companies(db) -> List[Company]:
@@ -128,6 +169,7 @@ def catalogue_company(db, company: Company) -> CatalogueCompany:
                 price_cents=package.price_cents,
                 currency=package.currency,
                 service_name=service_names.get(package.service_id, ""),
+                is_quote_based=bool(package.is_quote_based),
             )
             for package in packages
         ),
@@ -171,11 +213,7 @@ def service_context_lines(db, company: Company) -> List[str]:
         if service.price_note:
             lines.append(f"  Pricing note: {service.price_note}")
         for package in by_service.get(service.id, []):
-            price = (
-                f"{package.currency} {package.price_cents / 100:.2f}"
-                if not package.is_quote_based
-                else "custom quotation"
-            )
+            price = _package_price_label(package)
             lines.append(
                 f"  Package: {package.name} - {price}"
                 + (f" - {package.description}" if package.description else "")
@@ -198,7 +236,7 @@ def service_context_lines(db, company: Company) -> List[str]:
 
 
 def public_company_context(db, company: Company) -> str:
-    """Bounded factual context: profile, services, demo prices and policies."""
+    """Bounded factual context: profile, services, catalogue prices and policies."""
     lines = [f"Company: {company.name}"]
     if company.tagline:
         lines.append(f"Tagline: {company.tagline}")
@@ -206,8 +244,9 @@ def public_company_context(db, company: Company) -> str:
         lines.append(f"Industry: {company.industry}")
     if company.founded_year:
         lines.append(f"Established: {company.founded_year}")
-    if company.location:
-        lines.append(f"Location: {company.location}")
+    contact = _verified_contact(company)
+    if contact["location"]:
+        lines.append(f"Location: {contact['location']}")
     if company.owner_name:
         owner_line = f"Owner/founder: {company.owner_name}"
         if company.owner_role:
@@ -223,8 +262,12 @@ def public_company_context(db, company: Company) -> str:
         lines.append(f"Mission: {company.mission}")
     if company.vision:
         lines.append(f"Vision: {company.vision}")
-    if company.support_email:
-        lines.append(f"Support email: {company.support_email}")
+    if contact["website"]:
+        lines.append(f"Website: {contact['website']}")
+    if contact["email"]:
+        lines.append(f"Support email: {contact['email']}")
+    if contact["phone"]:
+        lines.append(f"Phone: {contact['phone']}")
     lines.extend(service_context_lines(db, company))
     policies = company_public_policies(db, company.id)
     if policies:
@@ -233,14 +276,14 @@ def public_company_context(db, company: Company) -> str:
             lines.append(f"- [{policy.kind}] {policy.title}: {policy.content[:600]}")
     testimonials = company_testimonials(db, company.id)
     if testimonials:
-        lines.append("Fictional demo testimonials:")
+        lines.append("Customer testimonials:")
         for item in testimonials:
             lines.append(
                 f"- {item.author_name} ({item.author_role or 'customer'}): {item.content[:300]}"
             )
     lines.append(
-        "All company details and prices above are fictional demonstration data, "
-        "not verified market quotations."
+        "Payment is arranged manually/offline with the company; this portal takes "
+        "no online payments."
     )
     return "\n".join(lines)[:14000]
 
@@ -412,11 +455,12 @@ def _overview_text(
         by_service.setdefault(package.service_id, []).append(package)
 
     lines: List[str] = [f"**{company.name} - public catalogue overview**"]
+    contact = _verified_contact(company)
     profile_bits = [
         company.tagline or "",
         f"Industry: {company.industry}" if company.industry else "",
-        f"Location: {company.location}" if company.location else "",
-        f"Support: {company.support_email}" if company.support_email else "",
+        f"Location: {contact['location']}" if contact["location"] else "",
+        f"Support: {contact['email']}" if contact["email"] else "",
     ]
     profile = " | ".join(bit for bit in profile_bits if bit)
     if profile:
@@ -448,11 +492,7 @@ def _overview_text(
         if not service_packages:
             lines.append("  - No packages listed; contact the company for a quote.")
         for package in service_packages:
-            price = (
-                "custom quotation"
-                if package.is_quote_based
-                else format_price(package.price_cents, package.currency)
-            )
+            price = _package_price_label(package)
             package_line = f"  - {package.name}: {price}"
             if package.duration:
                 package_line += f" ({package.duration})"
@@ -471,7 +511,8 @@ def _overview_text(
     lines.extend(
         [
             "",
-            "All prices and details above are fictional demonstration data, not market quotations. "
+            "Prices are listed from the company's published catalogue and are subject to "
+            "a written quotation or order confirmation. "
             "Payment is arranged manually/offline with the company; this portal takes no online payments.",
         ]
     )
@@ -535,6 +576,7 @@ def _query_tokens(query: str) -> List[str]:
 def company_knowledge_chunks(db, company: Company) -> List[Tuple[str, str]]:
     """Company-scoped knowledge chunks (label, text) built from public rows."""
     chunks: List[Tuple[str, str]] = []
+    contact = _verified_contact(company)
     profile_bits = [
         f"Company: {company.name}",
         company.tagline or "",
@@ -544,8 +586,13 @@ def company_knowledge_chunks(db, company: Company) -> List[Tuple[str, str]]:
         f"Mission: {company.mission}" if company.mission else "",
         f"Vision: {company.vision}" if company.vision else "",
         f"Founded: {company.founded_year}" if company.founded_year else "",
-        f"Location: {company.location}" if company.location else "",
-        f"Support: {company.support_email or ''} {company.support_phone or ''}".strip(),
+        f"Location: {contact['location']}" if contact["location"] else "",
+        f"Website: {contact['website']}" if contact["website"] else "",
+        (
+            f"Support: {contact['email'] or contact['phone']}"
+            if (contact["email"] or contact["phone"])
+            else ""
+        ),
     ]
     chunks.append(("Company profile", "\n".join(bit for bit in profile_bits if bit)))
     if company.owner_name:
@@ -591,11 +638,7 @@ def company_knowledge_chunks(db, company: Company) -> List[Tuple[str, str]]:
             bits.append("Pricing: " + service.price_note)
         chunks.append((f"Service: {service.name}", "\n".join(b for b in bits if b)))
         for package in packages_by_service.get(service.id, []):
-            price = (
-                f"{package.currency} {package.price_cents / 100:.2f}"
-                if not package.is_quote_based
-                else "custom quotation"
-            )
+            price = _package_price_label(package)
             pbits = [
                 f"Package: {package.name} ({service_names.get(package.service_id, '')})",
                 package.description or "",
@@ -619,7 +662,9 @@ def company_knowledge_chunks(db, company: Company) -> List[Tuple[str, str]]:
         chunks.append(
             (
                 f"Testimonial: {item.title}",
-                f"Fictional demo testimonial from {item.author_name}: {item.content}",
+                f"Customer testimonial from {item.author_name}"
+                + (f" ({item.author_role})" if item.author_role else "")
+                + f": {item.content}",
             )
         )
     return chunks

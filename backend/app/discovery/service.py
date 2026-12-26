@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Iterable, List, Sequence, Tuple
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 _STOPWORDS = frozenset(
     {
@@ -56,9 +56,14 @@ _STOPWORDS = frozenset(
 @dataclass(frozen=True)
 class CataloguePackage:
     name: str
-    price_cents: int
+    price_cents: Optional[int]
     currency: str
     service_name: str
+    is_quote_based: bool = False
+
+    @property
+    def requires_quote(self) -> bool:
+        return bool(self.is_quote_based or self.price_cents is None)
 
 
 @dataclass(frozen=True)
@@ -170,13 +175,22 @@ def match_companies(
     return matches[: max(1, limit)]
 
 
-def format_price(price_cents: int, currency: str = "USD") -> str:
-    symbol = "$" if (currency or "USD").upper() == "USD" else f"{currency} "
-    return f"{symbol}{price_cents / 100:,.2f}"
+def format_price(price_cents: Optional[int], currency: str = "USD") -> str:
+    """Formats catalogue prices consistently as ``USD 1,234.00``."""
+    if price_cents is None:
+        return "custom quotation"
+    code = (currency or "USD").strip().upper() or "USD"
+    return f"{code} {price_cents / 100:,.2f}"
+
+
+def package_price_label(package: CataloguePackage) -> str:
+    if package.requires_quote:
+        return "custom quotation"
+    return format_price(package.price_cents, package.currency)
 
 
 def catalogue_prompt(companies: Iterable[CatalogueCompany]) -> str:
-    """Bounded, factual catalogue text for the model (demo data, not quotes)."""
+    """Bounded, factual catalogue text for the model (published catalogue)."""
     lines: List[str] = []
     for company in companies:
         lines.append(
@@ -198,7 +212,7 @@ def catalogue_prompt(companies: Iterable[CatalogueCompany]) -> str:
             lines.append("Services: " + "; ".join(company.services))
         for package in company.packages:
             lines.append(
-                f"Package: {package.name} - {format_price(package.price_cents, package.currency)}"
+                f"Package: {package.name} - {package_price_label(package)}"
                 f" ({package.service_name})"
             )
         lines.append("")
@@ -241,13 +255,14 @@ def matched_catalogue_prompt(
                 company.packages,
                 key=lambda package: (
                     0 if package.name in matched_package_names else 1,
-                    package.price_cents,
+                    package.price_cents is None,
+                    package.price_cents or 0,
                     package.name,
                 ),
             )
             for package in ordered_packages[:5]:
                 lines.append(
-                    f"Package: {package.name} - {format_price(package.price_cents, package.currency)}"
+                    f"Package: {package.name} - {package_price_label(package)}"
                     f" ({package.service_name})"
                 )
             detailed.append("\n".join(lines))
@@ -255,12 +270,8 @@ def matched_catalogue_prompt(
             compact.append(f"- {company.name}" + (f" ({company.industry})" if company.industry else ""))
     parts = []
     if detailed:
-        parts.append("Companies matching the request (fictional demo catalogue):\n" + "\n\n".join(detailed))
+        parts.append("Companies matching the request:\n" + "\n\n".join(detailed))
     if compact:
         parts.append("Other companies (names only):\n" + "\n".join(compact))
     prompt = "\n\n".join(parts)
-    prompt += (
-        "\n\nAll companies, services and prices above are fictional demonstration "
-        "data, not market quotations."
-    )
     return prompt[:max_chars]

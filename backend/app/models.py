@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, Boolean, UniqueConstraint, ForeignKeyConstraint
+from sqlalchemy import Column, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, Boolean, UniqueConstraint, ForeignKeyConstraint
 from sqlalchemy.orm import relationship, validates
 from app.database import Base
 
@@ -14,14 +14,14 @@ class Company(Base):
     # Argon2id hash of the company-specific employee access code. Nullable for
     # legacy companies until an owner configures one; plaintext is never stored.
     access_code_hash = Column(String, nullable=True)
-    # Public customer-facing business profile (fictional demo data for seeded
-    # companies). Nullable so existing companies are untouched.
+    # Public customer-facing business profile. Contact values are only
+    # presented when their explicit status confirms they are real channel data.
     tagline = Column(String(160), nullable=True)
     description = Column(Text, nullable=True)
     industry = Column(String(120), nullable=True)
     founded_year = Column(Integer, nullable=True)
     is_demo = Column(Boolean, default=False, nullable=False)
-    # Detailed public company profile (all fictional demo content).
+    # Detailed public company profile.
     about = Column(Text, nullable=True)
     mission = Column(Text, nullable=True)
     vision = Column(Text, nullable=True)
@@ -29,9 +29,22 @@ class Company(Base):
     support_phone = Column(String(40), nullable=True)
     website = Column(String(200), nullable=True)
     location = Column(String(120), nullable=True)
-    # Public company owner/founder profile (fictional demo data for seeded
-    # companies). Nullable so existing companies are untouched and the AI can
-    # answer honestly when no owner is recorded.
+    # Explicit contact metadata: verified | not_provided (location also
+    # supports city_only). Unverified channels are never rendered as links.
+    website_status = Column(
+        String(20), nullable=False, default="not_provided", server_default="not_provided"
+    )
+    email_status = Column(
+        String(20), nullable=False, default="not_provided", server_default="not_provided"
+    )
+    phone_status = Column(
+        String(20), nullable=False, default="not_provided", server_default="not_provided"
+    )
+    location_status = Column(
+        String(20), nullable=False, default="not_provided", server_default="not_provided"
+    )
+    # Public company owner/founder profile. Nullable so existing companies are
+    # untouched and the AI can answer honestly when no owner is recorded.
     owner_name = Column(String(120), nullable=True)
     owner_role = Column(String(120), nullable=True)
     owner_bio = Column(Text, nullable=True)
@@ -920,11 +933,20 @@ class CompanyService(Base):
 
 
 class CompanyPackage(Base):
-    """A priced demo package for a company service."""
+    """A published package for a company service."""
 
     __tablename__ = "company_packages"
     __table_args__ = (
         UniqueConstraint('company_id', 'code', name='_company_package_code_uc'),
+        CheckConstraint(
+            'price_cents IS NULL OR price_cents > 0',
+            name='ck_company_packages_price_positive',
+        ),
+        CheckConstraint(
+            '(is_quote_based = TRUE AND price_cents IS NULL) OR '
+            '(is_quote_based = FALSE AND price_cents IS NOT NULL AND price_cents > 0)',
+            name='ck_company_packages_quote_price_consistency',
+        ),
         {'extend_existing': True},
     )
 
@@ -934,7 +956,10 @@ class CompanyPackage(Base):
     code = Column(String(40), nullable=False)
     name = Column(String(120), nullable=False)
     description = Column(Text, nullable=True)
-    price_cents = Column(Integer, nullable=False)
+    # Quote-based packages store NULL (no invented zero price); fixed packages
+    # must carry a positive amount. Enforced in services/seed and by a DB check
+    # constraint in the contact/quote migration.
+    price_cents = Column(Integer, nullable=True)
     currency = Column(String(8), default="USD", nullable=False)
     features = Column(Text, nullable=True)
     deliverables = Column(Text, nullable=True)

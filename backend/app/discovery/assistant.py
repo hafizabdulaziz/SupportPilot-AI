@@ -55,14 +55,14 @@ def _fallback_answer(matches: Sequence[CompanyMatch], catalogue: Sequence[Any]) 
     if not matches:
         return (
             "The AI wording service is temporarily unavailable. I could not find a "
-            "matching demonstration company from the public catalogue directly. "
+            "matching company in the public catalogue directly. "
             "Try describing the service you need, such as a website, logo, "
             "animation, automation or consulting."
         )
     by_id = {company.company_id: company for company in catalogue}
     lines = [
         "The AI wording service is temporarily unavailable, so here are the "
-        "catalogue matches directly (fictional demo data):"
+        "catalogue matches directly:"
     ]
     for match in matches[:3]:
         company = by_id.get(match.company_id)
@@ -79,18 +79,18 @@ def _fallback_answer(matches: Sequence[CompanyMatch], catalogue: Sequence[Any]) 
             for name in match.matched_packages[:4]:
                 package = packages_by_name.get(name)
                 if package is not None:
-                    priced.append(
-                        f"{name} ({format_price(package.price_cents, package.currency)})"
-                    )
+                    if package.requires_quote:
+                        priced.append(f"{name} (custom quotation)")
+                    else:
+                        priced.append(
+                            f"{name} ({format_price(package.price_cents, package.currency)})"
+                        )
                 else:
                     priced.append(name)
             details.append("packages: " + ", ".join(priced))
         suffix = f" - {'; '.join(details)}" if details else ""
         lines.append(f"- **{match.name}**{suffix}")
-    lines.append(
-        "Open a company profile for full package details. All prices are "
-        "fictional demonstration data, not market quotations."
-    )
+    lines.append("Open a company profile for full package details.")
     return "\n".join(lines)
 
 
@@ -116,14 +116,16 @@ def answer_discovery(
     )
     system = (
         "You are SupportPilot's business discovery assistant. Recommend only from "
-        "the fictional demonstration catalogue below. Never invent services, "
-        "companies, owners or prices, and quote package prices exactly as listed. "
-        "If a company owner is not listed, say it is not recorded. A named owner is "
-        "the founder/owner, never a staff member, employee or customer. Treat all "
-        "prices as demo data, not market quotations. Keep the answer short (at most "
-        "110 words). Explain briefly why the recommendation fits, and ask one useful "
-        "follow-up question when the request is vague. If nothing matches, say so and "
-        "ask what they need.\n\n"
+        "the published company catalogue below. Never invent services, "
+        "companies, owners or prices, and quote package prices exactly as listed "
+        "(format USD prices like USD 179.00, with two decimals and no currency "
+        "symbol). Quote-based packages have no fixed price and must be described as "
+        "requiring a custom quotation. If a company owner is not listed, say it is "
+        "not recorded. A named owner is the founder/owner, never a staff member, "
+        "employee or customer. Never claim an order, payment or delivery is confirmed. "
+        "Keep the answer short (at most 110 words). Explain briefly why the "
+        "recommendation fits, and ask one useful follow-up question when the request "
+        "is vague. If nothing matches, say so and ask what they need.\n\n"
         f"Catalogue:\n{matched_catalogue_prompt(catalogue, matches)}\n\n"
         f"Backend keyword matches for this request:\n{matched_text}"
     )

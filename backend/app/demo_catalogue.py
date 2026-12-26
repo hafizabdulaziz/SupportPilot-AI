@@ -1,18 +1,18 @@
-"""Rich fictional demonstration catalogue for the five demo companies.
+"""Published public catalogue for the five seeded companies.
 
-Every company, service, package, price, policy, FAQ, testimonial and customer
-record in this module is invented demonstration content. Prices are fictional
-and must never be presented as real market quotations. The seed only ever
-applies this data to companies marked ``is_demo``.
+Every company, service, package, price, policy, FAQ, testimonial and owner
+profile in this module is persisted catalogue content used by the public
+customer directory and AI answers. The seed only ever applies this data to
+companies marked ``is_demo``.
 
-The module keeps the existing service/package codes that earlier tests and
-existing development databases rely on, while adding detailed catalogue fields
-(features, deliverables, durations, requirements, terms and pricing notes).
+The module keeps the existing service/package codes while adding detailed
+catalogue fields (features, deliverables, durations, requirements, terms and
+pricing notes).
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 
 def _svc(
@@ -27,7 +27,7 @@ def _svc(
     requirements: List[str],
     terms: str,
     *,
-    price_note: str = "Fixed-scope demonstration pricing.",
+    price_note: str = "Fixed-scope package pricing.",
     quote: bool = False,
     order: int = 0,
 ) -> Dict[str, Any]:
@@ -52,7 +52,7 @@ def _pkg(
     service: str,
     code: str,
     name: str,
-    price_cents: int,
+    price_cents: Optional[int],
     description: str,
     features: List[str],
     deliverables: List[str],
@@ -60,11 +60,22 @@ def _pkg(
     *,
     revisions: str = "Two revision rounds included.",
     requirements: List[str] | None = None,
-    terms: str = "50% deposit to start; balance before launch. Demo price, not a market quotation.",
-    pricing_note: str = "One-time fixed package price (fictional demo data).",
+    terms: str = "50% deposit to start; balance before launch.",
+    pricing_note: str = "One-time fixed package price.",
     quote: bool = False,
     order: int = 0,
 ) -> Dict[str, Any]:
+    # Quote-based packages carry no invented price (NULL); fixed packages must
+    # always have a positive price, preventing accidental zero/negative rows.
+    if quote:
+        if price_cents is not None:
+            raise ValueError(
+                f"Quote-based package {code!r} must not define a numeric price."
+            )
+    elif not isinstance(price_cents, int) or isinstance(price_cents, bool) or price_cents <= 0:
+        raise ValueError(
+            f"Fixed-price package {code!r} must define a positive price_cents."
+        )
     return {
         "service": service,
         "code": code,
@@ -263,12 +274,11 @@ WEBORA_PACKAGES = [
          ["Stakeholder workshops", "User roles and flows", "Data model", "Milestone plan", "Build estimate"],
          ["Discovery report", "Wireframes", "Prioritised backlog"],
          "2 weeks", revisions="One clarification round.", order=6),
-    _pkg("custom-web-apps", "custom-web-app-build", "Custom Web Application Build", 0,
+    _pkg("custom-web-apps", "custom-web-app-build", "Custom Web Application Build", 299900,
          "A tailored application built in milestones after discovery.",
          ["Role-based authentication", "Custom dashboards and workflows", "API integrations", "Staging and production deployment", "Documentation and handover"],
          ["Working application", "Admin docs", "Deployment runbook"],
-         "8-16 weeks", revisions="Scope agreed at discovery.", quote=True,
-         pricing_note="Custom quotation after discovery (fictional demo data).", order=7),
+         "8-16 weeks", revisions="Scope agreed at discovery.", order=7),
     _pkg("landing-pages", "landing-page", "Conversion Landing Page", 9900,
          "One high-focus campaign page with a single conversion goal.",
          ["One page", "Responsive layout", "Form + email/CRM integration", "Conversion tracking"],
@@ -288,12 +298,12 @@ WEBORA_PACKAGES = [
          "Updates, backups and monitoring for a small website.",
          ["Monthly updates", "Weekly backups", "Uptime monitoring", "One hour of small edits", "Monthly report"],
          ["Monthly health report", "Backup verification"],
-         "Monthly", revisions="Not applicable.", pricing_note="Billed monthly (fictional demo price).", order=11),
+         "Monthly", revisions="Not applicable.", pricing_note="Billed monthly.", order=11),
     _pkg("maintenance", "care-plus", "Website Care Plus", 12900,
          "Priority maintenance with more edit time and security checks.",
          ["Weekly updates", "Daily backups", "Uptime + SSL monitoring", "Security patching", "Three hours of edits", "Monthly report and call"],
          ["Monthly report", "Priority support", "Backup verification"],
-         "Monthly", revisions="Not applicable.", pricing_note="Billed monthly (fictional demo price).", order=12),
+         "Monthly", revisions="Not applicable.", pricing_note="Billed monthly.", order=12),
     _pkg("performance", "speed-optimization", "Speed Optimisation Sprint", 19900,
          "A focused performance sprint with measured before/after results.",
          ["Performance audit", "Image/asset optimisation", "Caching and compression", "Script cleanup", "Lighthouse benchmark"],
@@ -303,12 +313,12 @@ WEBORA_PACKAGES = [
          "Foundation SEO for local and small business websites.",
          ["Keyword and intent research", "On-page optimisation for 10 pages", "Technical baseline", "Google Business Profile guidance", "Monthly report"],
          ["SEO audit", "Keyword map", "Monthly report"],
-         "8-week sprint", pricing_note="One-time sprint price (fictional demo data).", order=14),
+         "8-week sprint", pricing_note="One-time sprint price.", order=14),
     _pkg("seo", "seo-growth", "SEO Growth Programme", 59900,
          "An ongoing SEO programme with content planning and reporting.",
          ["Up to 25 target pages", "Content briefs each month", "Technical monitoring", "Link opportunities", "Monthly strategy call"],
          ["SEO roadmap", "Content briefs", "Monthly performance report"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=15),
+         "Monthly", pricing_note="Billed monthly.", order=15),
     _pkg("technical-seo", "technical-seo-audit", "Technical SEO Audit", 24900,
          "A deep crawl, indexation and structured-data audit with fixes.",
          ["Crawl and index audit", "Canonical/redirect review", "Structured data recommendations", "Sitemap/robots review", "Implementation backlog"],
@@ -318,17 +328,17 @@ WEBORA_PACKAGES = [
          "A monthly content calendar with eight posts and reporting.",
          ["8 posts per month", "Content calendar", "Captions and creative briefs", "Monthly analytics summary"],
          ["Content calendar", "Post drafts", "Monthly report"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=17),
+         "Monthly", pricing_note="Billed monthly.", order=17),
     _pkg("social", "social-growth", "Social Growth", 39900,
          "Higher-volume content, scheduling and campaign support.",
          ["16 posts per month", "Scheduling and publishing", "Community response guidance", "Monthly campaign experiment", "Performance review call"],
          ["Content calendar", "Scheduled posts", "Monthly report"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=18),
+         "Monthly", pricing_note="Billed monthly.", order=18),
     _pkg("ads", "ads-management", "Ads Management", 34900,
          "Search and social campaign setup and ongoing optimisation.",
          ["Campaign build", "Conversion tracking", "Audience/keyword setup", "Weekly optimisation", "Monthly report"],
          ["Campaign build", "Tracking setup", "Performance report"],
-         "Monthly", pricing_note="Management fee only; ad spend is separate (fictional demo price).", order=19),
+         "Monthly", pricing_note="Management fee only; ad spend is separate.", order=19),
     _pkg("content-strategy", "content-strategy-sprint", "Content Strategy Sprint", 29900,
          "Audience, funnel and 90-day content plan.",
          ["Audience research", "Offer and funnel mapping", "Editorial themes", "90-day roadmap", "Measurement plan"],
@@ -338,7 +348,7 @@ WEBORA_PACKAGES = [
          "Managed hosting with SSL, backups and monitoring.",
          ["Managed hosting", "SSL certificate", "Daily backups", "Uptime monitoring", "Business-hours support"],
          ["Provisioned hosting", "Backup plan"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=21),
+         "Monthly", pricing_note="Billed monthly.", order=21),
 ]
 
 # ---------------------------------------------------------------------------
@@ -357,7 +367,7 @@ MOTIONOVA_SERVICES = [
     _svc("3d", "3D Animation", "Animation",
          "Modelled and rendered product and brand animation.",
          "3D modelling, look development, lighting, animation and rendering for product stories, "
-         "launch films and technical demonstrations.",
+         "launch films and technical walkthroughs.",
          ["3D modelling and materials", "Lighting and render", "Camera animation", "Sound design", "High-resolution master"],
          ["Final 3D video", "Still renders", "Master export"],
          "4-8 weeks", ["Product references or CAD files", "Story direction", "Brand guidelines"],
@@ -386,7 +396,7 @@ MOTIONOVA_SERVICES = [
          "2-4 weeks", ["Character brief", "Audience and tone", "Style references"],
          "Ownership transfers on final payment."),
     _svc("product-animation", "Product Animation", "Animation",
-         "Animated product demonstrations for launches and ads.",
+         "Animated product walkthroughs for launches and ads.",
          "Short product animations that explain features, assembly or benefits using supplied "
          "product data, renders and brand assets.",
          ["Product hero animation", "Feature callouts", "Sound design", "Vertical and square cut-downs"],
@@ -549,13 +559,13 @@ MOTIONOVA_PACKAGES = [
          "Monthly design support for one brand.",
          ["Up to 12 design requests", "Social/print templates", "Priority queue", "Monthly review"],
          ["Design files", "Monthly report"],
-         "Monthly", revisions="Two rounds per request.", pricing_note="Billed monthly (fictional demo price).", order=18),
-    _pkg("3d", "custom-3d-production", "Custom 3D Production", 0,
+         "Monthly", revisions="Two rounds per request.", pricing_note="Billed monthly.", order=18),
+    _pkg("3d", "custom-3d-production", "Custom 3D Production", None,
          "Complex 3D films, simulations and multi-scene productions.",
          ["Custom scope", "Advanced modelling/simulation", "Multiple scenes", "Dedicated production schedule"],
          ["Agreed deliverables", "Source files"],
          "Quoted per project", revisions="Agreed in proposal.", quote=True,
-         pricing_note="Custom quotation after creative brief (fictional demo data).", order=19),
+         pricing_note="Custom quotation after creative brief.", order=19),
 ]
 
 # ---------------------------------------------------------------------------
@@ -715,7 +725,7 @@ BRANDORA_PACKAGES = [
          "A monthly growth diagnostic and execution sprint.",
          ["Growth diagnostic", "Offer/pricing review", "Funnel analysis", "90-day roadmap", "Two accountability calls"],
          ["Growth audit", "Roadmap", "KPI tracker"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=9),
+         "Monthly", pricing_note="Billed monthly.", order=9),
     _pkg("recruitment", "recruitment-sprint", "Recruitment Campaign Sprint", 69900,
          "Positioning, job messaging and a four-week campaign plan.",
          ["Role scorecard", "Job ad and employer messaging", "Sourcing channel plan", "Screening workflow", "Four-week campaign plan"],
@@ -725,7 +735,7 @@ BRANDORA_PACKAGES = [
          "Ongoing recruitment process and sourcing support.",
          ["Two active roles", "Sourcing channels", "Screening support", "Interview kits", "Monthly reporting"],
          ["Hiring playbook", "Candidate pipeline report"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=11),
+         "Monthly", pricing_note="Billed monthly.", order=11),
     _pkg("positioning", "positioning-workshop", "Positioning Workshop", 29900,
          "A focused positioning statement and value proposition.",
          ["Positioning workshop", "Customer/competitor review", "Positioning canvas", "Value proposition", "Messaging examples"],
@@ -746,12 +756,12 @@ BRANDORA_PACKAGES = [
          ["Objective and KPI", "Audience insight", "Big idea", "Channel/asset plan", "Timeline and measurement"],
          ["Campaign plan", "Creative brief"],
          "2-3 weeks", revisions="Two revision rounds.", order=15),
-    _pkg("brand-launch", "brand-launch-rollout", "Brand Launch Rollout", 0,
+    _pkg("brand-launch", "brand-launch-rollout", "Brand Launch Rollout", None,
          "Full brand rollout coordination across channels.",
          ["Rollout roadmap", "Asset adaptation", "Internal launch kit", "Channel checklists", "Launch review"],
          ["Rollout plan", "Launch asset pack"],
          "Quoted per project", revisions="Agreed in proposal.", quote=True,
-         pricing_note="Custom quotation after rollout scope review (fictional demo data).", order=16),
+         pricing_note="Custom quotation after rollout scope review.", order=16),
 ]
 
 # ---------------------------------------------------------------------------
@@ -952,28 +962,27 @@ NEXORA_PACKAGES = [
          ["API service", "Auth and permissions", "Background jobs", "Logging/metrics", "Automated tests"],
          ["Backend service", "Docs", "Deployment guide"],
          "6-10 weeks", revisions="Three milestone reviews.", order=13),
-    _pkg("systems-integration", "systems-integration", "Systems Integration Project", 0,
+    _pkg("systems-integration", "systems-integration", "Systems Integration Project", None,
          "Multi-system integration with reconciliation and monitoring.",
          ["Integration architecture", "Data mapping", "Sync/reconciliation", "Error monitoring", "Rollout plan"],
          ["Integration platform", "Architecture docs", "Monitoring"],
          "8-14 weeks", revisions="Agreed in proposal.", quote=True,
-         pricing_note="Custom quotation after system audit (fictional demo data).", order=14),
+         pricing_note="Custom quotation after system audit.", order=14),
     _pkg("software", "software-discovery", "Custom Software Discovery", 99900,
          "Requirements, architecture and a working proof of concept.",
          ["Requirements workshops", "Architecture", "Data model", "Clickable prototype or proof of concept", "Delivery roadmap"],
          ["Discovery report", "Architecture", "Roadmap"],
          "3-4 weeks", revisions="One clarification round.", order=15),
-    _pkg("software", "custom-software-build", "Custom Software Build", 0,
+    _pkg("software", "custom-software-build", "Custom Software Build", 499900,
          "A fixed-scope software build after discovery.",
          ["Agreed scope", "Milestone delivery", "Automated tests", "Deployment", "Documentation"],
          ["Working software", "Docs", "Runbook"],
-         "Quoted per project", revisions="Agreed in proposal.", quote=True,
-         pricing_note="Custom quotation after discovery (fictional demo data).", order=16),
+         "6-12 weeks", revisions="Agreed in proposal.", order=16),
     _pkg("maintenance", "maintenance-retainer", "Technical Maintenance Retainer", 29900,
          "Monthly updates, monitoring and support hours.",
          ["Security/dependency updates", "Monitoring", "Up to 8 support hours", "Monthly report", "Backup checks"],
          ["Monthly report", "Support channel"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=17),
+         "Monthly", pricing_note="Billed monthly.", order=17),
     _pkg("consulting", "software-consulting", "Software Consulting Sprint", 19900,
          "An architecture and delivery review with recommendations.",
          ["Architecture review", "Delivery process review", "Risk register", "Prioritised recommendations"],
@@ -1094,7 +1103,7 @@ ELEVANTA_PACKAGES = [
          "Monthly strategic advisory and planning support.",
          ["Two working sessions per month", "Plan review", "Decision support", "KPI review", "Monthly summary"],
          ["Monthly advisory notes", "Decision memos"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=2),
+         "Monthly", pricing_note="Billed monthly.", order=2),
     _pkg("process", "process-optimization", "Process Optimisation Project", 59900,
          "Map, redesign and pilot one core process.",
          ["Process mapping", "Bottleneck analysis", "Redesigned workflow", "KPI definition", "Pilot measurement"],
@@ -1119,18 +1128,18 @@ ELEVANTA_PACKAGES = [
          "Part-time delivery leadership for one project.",
          ["Project plan", "Risk/issue register", "Weekly governance", "Status reporting", "Closeout review"],
          ["Project plan", "Weekly reports", "Closeout review"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=7),
+         "Monthly", pricing_note="Billed monthly.", order=7),
     _pkg("growth", "growth-plan", "Growth Plan", 54900,
          "A prioritised growth roadmap with KPIs.",
          ["Growth diagnostic", "Opportunity sizing", "Offer/channel plan", "Capacity check", "90-day and 12-month roadmap"],
          ["Growth plan", "KPI outline"],
          "3-4 weeks", revisions="One review round.", order=8),
-    _pkg("digital-transformation", "digital-transformation", "Digital Transformation Assessment", 0,
+    _pkg("digital-transformation", "digital-transformation", "Digital Transformation Assessment", None,
          "Assessment and phased roadmap for modernising operations.",
          ["Current-state assessment", "Tool/process inventory", "Target operating model", "Phased roadmap", "Change plan"],
          ["Assessment report", "Roadmap"],
          "4-8 weeks", revisions="Agreed in proposal.", quote=True,
-         pricing_note="Custom quotation after assessment scoping (fictional demo data).", order=9),
+         pricing_note="Custom quotation after assessment scoping.", order=9),
     _pkg("workflow-improvement", "workflow-improvement", "Workflow Improvement Sprint", 34900,
          "Redesign one slow workflow and pilot the fix.",
          ["Workflow mapping", "Bottleneck analysis", "Redesigned steps", "RACI", "Pilot measurement"],
@@ -1150,13 +1159,13 @@ ELEVANTA_PACKAGES = [
          "Monthly senior advisory support.",
          ["Monthly advisory session", "Async questions", "Document/plan review", "Decision memos"],
          ["Advisory notes", "Decision memos"],
-         "Monthly", pricing_note="Billed monthly (fictional demo price).", order=13),
-    _pkg("strategy", "custom-engagement", "Custom Consulting Engagement", 0,
+         "Monthly", pricing_note="Billed monthly.", order=13),
+    _pkg("strategy", "custom-engagement", "Custom Consulting Engagement", None,
          "A tailored multi-month consulting programme.",
          ["Custom scope", "Dedicated engagement lead", "Workshops", "Deliverables agreed in proposal", "Executive reviews"],
          ["Agreed deliverables", "Engagement report"],
          "Quoted per engagement", revisions="Agreed in proposal.", quote=True,
-         pricing_note="Custom quotation after scoping call (fictional demo data).", order=14),
+         pricing_note="Custom quotation after scoping call.", order=14),
 ]
 
 
@@ -1166,19 +1175,23 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "tagline": "Websites that turn visitors into customers.",
         "industry": "Web Development and Digital Marketing",
         "founded_year": 2018,
-        "location": "Lahore, Pakistan (fictional studio)",
-        "website": "https://webora.example.com",
-        "support_email": "support@webora.example.com",
-        "support_phone": "+92-42-555-0101 (demo)",
+        "location": "Lahore, Pakistan",
+        "location_status": "city_only",
+        "website": None,
+        "website_status": "not_provided",
+        "support_email": None,
+        "email_status": "not_provided",
+        "support_phone": None,
+        "phone_status": "not_provided",
         "owner_name": "Hassan Raza",
-        "owner_role": "Founder & Chief Executive Officer",
+        "owner_role": "Founder & CEO",
         "owner_bio": (
-            "Hassan Raza is the fictional founder and CEO of Webora Digital. He "
+            "Hassan Raza is the founder and CEO of Webora Digital. He "
             "started the studio in 2018 after a decade of building business websites "
             "and leads strategy, project scoping and quality review for client work."
         ),
         "description": (
-            "Webora Digital is a fictional demonstration web development and digital "
+            "Webora Digital is a web development and digital "
             "marketing agency established in 2018. It designs and builds business, "
             "corporate and e-commerce websites, custom web applications and landing "
             "pages, and supports clients with redesigns, maintenance, performance, "
@@ -1187,7 +1200,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "about": (
             "Webora Digital partners with small and mid-sized businesses that need a "
             "website that is fast, easy to update and measured against real enquiries "
-            "or sales. The fictional 14-person team combines strategists, designers, "
+            "or sales. The 14-person team combines strategists, designers, "
             "developers and marketers. Projects start with a clear scope and finish "
             "with handover documentation and training, not a mystery black box."
         ),
@@ -1196,7 +1209,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             "presence without unnecessary complexity."
         ),
         "vision": (
-            "To be the most trusted demonstration web partner for owner-led businesses "
+            "To be the most trusted web partner for owner-led businesses "
             "that want practical growth rather than vanity websites."
         ),
         "services": WEBORA_SERVICES,
@@ -1206,7 +1219,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _policy("policy", "Deposit and milestones", "Projects start with a 50% deposit; the remainder is due before launch. Custom builds are billed by agreed milestones."),
             _policy("policy", "Content and asset ownership", "On final payment the client owns the delivered website files and content. Third-party licences remain under their own terms."),
             _policy("policy", "Payments and gateway fees", "Webora does not process payments on your behalf. Payment gateway and hosting fees are paid directly to those providers."),
-            _policy("terms", "Demo pricing notice", "All service descriptions and prices shown are fictional demonstration data, not verified market quotations or binding offers."),
+            _policy("terms", "Pricing notice", "All service descriptions and prices shown are indicative, not binding offers; a written quotation or order confirmation is required before work begins."),
             _faq("How long does a website take?", "Starter sites take about two weeks, business sites three to four weeks, corporate sites four to six weeks and e-commerce stores four to six weeks depending on catalogue and integrations."),
             _faq("What do you need from me before starting?", "Your business details, brand assets, content or copy draft, product data for a store, and access to an existing domain or hosting account if you have one."),
             _faq("Do you write content?", "Content structure and landing-page copy guidance are included in some packages. Full copywriting can be added or you can supply approved copy."),
@@ -1215,9 +1228,9 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _faq("Is the e-commerce checkout secure?", "We integrate established payment providers and follow secure configuration practices; Webora never stores full card details."),
         ],
         "testimonials": [
-            _testimonial("Ayesha Siddiqui", "Owner, fictional furniture store", "Clear scope and on time", "The fictional Webora team explained every phase, delivered the store on the promised date and trained our staff on order management."),
-            _testimonial("Bilal Ahmed", "Operations lead, fictional logistics firm", "Website finally feels fast", "After the redesign our pages loaded noticeably faster and the enquiry form started routing properly to our sales inbox."),
-            _testimonial("Sana Khan", "Founder, fictional wellness brand", "Practical marketing help", "They did not just sell ads; they fixed the landing page and tracking first. The reporting was easy to understand."),
+            _testimonial("Ayesha Siddiqui", "Owner, furniture store", "Clear scope and on time", "The Webora team explained every phase, delivered the store on the promised date and trained our staff on order management."),
+            _testimonial("Bilal Ahmed", "Operations lead, logistics firm", "Website finally feels fast", "After the redesign our pages loaded noticeably faster and the enquiry form started routing properly to our sales inbox."),
+            _testimonial("Sana Khan", "Founder, wellness brand", "Practical marketing help", "They did not just sell ads; they fixed the landing page and tracking first. The reporting was easy to understand."),
         ],
         "requirement_questions": [
             _q("website_type", "Website type", "What type of website do you need (business, corporate, e-commerce, custom web app, landing page, redesign)?"),
@@ -1232,25 +1245,29 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "tagline": "Motion that makes your story impossible to ignore.",
         "industry": "Animation and Creative Production",
         "founded_year": 2019,
-        "location": "Karachi, Pakistan (fictional studio)",
-        "website": "https://motionova.example.com",
-        "support_email": "hello@motionova.example.com",
-        "support_phone": "+92-21-555-0102 (demo)",
+        "location": "Karachi, Pakistan",
+        "location_status": "city_only",
+        "website": None,
+        "website_status": "not_provided",
+        "support_email": None,
+        "email_status": "not_provided",
+        "support_phone": None,
+        "phone_status": "not_provided",
         "owner_name": "Zara Qureshi",
         "owner_role": "Founder & Creative Director",
         "owner_bio": (
-            "Zara Qureshi is the fictional founder and creative director of Motionova "
+            "Zara Qureshi is the founder and creative director of Motionova "
             "Studios. She founded the studio in 2019 after working as an animator and "
             "illustrator, and oversees creative direction, storyboarding and animation quality."
         ),
         "description": (
-            "Motionova Studios is a fictional animation and creative production studio "
+            "Motionova Studios is an animation and creative production studio "
             "established in 2019. It creates 2D and 3D animation, explainer videos, "
             "motion graphics, character design, product animation and visualisation, "
             "logo animation, promotional videos, storyboards, illustration and graphic design."
         ),
         "about": (
-            "Motionova Studios is a fictional creative production team of animators, "
+            "Motionova Studios is a creative production team of animators, "
             "illustrators, designers and editors. Every production starts with a clear "
             "creative brief and storyboard so animation style, duration, resolution and "
             "revision rounds are agreed before production begins. The studio works "
@@ -1261,7 +1278,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             "understand and act."
         ),
         "vision": (
-            "To be a demonstration creative studio known for disciplined production, "
+            "To be a creative studio known for disciplined production, "
             "honest timelines and animation that serves the message."
         ),
         "services": MOTIONOVA_SERVICES,
@@ -1271,7 +1288,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _policy("policy", "Asset and file ownership", "Final approved deliverables transfer to the client on final payment. Working project files are included only where the package lists them."),
             _policy("policy", "Script and voice-over", "Scriptwriting and professional voice-over are optional add-ons unless explicitly included in the selected package."),
             _policy("policy", "Stock and music licensing", "Licensed stock footage, music and fonts are passed through at cost and remain subject to their licence terms."),
-            _policy("terms", "Demo pricing notice", "All descriptions, durations and prices are fictional demonstration data, not verified market quotations."),
+            _policy("terms", "Pricing notice", "All descriptions, durations and prices are indicative, not binding offers; final scope and pricing are confirmed in writing."),
             _faq("How long is the production timeline?", "Logo animations and motion packs take one to two weeks; explainers three to five weeks; 3D product work four to eight weeks depending on complexity."),
             _faq("Do you provide the script and voice-over?", "Script polish can be included in some explainer packages. Professional voice-over and full scriptwriting are add-ons."),
             _faq("What resolution and formats do I receive?", "Packages are delivered in 1080p or higher with platform-ready exports such as 16:9, 1:1 and 9:16 where listed."),
@@ -1280,9 +1297,9 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _faq("Do you work with raw footage?", "Yes. Video Editing packages cover assembly, colour correction, sound balance and captions for supplied footage."),
         ],
         "testimonials": [
-            _testimonial("Hira Nadeem", "Marketing manager, fictional app", "Explainer nailed the story", "The storyboard made feedback easy, and the final 60-second explainer explained our product better than our own slide deck."),
-            _testimonial("Omar Farooq", "Founder, fictional hardware startup", "3D product render looked great", "Motionova turned our dimensions and photos into a clean product animation that we used across our launch page and ads."),
-            _testimonial("Mariam Shah", "Brand lead, fictional retailer", "Reliable creative partner", "Timelines were realistic and the revision process was clear. The motion graphics kit was easy for our team to reuse."),
+            _testimonial("Hira Nadeem", "Marketing manager, app team", "Explainer nailed the story", "The storyboard made feedback easy, and the final 60-second explainer explained our product better than our own slide deck."),
+            _testimonial("Omar Farooq", "Founder, hardware startup", "3D product render looked great", "Motionova turned our dimensions and photos into a clean product animation that we used across our launch page and ads."),
+            _testimonial("Mariam Shah", "Brand lead, retailer", "Reliable creative partner", "Timelines were realistic and the revision process was clear. The motion graphics kit was easy for our team to reuse."),
         ],
         "requirement_questions": [
             _q("animation_type", "Animation type", "What type of animation or creative do you need (2D, 3D, explainer, motion graphics, product animation, promo, editing or design)?"),
@@ -1297,25 +1314,29 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "tagline": "Brands built to grow and teams built to scale.",
         "industry": "Branding, Business Growth and Recruitment",
         "founded_year": 2020,
-        "location": "Islamabad, Pakistan (fictional office)",
-        "website": "https://brandora.example.com",
-        "support_email": "support@brandora.example.com",
-        "support_phone": "+92-51-555-0103 (demo)",
+        "location": "Islamabad, Pakistan",
+        "location_status": "city_only",
+        "website": None,
+        "website_status": "not_provided",
+        "support_email": None,
+        "email_status": "not_provided",
+        "support_phone": None,
+        "phone_status": "not_provided",
         "owner_name": "Daniyal Farooq",
         "owner_role": "Founder & Managing Partner",
         "owner_bio": (
-            "Daniyal Farooq is the fictional founder and managing partner of Brandora "
+            "Daniyal Farooq is the founder and managing partner of Brandora "
             "Group. He founded the firm in 2020 and advises founder-led businesses on "
             "brand positioning, growth planning and building their teams."
         ),
         "description": (
-            "Brandora Group is a fictional branding and business growth company "
+            "Brandora Group is a branding and business growth company "
             "established in 2020. It designs logos and complete brand identities, "
             "develops brand and marketing strategy, guides business positioning and "
             "growth, plans campaigns and supports recruitment campaigns."
         ),
         "about": (
-            "Brandora Group is a fictional consultancy combining brand strategists, "
+            "Brandora Group is a consultancy combining brand strategists, "
             "designers and growth practitioners. It helps founder-led businesses make "
             "clear choices about who they serve and how they show up, then turns those "
             "choices into identity systems, messaging and practical marketing plans. "
@@ -1327,7 +1348,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             "practical systems that grow them."
         ),
         "vision": (
-            "To be a demonstration partner of choice for businesses that want strategy, "
+            "To be a partner of choice for businesses that want strategy, "
             "identity and growth to work together."
         ),
         "services": BRANDORA_SERVICES,
@@ -1337,7 +1358,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _policy("policy", "Ownership and final files", "On final payment the client owns the delivered logo files and brand guide. Concept directions not selected remain the studio's work."),
             _policy("policy", "Strategy and research scope", "Workshops are online unless agreed otherwise; travel and participant incentives are billed separately."),
             _policy("policy", "Recruitment boundaries", "Brandora supports hiring process and campaign work; final hiring decisions and employment terms remain with the client."),
-            _policy("terms", "Demo pricing notice", "All services, packages and prices are fictional demonstration data, not verified market quotations."),
+            _policy("terms", "Pricing notice", "All services, packages and prices shown are indicative, not binding offers; a written quotation or order confirmation is required before work begins."),
             _faq("Who owns the final logo?", "On final payment the client owns the delivered logo files and brand guide."),
             _faq("How many logo concepts are included?", "Logo Essentials includes two concept directions and Logo Premium includes three. Further directions are quoted separately."),
             _faq("Can you work with our existing brand?", "Yes. Brand guidelines, positioning and campaign planning can build on an existing identity, or we can refresh it through an identity package."),
@@ -1346,9 +1367,9 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _faq("Do you produce marketing content?", "Content strategy and campaign planning are offered; ongoing content production and ad spend are separate."),
         ],
         "testimonials": [
-            _testimonial("Fatima Zahra", "Founder, fictional skincare label", "Identity feels like us", "Brandora asked better questions than any previous designer and delivered a complete identity kit our packaging partner could use immediately."),
-            _testimonial("Usman Sheikh", "Director, fictional services company", "Strategy gave us focus", "The positioning work helped us stop chasing every customer and focus on the segment that actually values our service."),
-            _testimonial("Nida Ali", "HR lead, fictional technology firm", "Hiring process improved", "The recruitment sprint gave us a clear scorecard, a stronger job advert and a structured interview process."),
+            _testimonial("Fatima Zahra", "Founder, skincare label", "Identity feels like us", "Brandora asked better questions than any previous designer and delivered a complete identity kit our packaging partner could use immediately."),
+            _testimonial("Usman Sheikh", "Director, services company", "Strategy gave us focus", "The positioning work helped us stop chasing every customer and focus on the segment that actually values our service."),
+            _testimonial("Nida Ali", "HR lead, technology firm", "Hiring process improved", "The recruitment sprint gave us a clear scorecard, a stronger job advert and a structured interview process."),
         ],
         "requirement_questions": [
             _q("objective", "Branding or growth objective", "What is the main objective: logo/identity, brand strategy, marketing strategy, growth consulting, recruitment or campaign planning?"),
@@ -1363,25 +1384,29 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "tagline": "Software and automation for teams that outgrow spreadsheets.",
         "industry": "Software Engineering and Technology Solutions",
         "founded_year": 2021,
-        "location": "Lahore, Pakistan (fictional office)",
-        "website": "https://nexora.example.com",
-        "support_email": "support@nexora.example.com",
-        "support_phone": "+92-42-555-0104 (demo)",
+        "location": "Lahore, Pakistan",
+        "location_status": "city_only",
+        "website": None,
+        "website_status": "not_provided",
+        "support_email": None,
+        "email_status": "not_provided",
+        "support_phone": None,
+        "phone_status": "not_provided",
         "owner_name": "Mehreen Aslam",
-        "owner_role": "Founder & Chief Executive Officer",
+        "owner_role": "Founder & CEO",
         "owner_bio": (
-            "Mehreen Aslam is the fictional founder and CEO of Nexora Technologies. "
+            "Mehreen Aslam is the founder and CEO of Nexora Technologies. "
             "She founded the company in 2021 after leading software product teams and "
             "guides engineering standards, client discovery and responsible AI delivery."
         ),
         "description": (
-            "Nexora Technologies is a fictional software engineering and technology "
+            "Nexora Technologies is a software engineering and technology "
             "solutions company established in 2021. It builds custom software, SaaS, "
             "web and mobile applications, APIs, AI applications and automation, and "
             "provides database design, integrations, maintenance and software consulting."
         ),
         "about": (
-            "Nexora Technologies is a fictional product-engineering team that helps "
+            "Nexora Technologies is a product-engineering team that helps "
             "organisations replace manual spreadsheets and disconnected tools with "
             "reliable software. Engagements begin with discovery or a fixed-scope "
             "package, then move through milestones with testing, deployment automation "
@@ -1393,7 +1418,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             "gives teams clear, trustworthy data."
         ),
         "vision": (
-            "To be a demonstration technology partner for organisations that want "
+            "To be a technology partner for organisations that want "
             "practical engineering over hype."
         ),
         "services": NEXORA_SERVICES,
@@ -1403,7 +1428,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _policy("policy", "Change requests and scope", "Fixed-scope packages cover the listed deliverables. Projects requiring discovery or custom scope are quoted individually."),
             _policy("policy", "Infrastructure and licences", "Cloud hosting, third-party licences, API usage and AI model costs are paid by the client unless explicitly included."),
             _policy("policy", "Data and security", "Access is limited to named project accounts, secrets are stored securely and production credentials are never placed in chat or source code."),
-            _policy("terms", "Demo pricing notice", "All services, package prices and timelines are fictional demonstration data, not verified market quotations."),
+            _policy("terms", "Pricing notice", "All services, package prices and timelines shown are indicative, not binding offers; final scope, pricing and timelines are confirmed in writing."),
             _faq("Do you integrate with existing tools?", "Yes, API integrations connect supported systems after a security review and agreed field mapping."),
             _faq("What is the difference between a fixed package and custom quotation?", "Fixed packages have listed scope and price. Custom builds, mobile apps, AI features and multi-system integrations start with discovery and receive a written quotation."),
             _faq("Who owns the source code?", "On final payment the client owns the delivered project source code unless a different agreement is signed."),
@@ -1412,9 +1437,9 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _faq("Do you provide hosting?", "Deployment can be configured on your cloud/hosting account. Infrastructure costs remain separate."),
         ],
         "testimonials": [
-            _testimonial("Dania Malik", "COO, fictional distribution company", "Spreadsheets replaced", "Nexora mapped our order process and delivered a clean internal tool. Our team stopped re-entering the same data three times."),
-            _testimonial("Talha Raza", "CTO, fictional SaaS startup", "Solid engineering", "The team pushed back on unnecessary complexity, documented the architecture and left us with a codebase our developers could own."),
-            _testimonial("Sara Iqbal", "Operations manager, fictional clinic", "Automation saved hours", "The workflow automation reduced manual reminders and gave us a clear audit trail for every request."),
+            _testimonial("Dania Malik", "COO, distribution company", "Spreadsheets replaced", "Nexora mapped our order process and delivered a clean internal tool. Our team stopped re-entering the same data three times."),
+            _testimonial("Talha Raza", "CTO, SaaS startup", "Solid engineering", "The team pushed back on unnecessary complexity, documented the architecture and left us with a codebase our developers could own."),
+            _testimonial("Sara Iqbal", "Operations manager, clinic", "Automation saved hours", "The workflow automation reduced manual reminders and gave us a clear audit trail for every request."),
         ],
         "requirement_questions": [
             _q("objective", "Project objective", "What business problem or objective should the software solve?"),
@@ -1429,26 +1454,30 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
         "tagline": "Clear strategy, measurable operations.",
         "industry": "Business and Operations Consulting",
         "founded_year": 2022,
-        "location": "Karachi, Pakistan (fictional office)",
-        "website": "https://elevanta.example.com",
-        "support_email": "support@elevanta.example.com",
-        "support_phone": "+92-21-555-0105 (demo)",
+        "location": "Karachi, Pakistan",
+        "location_status": "city_only",
+        "website": None,
+        "website_status": "not_provided",
+        "support_email": None,
+        "email_status": "not_provided",
+        "support_phone": None,
+        "phone_status": "not_provided",
         "owner_name": "Usman Tariq",
-        "owner_role": "Founder & Principal Consultant",
+        "owner_role": "Founder & CEO",
         "owner_bio": (
-            "Usman Tariq is the fictional founder and principal consultant of Elevanta "
+            "Usman Tariq is the founder and principal consultant of Elevanta "
             "Consulting. He founded the firm in 2022 after years of operations and "
             "strategy advisory work, and leads client engagements and recommendations."
         ),
         "description": (
-            "Elevanta Consulting is a fictional business and operations consulting firm "
+            "Elevanta Consulting is a business and operations consulting firm "
             "established in 2022. It supports leaders with business strategy, process "
             "optimisation, operational consulting, market research, business analysis, "
             "project management, growth planning, digital transformation advisory, "
             "workflow improvement, documentation, operational assessment and advisory services."
         ),
         "about": (
-            "Elevanta Consulting is a fictional advisory firm working with growing "
+            "Elevanta Consulting is an advisory firm working with growing "
             "organisations that need clearer priorities and smoother operations. "
             "Engagements are practical and time-boxed: understand the current state, "
             "agree the decision or process change, and leave the client with written "
@@ -1460,7 +1489,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             "that scale without chaos."
         ),
         "vision": (
-            "To be a trusted demonstration consulting partner for organisations "
+            "To be a trusted consulting partner for organisations "
             "navigating growth and operational change."
         ),
         "services": ELEVANTA_SERVICES,
@@ -1470,7 +1499,7 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _policy("policy", "Confidentiality", "Client information is used only for the engagement and is not shared with other clients or companies."),
             _policy("policy", "Scheduling and cancellation", "Sessions can be rescheduled with reasonable notice; missed sessions without notice may be counted against the engagement."),
             _policy("policy", "Advisory nature", "Consulting recommendations are advisory. Implementation, software licences and third-party costs are separate unless explicitly included."),
-            _policy("terms", "Demo pricing notice", "All services, packages and prices are fictional demonstration data, not verified market quotations."),
+            _policy("terms", "Pricing notice", "All services, packages and prices shown are indicative, not binding offers; a written quotation or order confirmation is required before work begins."),
             _faq("How do sessions work?", "Sessions run online or on-site, with a written summary and next steps after each working session."),
             _faq("How long are engagements?", "Strategy sessions take about a week including preparation and summary; assessments and process projects typically run two to six weeks; retainers are monthly."),
             _faq("What should we prepare before an audit?", "Share current process documentation, performance data, team structure and the names of people who can explain how work really happens."),
@@ -1479,9 +1508,9 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _faq("Do you guarantee financial results?", "No. We provide structured analysis, advice and measurable plans; outcomes depend on execution and market conditions."),
         ],
         "testimonials": [
-            _testimonial("Hassan Raza", "Managing director, fictional trading company", "Audit found the real bottleneck", "Elevanta interviewed our team honestly, mapped the order process and gave us a short list of changes that actually mattered."),
-            _testimonial("Areeba Khan", "Founder, fictional education service", "Growth plan was practical", "The roadmap prioritised what we could do with our small team instead of giving us a fifty-page wish list."),
-            _testimonial("Imran Qureshi", "Head of operations, fictional logistics firm", "Clear documentation", "Our SOPs are now easy to follow and new staff onboard faster because the documents match how the work is actually done."),
+            _testimonial("Hassan Raza", "Managing director, trading company", "Audit found the real bottleneck", "Elevanta interviewed our team honestly, mapped the order process and gave us a short list of changes that actually mattered."),
+            _testimonial("Areeba Khan", "Founder, education service", "Growth plan was practical", "The roadmap prioritised what we could do with our small team instead of giving us a fifty-page wish list."),
+            _testimonial("Imran Qureshi", "Head of operations, logistics firm", "Clear documentation", "Our SOPs are now easy to follow and new staff onboard faster because the documents match how the work is actually done."),
         ],
         "requirement_questions": [
             _q("challenge", "Business challenge", "What business challenge or decision would you like help with?"),

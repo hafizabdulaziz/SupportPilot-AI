@@ -1,6 +1,9 @@
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 VALID_CATEGORIES = {
     "order_issue",
@@ -73,9 +76,34 @@ class ClientSupportResponse(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: str = Field(..., min_length=3, max_length=254)
-    password: str = Field(..., min_length=1, max_length=1024)
+    email: str = Field(..., max_length=254)
+    password: str = Field(..., max_length=1024)
     company_access_code: Optional[str] = Field(None, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def validate_login_email(cls, value: str) -> str:
+        email = (value or "").strip().lower()
+        if not email:
+            raise ValueError("Email is required.")
+        if not _EMAIL_PATTERN.fullmatch(email):
+            raise ValueError("Enter a valid email address.")
+        return email
+
+    @field_validator("password")
+    @classmethod
+    def validate_login_password(cls, value: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("Password is required.")
+        return value
+
+    @field_validator("company_access_code")
+    @classmethod
+    def normalize_company_access_code(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
 
 
 class LoginResponse(BaseModel):
@@ -1152,19 +1180,27 @@ class CompanySummaryOut(BaseModel):
     description: Optional[str] = None
     industry: Optional[str] = None
     founded_year: Optional[int] = None
+    # Verified-only public contact channels with explicit metadata. A channel
+    # value is only populated when its status confirms it is real.
+    website_url: Optional[str] = None
+    website_status: Literal["verified", "not_provided"] = "not_provided"
+    contact_email: Optional[str] = None
+    email_status: Literal["verified", "not_provided"] = "not_provided"
+    phone: Optional[str] = None
+    phone_status: Literal["verified", "not_provided"] = "not_provided"
     location: Optional[str] = None
+    location_status: Literal["verified", "city_only", "not_provided"] = "not_provided"
+    # Legacy aliases retained for existing clients; mirror the safe values.
     website: Optional[str] = None
     support_email: Optional[str] = None
     support_phone: Optional[str] = None
     owner_name: Optional[str] = None
     owner_role: Optional[str] = None
     owner_bio: Optional[str] = None
-    is_demo: bool = True
 
 
 class CompanyDirectoryOut(BaseModel):
     companies: List[CompanySummaryOut]
-    demo_data: bool = True
 
 
 class CompanyPackageOut(BaseModel):
@@ -1172,7 +1208,7 @@ class CompanyPackageOut(BaseModel):
     code: str
     name: str
     description: Optional[str] = None
-    price_cents: int
+    price_cents: Optional[int] = None
     currency: str
     service_id: int
     service_name: str
@@ -1184,6 +1220,19 @@ class CompanyPackageOut(BaseModel):
     terms: Optional[str] = None
     pricing_note: Optional[str] = None
     is_quote_based: bool = False
+
+    @model_validator(mode="after")
+    def validate_quote_price_consistency(self) -> "CompanyPackageOut":
+        if self.is_quote_based:
+            if self.price_cents is not None:
+                raise ValueError(
+                    "Quote-based packages must not define a numeric price."
+                )
+        elif self.price_cents is None or self.price_cents <= 0:
+            raise ValueError(
+                "Fixed-price packages must define a positive price."
+            )
+        return self
 
 
 class CompanyServiceOut(BaseModel):
@@ -1217,7 +1266,6 @@ class CompanyTestimonialOut(BaseModel):
     title: str
     content: str
     rating: Optional[int] = None
-    is_demo: bool = True
 
 
 class CompanyDetailOut(CompanySummaryOut):
@@ -1229,7 +1277,6 @@ class CompanyDetailOut(CompanySummaryOut):
     policies: List[CompanyPolicyOut] = []
     testimonials: List[CompanyTestimonialOut] = []
     requirement_questions: List[dict] = []
-    demo_data: bool = True
 
 
 class CustomerRelationshipOut(BaseModel):
