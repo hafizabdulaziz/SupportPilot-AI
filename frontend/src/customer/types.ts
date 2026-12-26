@@ -61,18 +61,24 @@ export interface CompanySummary {
   industry?: string | null;
   founded_year?: number | null;
   location?: string | null;
+  location_status?: 'verified' | 'city_only' | 'not_provided';
+  website_url?: string | null;
+  website_status?: 'verified' | 'not_provided';
+  contact_email?: string | null;
+  email_status?: 'verified' | 'not_provided';
+  phone?: string | null;
+  phone_status?: 'verified' | 'not_provided';
+  // Legacy aliases mirror the safe contact values above.
   website?: string | null;
   support_email?: string | null;
   support_phone?: string | null;
   owner_name?: string | null;
   owner_role?: string | null;
   owner_bio?: string | null;
-  is_demo: boolean;
 }
 
 export interface CompanyDirectory {
   companies: CompanySummary[];
-  demo_data: boolean;
 }
 
 export interface CompanyPackage {
@@ -80,7 +86,7 @@ export interface CompanyPackage {
   code: string;
   name: string;
   description?: string | null;
-  price_cents: number;
+  price_cents: number | null;
   currency: string;
   service_id: number;
   service_name: string;
@@ -125,7 +131,6 @@ export interface CompanyTestimonial {
   title: string;
   content: string;
   rating?: number | null;
-  is_demo: boolean;
 }
 
 export interface CompanyRequirementQuestion {
@@ -143,7 +148,6 @@ export interface CompanyDetail extends CompanySummary {
   policies: CompanyPolicy[];
   testimonials: CompanyTestimonial[];
   requirement_questions: CompanyRequirementQuestion[];
-  demo_data: boolean;
 }
 
 export interface DiscoveryRecommendation {

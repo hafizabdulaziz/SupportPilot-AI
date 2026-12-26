@@ -442,8 +442,8 @@ export function ServicesSection({
               <BookOpen className="h-4 w-4 shrink-0 text-brand-400" /> Services and packages
             </h1>
             <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-ink-500">
-              Browse the fictional demo catalogue across all published companies. Open a company
-              profile to see full details, policies and prepare an order or quotation request.
+              Browse the published catalogue across all companies. Open a company profile to see
+              full details, policies and prepare an order or quotation request.
             </p>
           </div>
           <button
@@ -543,9 +543,11 @@ export function ServicesSection({
                               )}
                             </div>
                             <span className="shrink-0 font-mono text-[10px] text-brand-200">
-                              {item.is_quote_based || item.price_cents <= 0
+                              {item.is_quote_based && item.price_cents === null
                                 ? 'Custom quotation'
-                                : money(item.price_cents, item.currency)}
+                                : item.price_cents === null || item.price_cents <= 0
+                                  ? 'Pricing unavailable'
+                                  : money(item.price_cents, item.currency)}
                             </span>
                           </li>
                         ))}
@@ -592,8 +594,8 @@ export function DeliverablesSection({ session }: { session: CustomerAuthSession 
             </h1>
             <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-ink-500">
               Catalogue deliverables for your submitted orders and the current backend order status.
-              This demo does not store uploaded files or track file downloads; actual delivery is
-              arranged manually with each company.
+              This portal does not store uploaded files or track file downloads; actual delivery
+              is arranged manually with each company.
             </p>
           </div>
           <button
@@ -777,7 +779,7 @@ export function NotificationsSection({
             </h1>
             <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-ink-500">
               Derived from your live orders and company relationships. No external email or SMS
-              notifications are sent in this demonstration environment.
+              notifications are sent.
             </p>
           </div>
           <button
@@ -948,7 +950,7 @@ export function SupportSection({
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand-400" /> Global AI assistant
             </h2>
             <p className="mt-1 max-w-2xl text-[10px] leading-relaxed text-ink-500">
-              Describe what your business needs and get recommendations from the demo catalogue.
+              Describe what your business needs and get recommendations from the published catalogue.
               The global assistant does not access your private orders, purchases or customer codes.
             </p>
           </div>

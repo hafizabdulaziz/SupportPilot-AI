@@ -180,9 +180,9 @@ export function CustomerApp() {
         </nav>
 
         <p className="rounded-xl border border-ink-800 bg-ink-950/50 px-3 py-2 text-[10px] leading-relaxed text-ink-500">
-          Demonstration environment: all five companies, their services, prices, customers and
-          support scenarios are fictional. Prices are not market quotations. No online payment
-          gateway is connected; order payment is manual/offline.
+          Prices are listed from each company's published catalogue and confirmed in writing. No
+          online payment gateway is connected; order payment is arranged manually/offline with the
+          company.
         </p>
         {themeError && (
           <p
@@ -314,7 +314,7 @@ function DiscoverSection({
   if (companies.length === 0) {
     return (
       <div className={`${panelClass} p-6 text-center text-sm text-ink-400`}>
-        No companies are published yet. An administrator can seed the demonstration catalogue.
+        No companies are published yet.
       </div>
     );
   }
@@ -329,13 +329,12 @@ function DiscoverSection({
                 {company.industry}
                 {company.founded_year ? ` · est. ${company.founded_year}` : ''}
               </p>
-              {company.location && (
-                <p className="mt-0.5 break-words text-[10px] text-ink-500">{company.location}</p>
-              )}
+              {company.location &&
+                (company.location_status === 'verified' ||
+                  company.location_status === 'city_only') && (
+                  <p className="mt-0.5 break-words text-[10px] text-ink-500">{company.location}</p>
+                )}
             </div>
-            <span className="shrink-0 rounded-full border border-brand-500/25 bg-brand-500/10 px-2 py-0.5 text-[9px] text-brand-300">
-              Demo
-            </span>
           </div>
           <p className="min-h-[38px] break-words text-[11px] leading-relaxed text-ink-400">
             {company.tagline || company.description}
@@ -521,7 +520,6 @@ function RelationshipCard({
                 id: relationship.company_id,
                 name: relationship.company_name,
                 slug: '',
-                is_demo: true,
               })
             }
             className="sp-btn-secondary px-2.5 py-1.5 text-[10px]"

@@ -22,17 +22,20 @@ const COMPANY = {
   name: 'Webora Digital',
   slug: 'webora-digital',
   tagline: 'Websites that work for growing businesses',
-  description: 'Fictional demonstration web partner.',
+  description: 'Web partner for growing businesses.',
   industry: 'Web Development',
   founded_year: 2018,
-  location: 'Austin, TX',
-  website: 'https://webora.example',
-  support_email: 'hello@webora.example',
-  support_phone: '+1 555 0100',
+  location: 'Lahore, Pakistan',
+  location_status: 'city_only',
+  website_url: 'https://webora.test',
+  website_status: 'verified',
+  contact_email: 'hello@webora.test',
+  email_status: 'verified',
+  phone: '+1 555 0100',
+  phone_status: 'verified',
   owner_name: 'Hassan Raza',
-  owner_role: 'Founder & Chief Executive Officer',
-  owner_bio: 'Fictional founder who leads strategy and client scoping.',
-  is_demo: true,
+  owner_role: 'Founder & CEO',
+  owner_bio: 'Founder who leads strategy and client scoping.',
 };
 
 const RELATIONSHIP = {
@@ -200,7 +203,7 @@ describe('Customer portal app', () => {
       if (url === '/api/customer/orders') return json([]);
       if (url === '/api/customer/relationships') return json([RELATIONSHIP]);
       if (url === '/api/customer/companies') {
-        return json({ companies: [COMPANY], demo_data: true });
+        return json({ companies: [COMPANY] });
       }
       if (url === '/api/customer/relationships/5') {
         return json({ ...RELATIONSHIP, purchases: [] });
@@ -282,7 +285,7 @@ describe('Customer portal app', () => {
       if (url === '/api/customer/orders') return json([]);
       if (url === '/api/customer/relationships') return json([RELATIONSHIP]);
       if (url === '/api/customer/companies') {
-        return json({ companies: [COMPANY], demo_data: true });
+        return json({ companies: [COMPANY] });
       }
       const conversation = conversationResponse(url, init);
       if (conversation) return conversation;
@@ -592,10 +595,11 @@ describe('Customer portal app', () => {
   });
 
   it('prevents a long company website anchor from overflowing the company detail layout', async () => {
-    const longWebsite = `https://webora.example/${'very-long-segment-'.repeat(20)}profile`;
+    const longWebsite = `https://webora.test/${'very-long-segment-'.repeat(20)}profile`;
     const detail: CompanyDetail = {
       ...COMPANY,
-      website: longWebsite,
+      website_url: longWebsite,
+      website_status: 'verified',
       about: 'About the company',
       mission: 'Mission',
       vision: 'Vision',
@@ -604,7 +608,6 @@ describe('Customer portal app', () => {
       policies: [],
       testimonials: [],
       requirement_questions: [],
-      demo_data: true,
     };
     const fakeSession = {
       request: async () => detail,
@@ -629,9 +632,55 @@ describe('Customer portal app', () => {
     expect(link.getAttribute('target')).toBe('_blank');
     expect(screen.getByText('Company owner')).toBeTruthy();
     expect(screen.getByText('Hassan Raza')).toBeTruthy();
-    expect(screen.getByText('Founder & Chief Executive Officer')).toBeTruthy();
+    expect(screen.getByText('Founder & CEO')).toBeTruthy();
     expect(
-      screen.getByText('Fictional founder who leads strategy and client scoping.'),
+      screen.getByText('Founder who leads strategy and client scoping.'),
     ).toBeTruthy();
+    const emailLink = screen.getByRole('link', { name: 'hello@webora.test' });
+    expect(emailLink.getAttribute('href')).toBe('mailto:hello@webora.test');
+    const phoneLink = screen.getByRole('link', { name: '+1 555 0100' });
+    expect(phoneLink.getAttribute('href')).toBe('tel:+1 555 0100');
+  });
+
+  it('shows honest unavailable contact states instead of placeholder links', async () => {
+    const detail: CompanyDetail = {
+      ...COMPANY,
+      location: null,
+      location_status: 'not_provided',
+      website_url: null,
+      website_status: 'not_provided',
+      contact_email: null,
+      email_status: 'not_provided',
+      phone: null,
+      phone_status: 'not_provided',
+      about: 'About the company',
+      mission: 'Mission',
+      vision: 'Vision',
+      packages: [],
+      services: [],
+      policies: [],
+      testimonials: [],
+      requirement_questions: [],
+    };
+    const fakeSession = {
+      request: async () => detail,
+    } as unknown as CustomerAuthSession;
+
+    render(
+      <CompanyDetailView
+        session={fakeSession}
+        companyId={COMPANY.id}
+        summary={COMPANY}
+        onBack={vi.fn()}
+        onAsk={vi.fn()}
+        onSupport={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText('Location not provided')).toBeTruthy();
+    expect(screen.getByText('Website not provided')).toBeTruthy();
+    expect(screen.getByText('Email not provided')).toBeTruthy();
+    expect(screen.getByText('Phone not provided')).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

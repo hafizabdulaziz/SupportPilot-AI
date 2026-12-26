@@ -38,11 +38,12 @@ export function errorText(error: unknown, fallback: string): string {
 }
 
 export function money(cents: number, currency: string): string {
-  const amount = (cents / 100).toLocaleString(undefined, {
+  const code = (currency || 'USD').trim().toUpperCase() || 'USD';
+  const amount = (cents / 100).toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  return currency === 'USD' ? `$${amount}` : `${currency} ${amount}`;
+  return `${code} ${amount}`;
 }
 
 export function formatDateTime(value?: string | null): string {

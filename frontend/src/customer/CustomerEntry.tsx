@@ -17,9 +17,6 @@ import { LogoMark } from '../components/ui/Logo.tsx';
 type Mode = 'login' | 'register' | 'verify';
 type PendingAction = 'login' | 'register' | 'verify' | 'resend';
 
-const DEMO_NOTE =
-  'The five companies inside are fictional demonstration businesses with fictional prices.';
-
 export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
   const session = useCustomerAuth();
   const state = useCustomerAuthState();
@@ -455,7 +452,7 @@ export function CustomerEntry({ onStaffLogin }: { onStaffLogin: () => void }) {
             <Compass className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-400" />
             <span>
               Discover five companies, compare their services and prices, and open
-              company-specific support. {DEMO_NOTE}
+              company-specific support.
             </span>
           </div>
         </div>

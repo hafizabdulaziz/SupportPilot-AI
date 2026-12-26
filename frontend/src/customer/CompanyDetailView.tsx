@@ -44,8 +44,15 @@ interface ComposerTarget {
   packageRow?: CompanyPackage;
 }
 
+function isQuotePackage(packageRow: CompanyPackage): boolean {
+  return packageRow.is_quote_based && packageRow.price_cents === null;
+}
+
 function packagePrice(packageRow: CompanyPackage): string {
-  if (packageRow.is_quote_based || packageRow.price_cents <= 0) return 'Custom quotation';
+  if (isQuotePackage(packageRow)) return 'Custom quotation';
+  if (packageRow.price_cents === null || packageRow.price_cents <= 0) {
+    return 'Pricing unavailable';
+  }
   return money(packageRow.price_cents, packageRow.currency);
 }
 
@@ -81,6 +88,16 @@ export function CompanyDetailView({
   const company = detail.data;
   const policies = company.policies.filter((policy) => policy.kind !== 'faq');
   const faqs = company.policies.filter((policy) => policy.kind === 'faq');
+  const contactWebsite =
+    company.website_status === 'verified' ? (company.website_url ?? '').trim() : '';
+  const contactEmail =
+    company.email_status === 'verified' ? (company.contact_email ?? '').trim() : '';
+  const contactPhone =
+    company.phone_status === 'verified' ? (company.phone ?? '').trim() : '';
+  const contactLocation =
+    company.location_status === 'verified' || company.location_status === 'city_only'
+      ? (company.location ?? '').trim()
+      : '';
 
   return (
     <div className="space-y-3">
@@ -99,47 +116,63 @@ export function CompanyDetailView({
             <p className="mt-0.5 text-[11px] text-ink-400">
               {company.industry}
               {company.founded_year ? ` · established ${company.founded_year}` : ''}
-              {company.location ? ` · ${company.location}` : ''}
+              {contactLocation ? ` · ${contactLocation}` : ''}
             </p>
             {company.tagline && <p className="mt-2 text-sm text-brand-200">{company.tagline}</p>}
           </div>
-          <span className="rounded-full border border-brand-500/25 bg-brand-500/10 px-2 py-0.5 text-[9px] text-brand-300">
-            Fictional demo company
-          </span>
         </div>
         {company.description && (
           <p className="mt-3 text-[11px] leading-relaxed text-ink-400">{company.description}</p>
         )}
 
         <div className="mt-3 flex min-w-0 max-w-full flex-wrap gap-2 text-[10px] text-ink-400">
-          {company.location && (
+          {contactLocation ? (
             <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1">
-              <MapPin className="h-3 w-3 shrink-0 text-brand-400" /> <span className="min-w-0 break-words">{company.location}</span>
+              <MapPin className="h-3 w-3 shrink-0 text-brand-400" /> <span className="min-w-0 break-words">{contactLocation}</span>
+            </span>
+          ) : (
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800/70 bg-ink-950/30 px-2 py-1 text-ink-500">
+              <MapPin className="h-3 w-3 shrink-0 text-ink-500" /> Location not provided
             </span>
           )}
-          {company.website && (
+          {contactWebsite ? (
             <a
-              href={safeWebsiteUrl(company.website)}
+              href={safeWebsiteUrl(contactWebsite)}
               target="_blank"
               rel="noreferrer noopener"
               className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1 text-ink-300 hover:text-brand-200"
             >
               <Globe className="h-3 w-3 shrink-0 text-brand-400" />
-              <span className="min-w-0 break-all">{company.website}</span>
+              <span className="min-w-0 break-all">{contactWebsite}</span>
             </a>
+          ) : (
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800/70 bg-ink-950/30 px-2 py-1 text-ink-500">
+              <Globe className="h-3 w-3 shrink-0 text-ink-500" /> Website not provided
+            </span>
           )}
-          {company.support_email && (
+          {contactEmail ? (
             <a
-              href={`mailto:${company.support_email}`}
+              href={`mailto:${contactEmail}`}
               className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1 text-ink-300 hover:text-brand-200"
             >
               <Mail className="h-3 w-3 shrink-0 text-brand-400" />
-              <span className="min-w-0 break-all">{company.support_email}</span>
+              <span className="min-w-0 break-all">{contactEmail}</span>
             </a>
+          ) : (
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800/70 bg-ink-950/30 px-2 py-1 text-ink-500">
+              <Mail className="h-3 w-3 shrink-0 text-ink-500" /> Email not provided
+            </span>
           )}
-          {company.support_phone && (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1">
-              <Phone className="h-3 w-3 shrink-0 text-brand-400" /> <span className="min-w-0 break-words">{company.support_phone}</span>
+          {contactPhone ? (
+            <a
+              href={`tel:${contactPhone}`}
+              className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1 text-ink-300 hover:text-brand-200"
+            >
+              <Phone className="h-3 w-3 shrink-0 text-brand-400" /> <span className="min-w-0 break-words">{contactPhone}</span>
+            </a>
+          ) : (
+            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800/70 bg-ink-950/30 px-2 py-1 text-ink-500">
+              <Phone className="h-3 w-3 shrink-0 text-ink-500" /> Phone not provided
             </span>
           )}
         </div>
@@ -222,9 +255,6 @@ export function CompanyDetailView({
                   {company.owner_bio}
                 </p>
               )}
-              <p className="mt-1.5 text-[9px] text-ink-500">
-                Fictional demonstration owner profile.
-              </p>
             </div>
           </div>
         ) : (
@@ -238,7 +268,7 @@ export function CompanyDetailView({
         <section className={`${panelClass} p-4`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
-              <BookOpen className="h-3.5 w-3.5 text-brand-400" /> Services and demo packages
+              <BookOpen className="h-3.5 w-3.5 text-brand-400" /> Services and packages
             </h2>
             <span className="text-[9px] text-ink-500">
               {company.services.length} services · {company.packages.length} packages
@@ -437,9 +467,11 @@ export function CompanyDetailView({
                             className="sp-btn-primary px-2.5 py-1.5 text-[10px]"
                           >
                             <FileText className="h-3 w-3" />
-                            {packageRow.is_quote_based || packageRow.price_cents <= 0
+                            {isQuotePackage(packageRow)
                               ? 'Request quotation'
-                              : 'Prepare order'}
+                              : packageRow.price_cents === null || packageRow.price_cents <= 0
+                                ? 'Pricing unavailable'
+                                : 'Prepare order'}
                           </button>
                         </div>
                       </div>
@@ -505,7 +537,6 @@ export function CompanyDetailView({
             <h2 className="flex items-center gap-1.5 text-xs font-semibold text-ink-200">
               <Star className="h-3.5 w-3.5 text-brand-400" /> Customer testimonials
             </h2>
-            <span className="text-[9px] text-ink-500">Fictional demonstration data</span>
           </div>
           <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
             {company.testimonials.map((testimonial) => (
@@ -573,7 +604,11 @@ function OrderComposer({
   const [actionError, setActionError] = useState<string | null>(null);
 
   const { service, packageRow } = target;
-  const quoteBased = packageRow ? packageRow.is_quote_based || packageRow.price_cents <= 0 : true;
+  const quoteBased = packageRow
+    ? isQuotePackage(packageRow) ||
+      packageRow.price_cents === null ||
+      packageRow.price_cents <= 0
+    : true;
   const itemName = packageRow ? `${packageRow.name} (${service.name})` : service.name;
   const questions = company.requirement_questions ?? [];
 
@@ -641,7 +676,7 @@ function OrderComposer({
               {created ? `Draft request ${created.order_ref}` : quoteBased ? 'Request a quotation' : 'Prepare an order'}
             </div>
             <div className="text-[9px] uppercase tracking-wider text-ink-500">
-              {company.name} · fictional demo catalogue
+              {company.name} · published catalogue
             </div>
           </div>
           <button

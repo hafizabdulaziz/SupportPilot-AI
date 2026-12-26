@@ -329,7 +329,7 @@ function OrderDetailView({
         <p className="mt-3 flex items-start gap-1.5 rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[10px] leading-relaxed text-amber-100/80">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
           <span>
-            {paymentLabel(order.payment_status)}. This demonstration does not include a payment
+            {paymentLabel(order.payment_status)}. This portal does not include a payment
             gateway; any payment is discussed and arranged manually with the company.
           </span>
         </p>

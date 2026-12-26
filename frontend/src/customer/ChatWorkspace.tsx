@@ -215,7 +215,7 @@ export function ChatWorkspace({
   const activeIdRef = useRef<string | null>(null);
   const startupRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = useRef<HTMLInputElement | null>(null);
 
   const setCurrentId = useCallback(
     (id: string | null) => {
@@ -795,7 +795,7 @@ export function ChatWorkspace({
     ? `${company.name} support`
     : 'AI assistant';
   const headerSubtitle = isCompany
-    ? 'Company AI assistant · fictional demo company'
+    ? 'Company AI assistant · company catalogue'
     : 'Public catalogue assistant · no private orders or codes';
   const showOrderCard =
     isCompany &&
@@ -1143,7 +1143,7 @@ export function ChatWorkspace({
                     <p className="text-[11px] leading-relaxed text-ink-400">
                       For example: “I need a website for my shop”, “I need a logo and brand
                       identity”, or “I need AI automation for my business”. The global assistant uses
-                      the public demo catalogue and cannot see your private orders or customer codes.
+                      the published public catalogue and cannot see your private orders or customer codes.
                     </p>
                   </>
                 )}
@@ -1330,8 +1330,8 @@ export function ChatWorkspace({
             <p className="flex items-start gap-1 rounded-lg border border-ink-800/70 bg-ink-950/40 px-2 py-1.5 text-[9px] leading-relaxed text-ink-500">
               <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0 text-ink-500" />
               {isCompany
-                ? "Answers use this company's catalogue and your verified records only. Order drafts need your explicit confirmation; no online payment exists in this demo."
-                : 'Answers use the public demonstration catalogue only and cannot see your private orders or customer codes.'}
+                ? "Answers use this company's catalogue and your verified records only. Order drafts need your explicit confirmation; no online payment is taken in this portal."
+                : 'Answers use the published public catalogue only and cannot see your private orders or customer codes.'}
             </p>
           </div>
 
@@ -1347,24 +1347,18 @@ export function ChatWorkspace({
               >
                 {isCompany ? "Ask this company's support assistant" : 'Describe what your business needs'}
               </label>
-              <textarea
+              <input
                 id={isCompany ? `company-support-message-${companyId}` : 'customer-global-assistant-input'}
                 ref={composerRef}
+                type="text"
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
-                onKeyDown={(keyEvent) => {
-                  if (keyEvent.key === 'Enter' && !keyEvent.shiftKey) {
-                    keyEvent.preventDefault();
-                    void send();
-                  }
-                }}
-                rows={1}
                 placeholder={
                   isCompany
                     ? `Ask ${company?.name}'s support assistant…`
                     : 'Describe what your business needs…'
                 }
-                className="max-h-28 min-h-[40px] min-w-0 flex-1 resize-none rounded-xl border border-ink-700 bg-ink-900/60 px-3 py-2 text-[12px] text-ink-100 placeholder-ink-500 outline-none focus:border-brand-400/60"
+                className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-ink-700 bg-ink-900/60 px-3 py-2 text-[12px] text-ink-100 placeholder-ink-500 outline-none focus:border-brand-400/60"
               />
               <button
                 type="submit"
@@ -1377,7 +1371,7 @@ export function ChatWorkspace({
             <p className="text-[9px] leading-relaxed text-ink-500">
               {isCompany
                 ? 'For example: "What does the Business Website package include?" or "Where is my order?" Purchase-specific details stay hidden until a customer code is verified.'
-                : 'Enter sends your message; Shift+Enter adds a new line. Conversations are saved to your account.'}
+                : 'Enter sends your message. Conversations are saved to your account.'}
             </p>
           </form>
         </section>
