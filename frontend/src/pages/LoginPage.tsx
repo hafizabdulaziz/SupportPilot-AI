@@ -171,8 +171,17 @@ export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void 
       return;
     }
 
-    if (!email.trim() || !password) {
-      setError('Enter your email and password.');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError('Enter your email address.');
+      return;
+    }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmedEmail)) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (!password.trim()) {
+      setError('Enter your password.');
       return;
     }
     setIsSubmitting(true);
@@ -512,7 +521,7 @@ export function LoginPage({ onBackToCustomer }: { onBackToCustomer?: () => void 
                     busy ||
                     (requiresRegistration
                       ? !displayName.trim() || !password || !confirmPassword
-                      : !email.trim() || !password)
+                      : !email.trim() || !password.trim())
                   }
                   className="group flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-onbrand shadow-glow transition-all hover:bg-brand-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
                 >

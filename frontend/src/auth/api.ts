@@ -93,7 +93,17 @@ export async function readJson<T>(response: Response): Promise<T> {
       const body: unknown = await response.json();
       if (body && typeof body === 'object' && 'detail' in body) {
         const value = (body as { detail?: unknown }).detail;
-        if (typeof value === 'string') detail = value;
+        if (typeof value === 'string') {
+          detail = value;
+        } else if (Array.isArray(value)) {
+          const first = value.find(
+            (item): item is { msg: string } =>
+              Boolean(item) &&
+              typeof item === 'object' &&
+              typeof (item as { msg?: unknown }).msg === 'string',
+          );
+          if (first) detail = first.msg.replace(/^Value error,\s*/i, '');
+        }
       }
     } catch {
       /* non-JSON error body */

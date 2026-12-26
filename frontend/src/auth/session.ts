@@ -17,6 +17,16 @@ export function friendlyError(error: unknown, fallback: string): string {
     switch (error.status) {
       case 400:
         return 'Please check the information you entered.';
+      case 422: {
+        const safe = new Set([
+          'Email is required.',
+          'Enter a valid email address.',
+          'Password is required.',
+        ]);
+        return safe.has(error.message)
+          ? error.message
+          : 'Please check the email, password and company access code.';
+      }
       case 401: {
         // Keep backend credential/access-code messages, but never render an
         // arbitrary proxy-supplied 401 body.
