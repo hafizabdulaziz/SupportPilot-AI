@@ -16,6 +16,7 @@ from app.config import settings
 from app.customers import (
     accounts,
     avatar as avatar_module,
+    conversations,
     orders as orders_module,
     relationships,
     sessions,
@@ -60,6 +61,12 @@ from app.schemas import (
     CustomerAuthResponse,
     CustomerCodeVerifyRequest,
     CustomerCodeVerifyResponse,
+    CustomerConversationCreateRequest,
+    CustomerConversationDeleteResponse,
+    CustomerConversationDetailOut,
+    CustomerConversationListOut,
+    CustomerConversationOut,
+    CustomerConversationRenameRequest,
     CustomerDiscoveryRequest,
     CustomerDiscoveryResponse,
     CustomerLoginRequest,
@@ -926,6 +933,174 @@ def customer_purchases(
 # ---------------------------------------------------------------------------
 
 
+def _raise_conversation_error(exc: conversations.ConversationError):
+    raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+
+
+# ---------------------------------------------------------------------------
+# Persistent conversations
+# ---------------------------------------------------------------------------
+
+
+def _conversation_out(
+    db: Session, conversation
+) -> CustomerConversationOut:
+    company_name = None
+    if conversation.company_id is not None:
+        company = get_demo_company(db, conversation.company_id)
+        company_name = company.name if company is not None else None
+    return CustomerConversationOut(
+        **conversations.serialize_conversation(conversation, company_name)
+    )
+
+
+@router.get("/conversations", response_model=CustomerConversationListOut)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def list_customer_conversations(
+    request: Request,
+    assistant_type: Optional[str] = None,
+    company_id: Optional[int] = None,
+    search: Optional[str] = None,
+    limit: int = 30,
+    offset: int = 0,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    if assistant_type is not None and assistant_type not in conversations.ASSISTANT_TYPES:
+        raise HTTPException(status_code=422, detail="Unsupported assistant type.")
+    items, total, has_more = conversations.list_conversations(
+        db,
+        account,
+        assistant_type=assistant_type,
+        company_id=company_id,
+        search=(search or "")[:100],
+        limit=limit,
+        offset=offset,
+    )
+    return CustomerConversationListOut(
+        conversations=[CustomerConversationOut(**item) for item in items],
+        total=total,
+        has_more=has_more,
+    )
+
+
+@router.post(
+    "/conversations",
+    response_model=CustomerConversationOut,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def create_customer_conversation(
+    request: Request,
+    payload: CustomerConversationCreateRequest,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    company = None
+    relationship = None
+    if payload.assistant_type == conversations.ASSISTANT_COMPANY_SUPPORT:
+        if payload.company_id is None:
+            raise HTTPException(status_code=422, detail="A company is required for company support.")
+        company = get_demo_company(db, payload.company_id)
+        if company is None:
+            raise HTTPException(status_code=404, detail="Company not found.")
+        # General support works without a relationship; only look one up and
+        # never create it from a chat action.
+        relationship = relationships.get_relationship(db, account, company.id)
+    elif payload.company_id is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="General assistant conversations cannot be company-scoped.",
+        )
+    try:
+        conversation = conversations.create_conversation(
+            db,
+            account,
+            assistant_type=payload.assistant_type,
+            company=company,
+            relationship=relationship,
+        )
+    except conversations.ConversationError as exc:
+        _raise_conversation_error(exc)
+    return _conversation_out(db, conversation)
+
+
+@router.get(
+    "/conversations/{conversation_id}/messages",
+    response_model=CustomerConversationDetailOut,
+)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def get_customer_conversation_messages(
+    request: Request,
+    conversation_id: str,
+    limit: int = 30,
+    before_id: Optional[int] = None,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    conversation = conversations.get_conversation_for_account(db, account, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    page = conversations.conversation_messages_page(
+        db, conversation, limit=limit, before_id=before_id
+    )
+    return CustomerConversationDetailOut(
+        conversation=_conversation_out(db, conversation),
+        messages=page["messages"],
+        has_more=page["has_more"],
+        next_before_id=page["next_before_id"],
+        total_messages=page["total_messages"],
+    )
+
+
+@router.patch(
+    "/conversations/{conversation_id}", response_model=CustomerConversationOut
+)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def rename_customer_conversation(
+    request: Request,
+    conversation_id: str,
+    payload: CustomerConversationRenameRequest,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    conversation = conversations.get_conversation_for_account(db, account, conversation_id)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    from app.customers.conversation_titles import sanitize_manual_title
+
+    title = sanitize_manual_title(payload.title)
+    if not title:
+        raise HTTPException(status_code=422, detail="Enter a valid conversation title.")
+    conversation = conversations.rename_conversation(db, conversation, title)
+    return _conversation_out(db, conversation)
+
+
+@router.delete(
+    "/conversations/{conversation_id}",
+    response_model=CustomerConversationDeleteResponse,
+)
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def delete_customer_conversation(
+    request: Request,
+    conversation_id: str,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    account = _account(context)
+    try:
+        conversations.delete_conversation(db, account, conversation_id)
+    except conversations.ConversationError as exc:
+        _raise_conversation_error(exc)
+    return CustomerConversationDeleteResponse(
+        deleted=True, conversation_id=conversation_id
+    )
+
+
 @router.post("/discovery", response_model=CustomerDiscoveryResponse)
 @limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
 def discover_companies(
@@ -934,10 +1109,170 @@ def discover_companies(
     context: dict = Depends(get_customer_context),
     db: Session = Depends(get_db),
 ):
+    account = _account(context)
+    conversation = None
+    if payload.conversation_id:
+        try:
+            conversation = conversations.require_general_conversation(
+                db, account, payload.conversation_id
+            )
+        except conversations.ConversationError as exc:
+            _raise_conversation_error(exc)
+    if conversation is None:
+        # Legacy stateless endpoint: preserve existing behaviour for callers
+        # that do not opt in to persisted conversations.
+        try:
+            return CustomerDiscoveryResponse(
+                **answer_discovery(db, payload.message, payload.history)
+            )
+        except LLMError as exc:
+            raise _llm_http_error(exc)
+
+    # Persisted conversation: history comes from this conversation only, never
+    # from client-supplied history.
+    history = conversations.general_history_for_llm(db, conversation, limit=10)
+    conversations.record_message(
+        db, conversation, role="user", content=payload.message, commit=True
+    )
     try:
-        return answer_discovery(db, payload.message, payload.history)
+        result = answer_discovery(db, payload.message, history or None)
     except LLMError as exc:
         raise _llm_http_error(exc)
+    conversations.record_message(
+        db,
+        conversation,
+        role="assistant",
+        content=result["answer"],
+        intent="discovery",
+        commit=True,
+    )
+    db.refresh(conversation)
+    return CustomerDiscoveryResponse(
+        **result,
+        conversation_id=conversation.id,
+        title=conversation.title,
+    )
+
+
+@router.post("/discovery/stream")
+@limiter.limit(f"{settings.authenticated_rate_limit_per_minute}/minute")
+def discover_companies_stream(
+    request: Request,
+    payload: CustomerDiscoveryRequest,
+    context: dict = Depends(get_customer_context),
+    db: Session = Depends(get_db),
+):
+    """NDJSON stream for the general discovery assistant with persistence."""
+    account = _account(context)
+    conversation = None
+    if payload.conversation_id:
+        try:
+            conversation = conversations.require_general_conversation(
+                db, account, payload.conversation_id
+            )
+        except conversations.ConversationError as exc:
+            _raise_conversation_error(exc)
+    account_id = account.id
+    conversation_id = conversation.id if conversation is not None else None
+    message = payload.message
+
+    def event_stream():
+        stream_db = SessionLocal()
+        try:
+            stream_account = (
+                stream_db.query(CustomerAccount)
+                .filter(CustomerAccount.id == account_id)
+                .first()
+            )
+            if stream_account is None:
+                yield support._sse_event(
+                    {
+                        "type": "error",
+                        "code": "not_found",
+                        "detail": "This conversation is no longer available.",
+                    }
+                )
+                return
+            try:
+                if conversation_id:
+                    stream_conversation = conversations.require_general_conversation(
+                        stream_db, stream_account, conversation_id
+                    )
+                else:
+                    stream_conversation = conversations.create_conversation(
+                        stream_db,
+                        stream_account,
+                        assistant_type=conversations.ASSISTANT_GENERAL,
+                        commit=False,
+                    )
+            except conversations.ConversationError as exc:
+                yield support._sse_event(
+                    {"type": "error", "code": "not_found", "detail": exc.detail}
+                )
+                return
+            history = conversations.general_history_for_llm(
+                stream_db, stream_conversation, limit=10
+            )
+            conversations.record_message(
+                stream_db,
+                stream_conversation,
+                role="user",
+                content=message,
+                commit=True,
+            )
+            stream_db.refresh(stream_conversation)
+            yield support._sse_event(
+                {
+                    "type": "meta",
+                    "conversation_id": stream_conversation.id,
+                    "title": stream_conversation.title,
+                }
+            )
+            result = answer_discovery(stream_db, message, history or None)
+            answer = result.get("answer") or ""
+            if not answer.strip():
+                raise RuntimeError("Discovery assistant returned an empty response.")
+            conversations.record_message(
+                stream_db,
+                stream_conversation,
+                role="assistant",
+                content=answer,
+                intent="discovery",
+                commit=True,
+            )
+            yield support._sse_event({"type": "delta", "content": answer})
+            yield support._sse_event(
+                {
+                    "type": "done",
+                    "conversation_id": stream_conversation.id,
+                    "title": stream_conversation.title,
+                    "intent": "discovery",
+                    "recommendations": result.get("recommendations", []),
+                    "model": result.get("model"),
+                    "latency_ms": result.get("latency_ms"),
+                }
+            )
+        except Exception:  # pragma: no cover - defensive boundary
+            logger.exception("customer.discovery.stream_failed")
+            try:
+                stream_db.rollback()
+            except Exception:
+                pass
+            yield support._sse_event(
+                {
+                    "type": "error",
+                    "code": "stream_failed",
+                    "detail": "The assistant response was interrupted. Please try again.",
+                }
+            )
+        finally:
+            stream_db.close()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1141,6 +1476,14 @@ def company_support(
         verified = matched is not None
         if matched is not None:
             relationship = matched
+    conversation = None
+    if payload.conversation_id:
+        try:
+            conversation = conversations.require_company_conversation(
+                db, account, company, payload.conversation_id
+            )
+        except conversations.ConversationError as exc:
+            _raise_conversation_error(exc)
     try:
         result = support.process_support_message(
             db,
@@ -1149,6 +1492,7 @@ def company_support(
             relationship=relationship,
             message=payload.message,
             verified=verified,
+            conversation=conversation,
         )
     except LLMError as exc:
         db.rollback()
@@ -1169,6 +1513,7 @@ def company_support(
         response=result["response"],
         verified=verified,
         conversation_id=result["conversation"].id,
+        title=result["conversation"].title,
         company_id=company.id,
         company_name=company.name,
         intent=result.get("intent"),
@@ -1202,6 +1547,15 @@ def company_support_stream(
         verified = matched is not None
         if matched is not None:
             relationship = matched
+    conversation_id = None
+    if payload.conversation_id:
+        try:
+            requested = conversations.require_company_conversation(
+                db, account, company, payload.conversation_id
+            )
+        except conversations.ConversationError as exc:
+            _raise_conversation_error(exc)
+        conversation_id = requested.id
     account_id = account.id
     relationship_id = relationship.id if relationship is not None else None
     message = payload.message
@@ -1243,6 +1597,7 @@ def company_support_stream(
                     relationship=stream_relationship,
                     message=message,
                     verified=verified,
+                    conversation_id=conversation_id,
                 )
             except orders_module.OrderError as exc:
                 stream_db.rollback()
@@ -1276,6 +1631,7 @@ def company_support_stream(
 def company_support_history(
     request: Request,
     company_id: int,
+    conversation_id: Optional[str] = None,
     context: dict = Depends(get_customer_context),
     db: Session = Depends(get_db),
 ):
@@ -1284,6 +1640,16 @@ def company_support_history(
     if company is None:
         raise HTTPException(status_code=404, detail="Company not found.")
     relationship = relationships.get_relationship(db, account, company.id)
+    conversation = None
+    if conversation_id:
+        try:
+            conversation = conversations.require_company_conversation(
+                db, account, company, conversation_id
+            )
+        except conversations.ConversationError as exc:
+            _raise_conversation_error(exc)
     return CustomerSupportHistoryOut(
-        messages=support.conversation_history(db, account, company, relationship)
+        messages=support.conversation_history(
+            db, account, company, relationship, conversation=conversation
+        )
     )

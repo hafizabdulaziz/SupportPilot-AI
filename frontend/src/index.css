@@ -355,3 +355,22 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Full-screen customer chat: long messages, links and code must wrap inside
+   the viewport rather than creating horizontal scroll. */
+.sp-chat-content {
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.sp-chat-content pre,
+.sp-chat-code {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sp-chat-content a,
+.sp-chat-link {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

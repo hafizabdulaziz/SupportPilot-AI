@@ -62,6 +62,31 @@ function stubFetch(handler: (url: string, init?: RequestInit) => Response | Prom
   return mock;
 }
 
+const COMPANY_CONVERSATION = {
+  id: 'company-conv-5',
+  title: 'New Conversation',
+  assistant_type: 'company_support',
+  company_id: 5,
+  company_name: 'Webora Digital',
+  status: 'active',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+  last_message_at: null,
+};
+
+function conversationResponse(url: string, init?: RequestInit): Response | null {
+  if (url.startsWith('/api/customer/conversations?')) {
+    return json({ conversations: [COMPANY_CONVERSATION], total: 1, has_more: false });
+  }
+  if (url === '/api/customer/conversations' && init?.method === 'POST') {
+    return json(COMPANY_CONVERSATION, 201);
+  }
+  if (url.startsWith('/api/customer/conversations/') && url.endsWith('/messages')) {
+    return json({ messages: [], has_more: false, next_before_id: null, total_messages: 0 });
+  }
+  return null;
+}
+
 function renderCustomerApp() {
   return render(
     <ThemeProvider>
@@ -180,6 +205,8 @@ describe('Customer portal app', () => {
       if (url === '/api/customer/relationships/5') {
         return json({ ...RELATIONSHIP, purchases: [] });
       }
+      const conversation = conversationResponse(url, init);
+      if (conversation) return conversation;
       if (url === '/api/customer/companies/5/support/history') return json({ messages: [] });
       if (url === '/api/customer/orders?company_id=5') return json([]);
       if (url === '/api/customer/companies/5/verify-code' && init?.method === 'POST') {
@@ -239,7 +266,9 @@ describe('Customer portal app', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(await screen.findByText('Hello from support')).toBeTruthy();
-    expect(streamBodies).toEqual([{ message: 'What services do you offer?' }]);
+    expect(streamBodies).toHaveLength(1);
+    expect(streamBodies[0].message).toBe('What services do you offer?');
+    expect(streamBodies[0].conversation_id).toBe(COMPANY_CONVERSATION.id);
     expect(JSON.stringify(streamBodies)).not.toContain('WEB-1042');
     expect(JSON.stringify(streamBodies)).not.toContain('customer_code');
   });
@@ -255,6 +284,8 @@ describe('Customer portal app', () => {
       if (url === '/api/customer/companies') {
         return json({ companies: [COMPANY], demo_data: true });
       }
+      const conversation = conversationResponse(url, init);
+      if (conversation) return conversation;
       if (url === '/api/customer/companies/5/support/history') return json({ messages: [] });
       if (url === '/api/customer/companies/5/support/stream' && init?.method === 'POST') {
         const lines = [

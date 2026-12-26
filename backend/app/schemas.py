@@ -1274,6 +1274,7 @@ class DiscoveryHistoryMessage(BaseModel):
 class CustomerDiscoveryRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     history: List[DiscoveryHistoryMessage] = []
+    conversation_id: Optional[str] = Field(default=None, max_length=36)
 
 
 class CustomerDiscoveryRecommendation(BaseModel):
@@ -1289,11 +1290,14 @@ class CustomerDiscoveryResponse(BaseModel):
     recommendations: List[CustomerDiscoveryRecommendation] = []
     model: Optional[str] = None
     latency_ms: Optional[int] = None
+    conversation_id: Optional[str] = None
+    title: Optional[str] = None
 
 
 class CustomerSupportRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
     customer_code: Optional[str] = Field(default=None, max_length=20)
+    conversation_id: Optional[str] = Field(default=None, max_length=36)
 
 
 class CustomerOrderItemOut(BaseModel):
@@ -1410,6 +1414,7 @@ class CustomerSupportResponse(BaseModel):
     response: str
     verified: bool
     conversation_id: str
+    title: Optional[str] = None
     company_id: int
     company_name: str
     intent: Optional[str] = None
@@ -1429,3 +1434,52 @@ class CustomerSupportMessageOut(BaseModel):
 
 class CustomerSupportHistoryOut(BaseModel):
     messages: List[CustomerSupportMessageOut] = []
+
+class CustomerConversationOut(BaseModel):
+    id: str
+    title: str
+    assistant_type: str
+    company_id: Optional[int] = None
+    company_name: Optional[str] = None
+    status: str = "active"
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    last_message_at: Optional[datetime] = None
+
+
+class CustomerConversationListOut(BaseModel):
+    conversations: List[CustomerConversationOut] = []
+    total: int = 0
+    has_more: bool = False
+
+
+class CustomerConversationCreateRequest(BaseModel):
+    assistant_type: str = Field(default="general", pattern="^(general|company_support)$")
+    company_id: Optional[int] = None
+
+
+class CustomerConversationRenameRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+
+
+class CustomerConversationMessageOut(BaseModel):
+    id: int
+    role: str
+    content: str
+    created_at: Optional[datetime] = None
+    intent: Optional[str] = None
+    order_ref: Optional[str] = None
+
+
+class CustomerConversationDetailOut(BaseModel):
+    conversation: CustomerConversationOut
+    messages: List[CustomerConversationMessageOut] = []
+    has_more: bool = False
+    next_before_id: Optional[int] = None
+    total_messages: int = 0
+
+
+class CustomerConversationDeleteResponse(BaseModel):
+    deleted: bool
+    conversation_id: str
+

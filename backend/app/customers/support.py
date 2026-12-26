@@ -20,6 +20,8 @@ import time
 import uuid
 from typing import Any, Dict, Iterator, List, Optional
 
+from app.customers import conversation_titles
+from app.customers import conversations as conversation_store
 from app.customers import orders
 from app.llm.bounds import support_llm_limits
 from app.customers.catalogue import catalogue_overview_text, relevant_company_context
@@ -42,8 +44,8 @@ from app.models import (
 logger = logging.getLogger(__name__)
 
 _MAX_HISTORY_MESSAGES = 12
-_LLM_HISTORY_MESSAGES = 2
-_LLM_HISTORY_MESSAGE_CHARS = 400
+_LLM_HISTORY_MESSAGES = 8
+_LLM_HISTORY_MESSAGE_CHARS = 600
 _LLM_CONTEXT_CHARS = 1600
 _PAYMENT_QUERY_RE = re.compile(
     r"\b(?:payment|payments|pay|paid|paying|repay|invoice|billing|bill|"
@@ -127,27 +129,23 @@ def get_or_create_conversation(
     company: Company,
     relationship: Optional[CustomerCompanyRelationship] = None,
 ) -> CustomerConversation:
-    conversation = (
-        db.query(CustomerConversation)
-        .filter(
-            CustomerConversation.customer_account_id == account.id,
-            CustomerConversation.company_id == company.id,
-        )
-        .first()
-    )
+    """Legacy helper used when a client omits ``conversation_id``.
+
+    Reuses the most recently updated company conversation for this customer and
+    creates one only when none exists. Explicit multi-conversation flows use
+    ``app.customers.conversations.create_conversation`` instead.
+    """
+    conversation = conversation_store.latest_company_conversation(db, account, company)
     if conversation is None:
-        conversation = CustomerConversation(
-            id=uuid.uuid4().hex,
-            customer_account_id=account.id,
-            company_id=company.id,
-            relationship_id=relationship.id if relationship is not None else None,
+        conversation = conversation_store.create_conversation(
+            db,
+            account,
+            assistant_type=conversation_store.ASSISTANT_COMPANY_SUPPORT,
+            company=company,
+            relationship=relationship,
+            commit=False,
         )
-        db.add(conversation)
-        db.flush()
-    elif (
-        relationship is not None
-        and conversation.relationship_id is None
-    ):
+    elif relationship is not None and conversation.relationship_id is None:
         conversation.relationship_id = relationship.id
         db.flush()
     return conversation
@@ -158,10 +156,7 @@ def conversation_messages(
 ) -> List[CustomerConversationMessage]:
     rows = (
         db.query(CustomerConversationMessage)
-        .filter(
-            CustomerConversationMessage.conversation_id == conversation.id,
-            CustomerConversationMessage.company_id == conversation.company_id,
-        )
+        .filter(CustomerConversationMessage.conversation_id == conversation.id)
         .order_by(CustomerConversationMessage.id.desc())
         .limit(limit)
         .all()
@@ -291,9 +286,23 @@ def _build_llm_messages(
             ),
         )
     ]
+    verification_code = relationship.customer_code if relationship is not None else None
+    if history_is_safe and conversation.summary:
+        messages.append(
+            ChatMessage(
+                "system",
+                "Earlier turns in this same authorized conversation (bounded summary; "
+                "use only when relevant):\n"
+                + conversation_titles.redact_sensitive_text(
+                    conversation.summary, extra=verification_code
+                ),
+            )
+        )
     for row in history:
         role = "assistant" if row.role == "assistant" else "user"
-        content = (row.content or "").strip()[:_LLM_HISTORY_MESSAGE_CHARS]
+        content = conversation_titles.redact_sensitive_text(
+            (row.content or "").strip(), extra=verification_code
+        )[:_LLM_HISTORY_MESSAGE_CHARS]
         if content:
             messages.append(ChatMessage(role, content))
     messages.append(ChatMessage("user", message))
@@ -307,14 +316,17 @@ def _record_message(
     company: Company,
     role: str,
     content: str,
+    intent: Optional[str] = None,
+    order_ref: Optional[str] = None,
 ) -> None:
-    db.add(
-        CustomerConversationMessage(
-            conversation_id=conversation.id,
-            company_id=company.id,
-            role=role,
-            content=content[:8000],
-        )
+    conversation_store.record_message(
+        db,
+        conversation,
+        role=role,
+        content=content,
+        intent=intent,
+        order_ref=order_ref,
+        commit=False,
     )
 
 
@@ -325,6 +337,8 @@ def _record_turn(
     company: Company,
     user_message: str,
     assistant_text: str,
+    intent: Optional[str] = None,
+    order_ref: Optional[str] = None,
 ) -> None:
     _record_message(
         db, conversation=conversation, company=company, role="user", content=user_message
@@ -335,6 +349,8 @@ def _record_turn(
         company=company,
         role="assistant",
         content=assistant_text,
+        intent=intent,
+        order_ref=order_ref,
     )
     db.commit()
 
@@ -346,7 +362,23 @@ def _record_user_message(
     company: Company,
     user_message: str,
 ) -> None:
-    """Persists the customer's message even if the model call later fails."""
+    """Persists the customer's message even if the model call later fails.
+
+    Retrying an unanswered identical message reuses the persisted user turn
+    instead of inserting a duplicate row.
+    """
+    last = (
+        db.query(CustomerConversationMessage)
+        .filter(CustomerConversationMessage.conversation_id == conversation.id)
+        .order_by(CustomerConversationMessage.id.desc())
+        .first()
+    )
+    if (
+        last is not None
+        and last.role == "user"
+        and (last.content or "").strip() == (user_message or "").strip()
+    ):
+        return
     _record_message(
         db, conversation=conversation, company=company, role="user", content=user_message
     )
@@ -359,6 +391,8 @@ def _record_assistant_message(
     conversation: CustomerConversation,
     company: Company,
     assistant_text: str,
+    intent: Optional[str] = None,
+    order_ref: Optional[str] = None,
 ) -> None:
     _record_message(
         db,
@@ -366,6 +400,8 @@ def _record_assistant_message(
         company=company,
         role="assistant",
         content=assistant_text,
+        intent=intent,
+        order_ref=order_ref,
     )
     db.commit()
 
@@ -756,8 +792,10 @@ def process_support_message(
     relationship: Optional[CustomerCompanyRelationship],
     message: str,
     verified: bool,
+    conversation: Optional[CustomerConversation] = None,
 ) -> Dict[str, Any]:
-    conversation = get_or_create_conversation(db, account, company, relationship)
+    if conversation is None:
+        conversation = get_or_create_conversation(db, account, company, relationship)
     deterministic = _deterministic_response(
         db,
         account=account,
@@ -832,6 +870,7 @@ def generate_support_reply(
     relationship: Optional[CustomerCompanyRelationship],
     message: str,
     verified: bool,
+    conversation: Optional[CustomerConversation] = None,
 ) -> tuple[CustomerConversation, str]:
     result = process_support_message(
         db,
@@ -840,6 +879,7 @@ def generate_support_reply(
         relationship=relationship,
         message=message,
         verified=verified,
+        conversation=conversation,
     )
     return result["conversation"], result["response"]
 
@@ -849,24 +889,23 @@ def conversation_history(
     account: CustomerAccount,
     company: Company,
     relationship: Optional[CustomerCompanyRelationship] = None,
+    *,
+    conversation: Optional[CustomerConversation] = None,
 ) -> List[dict]:
-    conversation = (
-        db.query(CustomerConversation)
-        .filter(
-            CustomerConversation.customer_account_id == account.id,
-            CustomerConversation.company_id == company.id,
-        )
-        .first()
-    )
+    if conversation is None:
+        conversation = conversation_store.latest_company_conversation(db, account, company)
     if conversation is None:
         return []
+    page = conversation_store.conversation_messages_page(db, conversation, limit=100)
     return [
         {
-            "role": row.role,
-            "content": row.content,
-            "created_at": row.created_at,
+            "role": row["role"],
+            "content": row["content"],
+            "created_at": row["created_at"],
+            "intent": row.get("intent"),
+            "order_ref": row.get("order_ref"),
         }
-        for row in conversation_messages(db, conversation, limit=50)
+        for row in page["messages"]
     ]
 
 
@@ -887,13 +926,30 @@ def stream_support_events(
     relationship: Optional[CustomerCompanyRelationship],
     message: str,
     verified: bool,
+    conversation: Optional[CustomerConversation] = None,
+    conversation_id: Optional[str] = None,
 ) -> Iterator[str]:
     """Yields NDJSON events: meta, zero or more delta, then done or error.
 
     Deterministic order/intent replies never call the LLM. LLM answers stream
-    token-by-token through the local provider with a bounded timeout.
+    token-by-token through the provider with a bounded timeout.
     """
-    conversation = get_or_create_conversation(db, account, company, relationship)
+    if conversation is None and conversation_id:
+        try:
+            conversation = conversation_store.require_company_conversation(
+                db, account, company, conversation_id
+            )
+        except conversation_store.ConversationError as exc:
+            yield _sse_event(
+                {
+                    "type": "error",
+                    "code": "not_found",
+                    "detail": exc.detail,
+                }
+            )
+            return
+    if conversation is None:
+        conversation = get_or_create_conversation(db, account, company, relationship)
     deterministic = _deterministic_response(
         db,
         account=account,
@@ -909,6 +965,7 @@ def stream_support_events(
             {
                 "type": "meta",
                 "conversation_id": conversation.id,
+                "title": conversation.title,
                 "intent": deterministic["intent"],
                 "verified": verified,
                 "model": deterministic["model"],
@@ -919,6 +976,7 @@ def stream_support_events(
             {
                 "type": "done",
                 "conversation_id": conversation.id,
+                "title": conversation.title,
                 "intent": deterministic["intent"],
                 "verified": verified,
                 "order": order,
@@ -948,6 +1006,7 @@ def stream_support_events(
             {
                 "type": "meta",
                 "conversation_id": conversation.id,
+                "title": conversation.title,
                 "intent": "general",
                 "verified": verified,
                 "model": None,
@@ -992,6 +1051,7 @@ def stream_support_events(
             {
                 "type": "done",
                 "conversation_id": conversation.id,
+                "title": conversation.title,
                 "intent": "general",
                 "verified": verified,
                 "order": None,

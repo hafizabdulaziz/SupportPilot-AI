@@ -1015,50 +1015,72 @@ class CustomerPurchase(Base):
 
 
 class CustomerConversation(Base):
-    """One private support conversation per customer account and company.
+    """A private customer chat thread (general assistant or company support).
 
-    The conversation is company-scoped, not relationship-scoped: any signed-in
-    customer can ask general company questions without creating a relationship.
-    ``relationship_id`` is set when a relationship exists (for example after an
-    intentional order action) but never required for general support.
+    A customer can own multiple independent conversations. The same table holds
+    both general discovery chats (``company_id`` is NULL, ``assistant_type`` is
+    ``general``) and company support chats (``company_id`` set,
+    ``assistant_type`` is ``company_support``). Legacy rows created before
+    multi-conversation support keep their company/relationship scope and are
+    backfilled as ``company_support`` by migration a1b2c3d4e5f6.
     """
 
     __tablename__ = "customer_conversations"
     __table_args__ = (
-        UniqueConstraint(
+        Index(
+            'ix_customer_conversations_account_updated',
+            'customer_account_id',
+            'updated_at',
+        ),
+        Index(
+            'ix_customer_conversations_account_type_updated',
+            'customer_account_id',
+            'assistant_type',
+            'updated_at',
+        ),
+        Index(
+            'ix_customer_conversations_account_company_updated',
             'customer_account_id',
             'company_id',
-            name='_customer_conversation_account_company_uc',
+            'updated_at',
         ),
         {'extend_existing': True},
     )
 
     id = Column(String(36), primary_key=True)
     customer_account_id = Column(Integer, ForeignKey("customer_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
-    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True)
     relationship_id = Column(Integer, ForeignKey("customer_company_relationships.id", ondelete="CASCADE"), nullable=True, index=True)
+    assistant_type = Column(String(32), nullable=False, default="company_support", server_default="company_support")
+    title = Column(String(120), nullable=False, default="New Conversation", server_default="New Conversation")
+    summary = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, default="active", server_default="active")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     updated_at = Column(
         DateTime,
         default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
         onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
     )
+    last_message_at = Column(DateTime, nullable=True)
 
 
 class CustomerConversationMessage(Base):
-    """A bounded chat turn in a customer support conversation."""
+    """A persisted chat message in a customer conversation."""
 
     __tablename__ = "customer_conversation_messages"
     __table_args__ = (
         Index('ix_customer_conversation_messages_conv_created', 'conversation_id', 'created_at'),
+        Index('ix_customer_conversation_messages_conv_id', 'conversation_id', 'id'),
         {'extend_existing': True},
     )
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     conversation_id = Column(String(36), ForeignKey("customer_conversations.id", ondelete="CASCADE"), nullable=False, index=True)
-    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=True, index=True)
     role = Column(String(16), nullable=False)  # user, assistant
     content = Column(Text, nullable=False)
+    intent = Column(String(48), nullable=True)
+    order_ref = Column(String(48), nullable=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
 
