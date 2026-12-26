@@ -197,7 +197,7 @@ async function run() {
           await customerPage.waitForTimeout(500);
           await customerPage.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
           await check(customerPage, `customer-${vp.name}-${section.toLowerCase().replace(/\s+/g, '-')}`);
-          if (section === 'ai-assistant') {
+          if (section === 'AI assistant') {
             // The AI assistant is a full-screen chat workspace; close it before
             // continuing to audit the remaining portal sections.
             await customerPage.getByRole('button', { name: 'Close', exact: true }).click();
