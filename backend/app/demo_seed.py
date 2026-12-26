@@ -362,6 +362,7 @@ def _seed_packages(
 
 
 def _seed_policies(db, company: Company, spec: dict) -> None:
+    wanted = {(item["kind"], item["title"]) for item in spec["policies"]}
     for item in spec["policies"]:
         row = (
             db.query(CompanyPolicy)
@@ -381,6 +382,16 @@ def _seed_policies(db, company: Company, spec: dict) -> None:
             db.add(row)
         row.content = item["content"]
         row.is_public = True
+    # Retire legacy seeded policies (for example the old "Demo pricing notice"
+    # legal notice) that are no longer part of the published catalogue.
+    stale = (
+        db.query(CompanyPolicy)
+        .filter(CompanyPolicy.company_id == company.id)
+        .all()
+    )
+    for row in stale:
+        if (row.kind, row.title) not in wanted:
+            row.is_public = False
 
 
 def _seed_testimonials(db, company: Company, spec: dict) -> None:

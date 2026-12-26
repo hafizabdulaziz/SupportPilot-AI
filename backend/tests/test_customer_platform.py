@@ -37,6 +37,7 @@ from app.models import (
     Company,
     CompanyMembership,
     CompanyPackage,
+    CompanyPolicy,
     CompanyService,
     Customer,
     CustomerAccount,
@@ -967,6 +968,37 @@ def test_catalogue_contact_metadata_never_exposes_placeholders(mailbox):
     assert detail["phone_status"] == "not_provided"
     for trigger in ("demo", "fictional", "example.com"):
         assert trigger not in json.dumps(detail).lower()
+
+
+def test_reseeding_catalogue_retires_legacy_demo_pricing_notice(mailbox):
+    seed_demo()
+    db = SessionLocal()
+    try:
+        webora = db.query(Company).filter(Company.slug == "webora-digital").one()
+        db.add(
+            CompanyPolicy(
+                company_id=webora.id,
+                kind="terms",
+                title="Demo pricing notice",
+                content="All service descriptions and prices shown are fictional demonstration data.",
+                is_public=True,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    seed_demo()
+    token = register_and_login(mailbox, "legacy-notice@example.com")
+    companies = client.get("/api/customer/companies", headers=auth(token)).json()["companies"]
+    webora = next(c for c in companies if c["slug"] == "webora-digital")
+    detail = client.get(
+        f"/api/customer/companies/{webora['id']}", headers=auth(token)
+    ).json()
+    titles = {policy["title"] for policy in detail["policies"]}
+    assert "Pricing notice" in titles
+    assert "Demo pricing notice" not in titles
+    assert "fictional demonstration" not in json.dumps(detail).lower()
 
 
 def test_quote_packages_have_null_price_and_fixed_packages_are_positive(mailbox):
