@@ -115,8 +115,34 @@ def _testimonial(
     }
 
 
-def _q(key: str, label: str, prompt: str) -> Dict[str, str]:
-    return {"key": key, "label": label, "prompt": prompt}
+def _q(
+    key: str,
+    label: str,
+    prompt: str,
+    *,
+    placeholder: str = "",
+    required: bool = False,
+    categories: Optional[List[str]] = None,
+    services: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Defines a service/package-relevant intake question.
+
+    Questions stay optional unless explicitly marked required. ``categories``
+    and ``services`` let the customer portal show only questions relevant to
+    the selected catalogue item instead of one generic company-wide form.
+    """
+    question: Dict[str, Any] = {
+        "key": key,
+        "label": label,
+        "prompt": prompt,
+        "placeholder": placeholder,
+        "required": required,
+    }
+    if categories:
+        question["categories"] = list(categories)
+    if services:
+        question["services"] = list(services)
+    return question
 
 
 # ---------------------------------------------------------------------------
@@ -1233,11 +1259,80 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _testimonial("Sana Khan", "Founder, wellness brand", "Practical marketing help", "They did not just sell ads; they fixed the landing page and tracking first. The reporting was easy to understand."),
         ],
         "requirement_questions": [
-            _q("website_type", "Website type", "What type of website do you need (business, corporate, e-commerce, custom web app, landing page, redesign)?"),
-            _q("business_name", "Business or store name", "What is your business or store name?"),
-            _q("pages_or_products", "Pages or product count", "How many pages or products will the website need to start with?"),
-            _q("features", "Required functionality", "Which functionality do you need, for example lead forms, blog, payments, shipping, customer accounts or integrations?"),
-            _q("timeline", "Preferred timeline", "When would you like the project to start and launch?"),
+            # Web development services
+            _q(
+                "website_type",
+                "What type of website do you need?",
+                "For example a business website, e-commerce store, landing page, web application or a redesign of an existing site.",
+                placeholder="e.g. E-commerce store for a clothing brand",
+                required=True,
+                categories=["Web Development"],
+            ),
+            _q(
+                "business_name",
+                "Business or store name",
+                "The name customers know your business by.",
+                placeholder="e.g. Northstar Coffee Roasters",
+                categories=["Web Development"],
+            ),
+            _q(
+                "pages_or_products",
+                "Pages or products at launch",
+                "A rough count is fine; you can refine the details with the company later.",
+                placeholder="e.g. 6 pages or 40 products",
+                categories=["Web Development"],
+            ),
+            _q(
+                "features",
+                "Required features or functionality",
+                "Mention any must-haves such as lead forms, a blog, online payments, shipping, customer accounts or integrations.",
+                placeholder="e.g. Contact form, online ordering and payments",
+                categories=["Web Development"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / launch date",
+                "Share a target date, a timeframe (for example 'within 8 weeks'), or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Within 8 weeks / before summer / no fixed deadline yet",
+                categories=["Web Development"],
+            ),
+            # Digital marketing services
+            _q(
+                "marketing_goal",
+                "What do you want to achieve?",
+                "For example more qualified leads, higher search rankings, more social enquiries or better campaign conversions.",
+                placeholder="e.g. Increase qualified leads from Google search",
+                required=True,
+                categories=["Digital Marketing"],
+            ),
+            _q(
+                "marketing_channels",
+                "Current website and channels",
+                "Share your website or social pages if they exist, and which channels you already use.",
+                placeholder="e.g. WordPress site, Instagram and Google Ads already running",
+                categories=["Digital Marketing"],
+            ),
+            _q(
+                "audience_sector",
+                "Target audience and market",
+                "Who are you trying to reach, and where are they located?",
+                placeholder="e.g. Small clinics in Karachi and Lahore",
+                categories=["Digital Marketing"],
+            ),
+            _q(
+                "marketing_assets",
+                "Existing access and assets",
+                "Mention accounts, analytics, brand assets or content you can provide; say if you need help setting them up.",
+                placeholder="e.g. Analytics access and logo files; no ad account yet",
+                categories=["Digital Marketing"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / launch date",
+                "Share a target date, a timeframe (for example 'within 8 weeks'), or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Within 6 weeks / before Eid / no fixed deadline yet",
+                categories=["Digital Marketing"],
+            ),
         ],
     },
     "motionova-studios": {
@@ -1302,11 +1397,147 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _testimonial("Mariam Shah", "Brand lead, retailer", "Reliable creative partner", "Timelines were realistic and the revision process was clear. The motion graphics kit was easy for our team to reuse."),
         ],
         "requirement_questions": [
-            _q("animation_type", "Animation type", "What type of animation or creative do you need (2D, 3D, explainer, motion graphics, product animation, promo, editing or design)?"),
-            _q("duration", "Duration", "What duration should the final piece be?"),
-            _q("style", "Style and references", "Describe the style or tone you want and share any reference videos or brands."),
-            _q("script_assets", "Script and assets", "Do you have a script/storyboard and brand/product assets ready, or do you need support with them?"),
-            _q("resolution_timeline", "Resolution and deadline", "What resolution/aspect ratios do you need and what is your target delivery date?"),
+            # Animation services
+            _q(
+                "project_goal",
+                "What story should the piece tell?",
+                "Briefly describe the product, service or idea, and what viewers should understand or do after watching.",
+                placeholder="e.g. 30-second explainer showing how our app works",
+                required=True,
+                categories=["Animation"],
+            ),
+            _q(
+                "duration",
+                "Target video length",
+                "A rough length is fine, for example 15, 30 or 60 seconds.",
+                placeholder="e.g. 30 seconds",
+                categories=["Animation"],
+            ),
+            _q(
+                "style",
+                "Style and references",
+                "Describe the visual style or tone and share any reference videos or brands.",
+                placeholder="e.g. Clean 3D product shots, friendly and modern",
+                categories=["Animation"],
+            ),
+            _q(
+                "script_assets",
+                "Script and assets ready?",
+                "Tell us whether you have a script, storyboard and brand or product files, or need help creating them.",
+                placeholder="e.g. Script ready; product photos available; no storyboard yet",
+                categories=["Animation"],
+            ),
+            _q(
+                "resolution_timeline",
+                "Delivery format and target deadline / launch date",
+                "What formats or aspect ratios do you need, and is there a target deadline, timeframe (for example 'within 4 weeks') or no fixed deadline yet? An exact date is not required.",
+                placeholder="e.g. 16:9 and 9:16, within 4 weeks / no fixed deadline yet",
+                categories=["Animation"],
+            ),
+            # Video services
+            _q(
+                "video_goal",
+                "What is the video for?",
+                "Describe the purpose, audience and key message of the video.",
+                placeholder="e.g. Promo video for a product launch",
+                required=True,
+                categories=["Video"],
+            ),
+            _q(
+                "footage_or_script",
+                "Script, footage and assets",
+                "Tell us what footage, script, storyboard or brand assets you already have and what is missing.",
+                placeholder="e.g. Raw footage ready; need editing and captions",
+                categories=["Video"],
+            ),
+            _q(
+                "duration",
+                "Target video length",
+                "A rough length is fine, for example 30 or 60 seconds.",
+                placeholder="e.g. 45 seconds",
+                categories=["Video"],
+            ),
+            _q(
+                "style",
+                "Style and references",
+                "Describe the tone, pacing or references you like.",
+                placeholder="e.g. Upbeat, short cuts and bold captions",
+                categories=["Video"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / launch date",
+                "Share a target date, a timeframe (for example 'within 4 weeks'), or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Within 3 weeks / before launch day / no fixed deadline yet",
+                categories=["Video"],
+            ),
+            # Design services
+            _q(
+                "design_goal",
+                "What do you need designed?",
+                "Describe the character, illustration or graphic and where it will be used.",
+                placeholder="e.g. Mascot for a children's brand",
+                required=True,
+                categories=["Design"],
+            ),
+            _q(
+                "style",
+                "Style and references",
+                "Describe the look, tone and colours you have in mind, and share reference brands or images.",
+                placeholder="e.g. Bold flat illustration with teal and gold",
+                categories=["Design"],
+            ),
+            _q(
+                "usage_formats",
+                "Size and delivery formats",
+                "Where will the design appear (print, web, social or packaging) and in what sizes?",
+                placeholder="e.g. Social posts and packaging labels, 1:1 and 4:5",
+                categories=["Design"],
+            ),
+            _q(
+                "existing_assets",
+                "Existing brand assets",
+                "Share any logos, colour codes, fonts or guidelines the design should follow.",
+                placeholder="e.g. Logo and colour palette ready",
+                categories=["Design"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / launch date",
+                "Share a target date, a timeframe (for example 'within 2 weeks'), or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Within 2 weeks / no fixed deadline yet",
+                categories=["Design"],
+            ),
+            # Creative advertising services
+            _q(
+                "campaign_goal",
+                "Campaign objective",
+                "What should the creative achieve?",
+                placeholder="e.g. Launch a new service and increase sign-ups",
+                required=True,
+                categories=["Creative"],
+            ),
+            _q(
+                "audience_offer",
+                "Audience and offer",
+                "Who is the creative aimed at, and what is the main offer or message?",
+                placeholder="e.g. Young professionals; free first consultation",
+                categories=["Creative"],
+            ),
+            _q(
+                "delivery_formats",
+                "Formats and channels",
+                "Where will the creative run, and what sizes or durations do you need?",
+                placeholder="e.g. Instagram Reels and YouTube pre-roll",
+                categories=["Creative"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / launch date",
+                "Share a target date, a timeframe, or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Within 3 weeks / no fixed deadline yet",
+                categories=["Creative"],
+            ),
         ],
     },
     "brandora-group": {
@@ -1372,11 +1603,117 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _testimonial("Nida Ali", "HR lead, technology firm", "Hiring process improved", "The recruitment sprint gave us a clear scorecard, a stronger job advert and a structured interview process."),
         ],
         "requirement_questions": [
-            _q("objective", "Branding or growth objective", "What is the main objective: logo/identity, brand strategy, marketing strategy, growth consulting, recruitment or campaign planning?"),
-            _q("existing_brand", "Existing brand status", "Do you already have a logo or brand guidelines, or are we starting from scratch?"),
-            _q("deliverables", "Required deliverables", "Which deliverables do you need, for example logo files, brand guide, templates, strategy document or campaign plan?"),
-            _q("audience_sector", "Target audience and sector", "Who is your target audience and what sector or market do you operate in?"),
-            _q("timeline", "Project timeline", "What is your target launch or project timeline?"),
+            # Branding services
+            _q(
+                "branding_objective",
+                "What branding help do you need?",
+                "For example a logo, complete brand identity, brand guidelines or launching an existing brand.",
+                placeholder="e.g. Logo and basic brand guidelines for a new cafe",
+                required=True,
+                categories=["Branding"],
+            ),
+            _q(
+                "existing_brand",
+                "Existing brand status",
+                "Do you already have a logo or brand guidelines, or are you starting from scratch?",
+                placeholder="e.g. Starting from scratch / have a logo but no guidelines",
+                categories=["Branding"],
+            ),
+            _q(
+                "deliverables",
+                "Deliverables you need",
+                "For example logo files, a brand guide, templates or launch materials.",
+                placeholder="e.g. Logo files, colour palette and social templates",
+                categories=["Branding"],
+            ),
+            _q(
+                "audience_sector",
+                "Target audience and sector",
+                "Who is your target audience, and what sector or market do you operate in?",
+                placeholder="e.g. Local customers in the food and beverage sector",
+                categories=["Branding"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / launch date",
+                "Share a target date, a timeframe (for example 'within 4 weeks'), or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Before launch in June / within 4 weeks / no fixed deadline yet",
+                categories=["Branding"],
+            ),
+            # Growth services (no branding questions)
+            _q(
+                "growth_objective",
+                "What growth challenge should we address?",
+                "Describe the main goal or bottleneck, for example finding customers, refining offers, planning campaigns or validating a market.",
+                placeholder="e.g. Flat sales despite steady website traffic",
+                required=True,
+                categories=["Growth"],
+            ),
+            _q(
+                "current_challenges",
+                "What have you tried so far?",
+                "Share what is working, what is not, and any data or research you can provide.",
+                placeholder="e.g. Running ads without clear results; 12 months of sales data available",
+                categories=["Growth"],
+            ),
+            _q(
+                "growth_outputs",
+                "Expected outputs",
+                "For example a growth plan, pricing recommendations, market research report or campaign plan.",
+                placeholder="e.g. 90-day growth roadmap with priorities",
+                categories=["Growth"],
+            ),
+            _q(
+                "audience_sector",
+                "Target audience and market",
+                "Who are your best current customers, and who do you want to reach?",
+                placeholder="e.g. Current retail buyers; aiming to add wholesale clients",
+                categories=["Growth"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / launch date",
+                "Share a target date, a timeframe (for example 'within 8 weeks'), or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Within 8 weeks / next quarter / no fixed deadline yet",
+                categories=["Growth"],
+            ),
+            # Recruitment services (no branding questions)
+            _q(
+                "recruitment_objective",
+                "Which role or hiring need are you recruiting for?",
+                "Share the role title, number of hires and whether it is a new or replacement position.",
+                placeholder="e.g. Two sales representatives to join in Q1",
+                required=True,
+                categories=["Recruitment"],
+            ),
+            _q(
+                "hiring_challenge",
+                "Hiring process or challenge",
+                "Describe where hiring is stuck, for example sourcing candidates, screening or interviewing.",
+                placeholder="e.g. Few qualified applicants; no structured interview process",
+                categories=["Recruitment"],
+            ),
+            _q(
+                "support_needed",
+                "Support you need",
+                "For example a role scorecard, job advert, sourcing plan, screening workflow or interview kit.",
+                placeholder="e.g. Job advert, candidate scorecard and interview questions",
+                categories=["Recruitment"],
+            ),
+            _q(
+                "role_location",
+                "Location, work model and salary range",
+                "Where will the role be based, is it onsite, hybrid or remote, and what is the salary range if known?",
+                placeholder="e.g. Lahore, hybrid, PKR 150k-200k",
+                categories=["Recruitment"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / hiring date",
+                "Share a target start date, a timeframe (for example 'within 6 weeks') or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Within 6 weeks / flexible",
+                categories=["Recruitment"],
+            ),
         ],
     },
     "nexora-technologies": {
@@ -1442,11 +1779,110 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _testimonial("Sara Iqbal", "Operations manager, clinic", "Automation saved hours", "The workflow automation reduced manual reminders and gave us a clear audit trail for every request."),
         ],
         "requirement_questions": [
-            _q("objective", "Project objective", "What business problem or objective should the software solve?"),
-            _q("application_type", "Application type", "What type of solution do you need (web app, SaaS, mobile app, custom software, API integration, AI automation, CRM, database or consulting)?"),
-            _q("core_features", "Core features", "Which core features and user roles are required in the first release?"),
-            _q("integrations", "Existing systems and integrations", "Which existing systems, APIs or data sources should it integrate with?"),
-            _q("users_timeline", "Users, technical constraints and timeline", "How many users will use it, are there hosting/security constraints, and what is your target timeline?"),
+            # Software, AI and maintenance services
+            _q(
+                "objective",
+                "What problem should the software solve?",
+                "Describe the business problem or opportunity in plain language.",
+                placeholder="e.g. Replace spreadsheets for tracking customer orders",
+                required=True,
+                categories=["Software Engineering", "Software", "AI", "Support"],
+            ),
+            _q(
+                "application_type",
+                "Type of solution",
+                "For example a web app, SaaS product, mobile app, API, AI feature, CRM, database or maintenance of an existing system.",
+                placeholder="e.g. Internal web app for our operations team",
+                categories=["Software Engineering", "Software", "AI", "Support"],
+            ),
+            _q(
+                "core_features",
+                "Core features and user roles",
+                "What must the first release do, and who will use it?",
+                placeholder="e.g. Admin dashboard, order tracking and three user roles",
+                categories=["Software Engineering", "Software", "AI", "Support"],
+            ),
+            _q(
+                "integrations",
+                "Existing systems and integrations",
+                "Which tools, APIs, databases or data sources should it connect to? Mention any hosting or security constraints.",
+                placeholder="e.g. Xero accounting, existing MySQL database and AWS hosting",
+                categories=["Software Engineering", "Software", "AI", "Support"],
+            ),
+            _q(
+                "users_timeline",
+                "Users and target deadline / launch date",
+                "Roughly how many users will use it, and is there a target deadline, timeframe (for example 'within 3 months') or no fixed deadline yet? An exact date is not required.",
+                placeholder="e.g. 25 staff, within 12 weeks / no fixed deadline yet",
+                categories=["Software Engineering", "Software", "AI", "Support"],
+            ),
+            # Automation services
+            _q(
+                "automation_objective",
+                "Which process should be automated?",
+                "Describe the manual process or workflow you want to improve and the outcome you expect.",
+                placeholder="e.g. Route new support emails to the right team automatically",
+                required=True,
+                categories=["Automation"],
+            ),
+            _q(
+                "current_process",
+                "How does the process work today?",
+                "List the steps, systems and people involved, and what happens at each hand-off.",
+                placeholder="e.g. Form entries copied into a spreadsheet and emailed manually",
+                categories=["Automation"],
+            ),
+            _q(
+                "integrations",
+                "Systems and data involved",
+                "Which tools, APIs or documents must connect, and do you have sandbox or test access?",
+                placeholder="e.g. Google Forms, Gmail and HubSpot; test accounts available",
+                categories=["Automation"],
+            ),
+            _q(
+                "volume_constraints",
+                "Volume, controls and constraints",
+                "Roughly how many requests per day or month, and are there approval or privacy rules to respect?",
+                placeholder="e.g. About 150 requests a day; manager approval required",
+                categories=["Automation"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / launch date",
+                "Share a target date, a timeframe (for example 'within 6 weeks'), or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Within 6 weeks / no fixed deadline yet",
+                categories=["Automation"],
+            ),
+            # Software consulting / advisory services (no branding questions)
+            _q(
+                "consulting_objective",
+                "What decision or challenge do you need advice on?",
+                "Describe the software challenge, for example architecture, delivery risk, scaling, security or choosing a direction.",
+                placeholder="e.g. Review our architecture before a major scale-up",
+                required=True,
+                categories=["Advisory"],
+            ),
+            _q(
+                "current_context",
+                "Current setup and constraints",
+                "Share your stack, team size, deadlines and any constraints the review should consider.",
+                placeholder="e.g. Django/PostgreSQL app, four developers, launch in three months",
+                categories=["Advisory"],
+            ),
+            _q(
+                "expected_outcomes",
+                "Expected outcomes",
+                "What should the engagement leave you with, for example a review report, roadmap or hands-on guidance?",
+                placeholder="e.g. Prioritised architecture roadmap and risk list",
+                categories=["Advisory"],
+            ),
+            _q(
+                "timeline",
+                "Target deadline / engagement timeframe",
+                "Share a target date, a timeframe (for example 'over the next 4 weeks') or 'no fixed deadline yet'. An exact date is not required.",
+                placeholder="e.g. Next 4 weeks / flexible",
+                categories=["Advisory"],
+            ),
         ],
     },
     "elevanta-consulting": {
@@ -1513,11 +1949,110 @@ DEMO_CATALOGUE: Dict[str, Dict[str, Any]] = {
             _testimonial("Imran Qureshi", "Head of operations, logistics firm", "Clear documentation", "Our SOPs are now easy to follow and new staff onboard faster because the documents match how the work is actually done."),
         ],
         "requirement_questions": [
-            _q("challenge", "Business challenge", "What business challenge or decision would you like help with?"),
-            _q("category", "Consulting category", "Which area fits best: strategy, operations/process, market research, business analysis, project management, growth, digital transformation or documentation?"),
-            _q("company_context", "Company size and context", "What is your company size, industry and current operating context?"),
-            _q("objectives", "Project objectives", "What specific outcomes or decisions should the engagement deliver?"),
-            _q("engagement_timeline", "Engagement and timeline", "Do you need a short consultation, a project, or an ongoing retainer, and by when?"),
+            # Strategy and advisory services
+            _q(
+                "challenge",
+                "What business challenge or decision do you need help with?",
+                "Describe the situation and what a good outcome looks like.",
+                placeholder="e.g. Decide whether to open a second branch this year",
+                required=True,
+                categories=["Strategy", "Advisory"],
+            ),
+            _q(
+                "company_context",
+                "Company size and context",
+                "Share your industry, team size and current operating context.",
+                placeholder="e.g. 25 staff, retail and online sales, growing steadily",
+                categories=["Strategy", "Advisory"],
+            ),
+            _q(
+                "objectives",
+                "Expected outcomes or decisions",
+                "What should the engagement deliver, for example a decision, written recommendations or an action plan?",
+                placeholder="e.g. Written recommendation and 90-day action plan",
+                categories=["Strategy", "Advisory"],
+            ),
+            _q(
+                "engagement_timeline",
+                "Engagement type and target deadline / launch date",
+                "Do you need a short consultation, a fixed project or an ongoing retainer, and is there a target date, timeframe or no fixed deadline yet? An exact date is not required.",
+                placeholder="e.g. Short project, within 6 weeks / flexible",
+                categories=["Strategy", "Advisory"],
+            ),
+            # Operations, technology and delivery services
+            _q(
+                "challenge",
+                "Which process or operational challenge should we improve?",
+                "Describe the workflow, team or issue you want to fix and the outcome you expect.",
+                placeholder="e.g. Order hand-off between sales and operations is slow",
+                required=True,
+                categories=["Operations", "Technology", "Delivery"],
+            ),
+            _q(
+                "company_context",
+                "Company size and context",
+                "Share your industry, team size and current operating context.",
+                placeholder="e.g. 40 staff, distribution business, three warehouses",
+                categories=["Operations", "Technology", "Delivery"],
+            ),
+            _q(
+                "current_process",
+                "Current process, tools or systems",
+                "Briefly describe how things work today and any data, SOPs or systems involved.",
+                placeholder="e.g. Orders tracked in spreadsheets; no written SOPs",
+                categories=["Operations", "Technology", "Delivery"],
+            ),
+            _q(
+                "objectives",
+                "Expected outcomes",
+                "What should improve, for example shorter cycle time, clearer SOPs or fewer errors?",
+                placeholder="e.g. Clear SOPs and a faster order hand-off",
+                categories=["Operations", "Technology", "Delivery"],
+            ),
+            _q(
+                "engagement_timeline",
+                "Engagement type and target deadline / launch date",
+                "Do you need a short consultation, a fixed project or an ongoing retainer, and is there a target date, timeframe or no fixed deadline yet? An exact date is not required.",
+                placeholder="e.g. Fixed project, within 8 weeks / flexible",
+                categories=["Operations", "Technology", "Delivery"],
+            ),
+            # Research and analysis services
+            _q(
+                "challenge",
+                "What question or decision should the research answer?",
+                "Describe the market, customer or business question you need clearer evidence on.",
+                placeholder="e.g. Is there demand for our service in a new city?",
+                required=True,
+                categories=["Research", "Analysis"],
+            ),
+            _q(
+                "company_context",
+                "Company size and context",
+                "Share your industry, team size and current operating context.",
+                placeholder="e.g. 15 staff, education services, considering expansion",
+                categories=["Research", "Analysis"],
+            ),
+            _q(
+                "data_and_access",
+                "Data, access and constraints",
+                "What existing data, customers, competitors or documents can be shared, and are there any limitations?",
+                placeholder="e.g. Two years of sales data; can interview eight customers",
+                categories=["Research", "Analysis"],
+            ),
+            _q(
+                "objectives",
+                "Expected outcomes",
+                "What format or decision should the analysis support?",
+                placeholder="e.g. Short market report with a go/no-go recommendation",
+                categories=["Research", "Analysis"],
+            ),
+            _q(
+                "engagement_timeline",
+                "Engagement type and target deadline / launch date",
+                "Do you need a short consultation, a fixed project or an ongoing retainer, and is there a target date, timeframe or no fixed deadline yet? An exact date is not required.",
+                placeholder="e.g. Fixed project, within 5 weeks / flexible",
+                categories=["Research", "Analysis"],
+            ),
         ],
     },
 }
