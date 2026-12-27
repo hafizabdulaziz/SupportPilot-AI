@@ -150,6 +150,62 @@ describe('OrdersView', () => {
     expect(await screen.findByRole('button', { name: /Mark completed/ })).toBeTruthy();
   });
 
+  it('keeps internal notes optional, private to staff and disabled while empty', async () => {
+    const calls: { path: string; method?: string; body?: unknown }[] = [];
+    const request = (async (path: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ path, method: init?.method, body });
+      if (path === '/api/orders') return { orders: [PAID_ORDER] };
+      if (path === '/api/orders/8') return PAID_ORDER;
+      if (path === '/api/orders/8/notes' && init?.method === 'PUT') {
+        return {
+          ...PAID_ORDER,
+          internal_notes: body?.internal_notes,
+          updated_at: '2026-12-20T11:00:00',
+        };
+      }
+      throw new Error(`unexpected ${init?.method ?? 'GET'} ${path}`);
+    }) as AuthorizedRequest;
+
+    render(<OrdersView request={request} canManage />);
+    fireEvent.click(await screen.findByText('ORD-1008'));
+
+    expect(await screen.findByText(/Visible to staff only; never shown to customers\./)).toBeTruthy();
+    expect(screen.getByText(/Payment is manual\/offline\. Staff status changes never mark a payment as received/)).toBeTruthy();
+    expect(screen.getByText('Timeline note: optional')).toBeTruthy();
+    expect(
+      screen.getByText(/Optional note added to the customer's status history\. Leave blank/),
+    ).toBeTruthy();
+
+    const notes = screen.getByLabelText(/Internal notes/) as HTMLTextAreaElement;
+    const save = screen.getByRole('button', { name: /Save notes/ }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText('Add a note to enable saving.')).toBeTruthy();
+
+    fireEvent.change(notes, { target: { value: '   ' } });
+    expect(save.disabled).toBe(true);
+    expect(screen.queryByText(/Internal notes cannot be empty/)).toBeNull();
+    expect(calls.some((call) => call.path === '/api/orders/8/notes')).toBe(false);
+
+    fireEvent.change(notes, { target: { value: '  Call customer before starting.  ' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(
+        calls.some(
+          (call) =>
+            call.path === '/api/orders/8/notes' &&
+            call.method === 'PUT' &&
+            (call.body as { internal_notes?: string })?.internal_notes ===
+              'Call customer before starting.',
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() => expect((screen.getByLabelText(/Internal notes/) as HTMLTextAreaElement).value).toBe('Call customer before starting.'));
+    expect((screen.getByRole('button', { name: /Save notes/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('shows a read-only notice for analysts without exposing mutation controls', async () => {
     const request = (async (path: string) => {
       if (path === '/api/orders') return { orders: [BASE_ORDER] };
@@ -165,5 +221,7 @@ describe('OrdersView', () => {
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Send quotation/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Cancel order/ })).toBeNull();
+    expect(screen.queryByLabelText(/Internal notes/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Save notes/ })).toBeNull();
   });
 });

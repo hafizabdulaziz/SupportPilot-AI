@@ -677,10 +677,12 @@ describe('Customer portal app', () => {
       />,
     );
 
-    expect(await screen.findByText('Location not provided')).toBeTruthy();
-    expect(screen.getByText('Website not provided')).toBeTruthy();
-    expect(screen.getByText('Email not provided')).toBeTruthy();
-    expect(screen.getByText('Phone not provided')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /Location, website, email and phone are not published for this company\. Use .*Open company support.* to get in touch\./,
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText(/not provided/i)).toBeNull();
   });
 });

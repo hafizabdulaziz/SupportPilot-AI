@@ -1793,6 +1793,233 @@ def test_chat_can_confirm_a_draft_explicitly_without_creating_duplicates(mailbox
     assert fake_llm.calls == []
 
 
+def test_intake_questions_are_service_scoped_and_explain_optional_deadlines(mailbox):
+    seed_demo()
+    token = register_and_login(mailbox, "intake@example.com")
+    directory = client.get("/api/customer/companies", headers=auth(token)).json()
+    assert len(directory["companies"]) == 5
+
+    for summary in directory["companies"]:
+        detail = client.get(
+            f"/api/customer/companies/{summary['id']}", headers=auth(token)
+        ).json()
+        questions = detail["requirement_questions"]
+        assert questions
+        for question in questions:
+            assert question["key"] and question["label"] and question["prompt"]
+            assert question["placeholder"]
+            assert isinstance(question["required"], bool)
+            assert question["categories"]
+        assert any(question["required"] for question in questions)
+        deadline_questions = [
+            question for question in questions if "deadline" in question["label"].lower()
+        ]
+        assert deadline_questions
+        for question in deadline_questions:
+            assert question["required"] is False
+            assert "exact date is not required" in question["prompt"].lower()
+
+        for service in detail["services"]:
+            matched = [
+                question
+                for question in questions
+                if service["category"] in question["categories"]
+            ]
+            assert len(matched) >= 4, (detail["slug"], service["category"])
+            assert len({question["key"] for question in matched}) == len(matched)
+            assert sum(1 for question in matched if question["required"]) == 1
+            matched_deadlines = [
+                question for question in matched if "deadline" in question["label"].lower()
+            ]
+            assert matched_deadlines
+            assert all(question["required"] is False for question in matched_deadlines)
+            assert all(
+                "exact date is not required" in question["prompt"].lower()
+                for question in matched_deadlines
+            )
+
+        if detail["slug"] == "webora-digital":
+            for service in detail["services"]:
+                keys = {
+                    question["key"]
+                    for question in questions
+                    if service["category"] in question["categories"]
+                }
+                if service["category"] == "Web Development":
+                    assert "website_type" in keys and "marketing_goal" not in keys
+                if service["category"] == "Digital Marketing":
+                    assert "marketing_goal" in keys and "website_type" not in keys
+        if detail["slug"] == "brandora-group":
+            for service in detail["services"]:
+                if service["category"] == "Branding":
+                    continue
+                matched = [
+                    question
+                    for question in questions
+                    if service["category"] in question["categories"]
+                ]
+                assert all(
+                    "brand" not in question["key"].lower()
+                    and "brand" not in question["label"].lower()
+                    for question in matched
+                )
+        if detail["slug"] in {"nexora-technologies", "elevanta-consulting"}:
+            assert all(
+                "brand" not in question["key"].lower()
+                and "brand" not in question["label"].lower()
+                for question in questions
+            )
+
+
+def test_fixed_price_intake_answers_status_history_and_private_notes(mailbox):
+    token, webora, detail = webora_company_and_packages(mailbox)
+    business = next(p for p in detail["packages"] if p["name"] == "Business Website")
+    make_demo_staff("webora-digital", "webora.intake.owner@example.com", role="owner")
+    make_demo_staff("webora-digital", "webora.intake.analyst@example.com", role="analyst")
+    answers = {
+        "website_type": "Business website",
+        "timeline": "No fixed deadline yet",
+        "features": "Lead forms and WhatsApp enquiries",
+    }
+
+    created = client.post(
+        "/api/customer/orders",
+        headers=auth(token),
+        json={
+            "company_id": webora["id"],
+            "package_id": business["id"],
+            "requirements": answers,
+        },
+    )
+    assert created.status_code == 201, created.text
+    order = created.json()
+    order_id = order["id"]
+    assert order["status"] == "draft"
+    assert order["payment_status"] == "not_applicable"
+    assert order["total_cents"] == 29900
+    assert order["requirements"] == answers
+    assert order["customer_notes"] is None
+    assert "internal_notes" not in order
+    assert [event["event_type"] for event in order["events"]] == ["draft_created"]
+
+    staff = staff_login("webora.intake.owner@example.com")
+    analyst = staff_login("webora.intake.analyst@example.com")
+
+    # Staff see the same exact answers the customer submitted.
+    staff_list = client.get("/api/orders", headers=auth(staff))
+    assert staff_list.status_code == 200, staff_list.text
+    assert [row["id"] for row in staff_list.json()["orders"]] == [order_id]
+    assert staff_list.json()["orders"][0]["requirements"] == answers
+    assert staff_list.json()["orders"][0]["customer_notes"] is None
+
+    # Notes are optional staff-only data; analysts can read orders but cannot edit notes.
+    assert client.get(f"/api/orders/{order_id}", headers=auth(analyst)).status_code == 200
+    denied = client.put(
+        f"/api/orders/{order_id}/notes",
+        headers=auth(analyst),
+        json={"internal_notes": "Not allowed"},
+    )
+    assert denied.status_code == 403
+    rejected_empty = client.put(
+        f"/api/orders/{order_id}/notes",
+        headers=auth(staff),
+        json={"internal_notes": ""},
+    )
+    assert rejected_empty.status_code == 422
+
+    # Explicit customer confirmation submits the order for manual/offline payment only.
+    confirmed = client.post(f"/api/customer/orders/{order_id}/confirm", headers=auth(token))
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["status"] == "pending_payment"
+    assert confirmed.json()["payment_status"] == "manual_payment_pending"
+    assert [event["event_type"] for event in confirmed.json()["events"]] == [
+        "draft_created",
+        "confirmed",
+    ]
+
+    noted = client.put(
+        f"/api/orders/{order_id}/notes",
+        headers=auth(staff),
+        json={"internal_notes": "  Call customer before starting.  "},
+    )
+    assert noted.status_code == 200, noted.text
+    assert noted.json()["internal_notes"] == "Call customer before starting."
+    assert (
+        client.get(f"/api/orders/{order_id}", headers=auth(staff)).json()["internal_notes"]
+        == "Call customer before starting."
+    )
+
+    # Internal notes and staff-only fields never appear in any customer response.
+    customer_detail = client.get(f"/api/customer/orders/{order_id}", headers=auth(token))
+    customer_list = client.get("/api/customer/orders", headers=auth(token))
+    assert customer_detail.status_code == 200 and customer_list.status_code == 200
+    customer_payload = json.dumps(
+        {"detail": customer_detail.json(), "list": customer_list.json()}
+    ).lower()
+    assert "call customer before starting" not in customer_payload
+    assert "internal_notes" not in customer_detail.json()
+    assert all("internal_notes" not in row for row in customer_list.json())
+    assert customer_detail.json()["requirements"] == answers
+
+    # Status changes preserve manual/offline payment honesty and the timeline history.
+    moved = client.post(
+        f"/api/orders/{order_id}/status",
+        headers=auth(staff),
+        json={"status": "in_progress", "note": "Manual payment arranged offline."},
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["status"] == "in_progress"
+    assert moved.json()["payment_status"] == "manual_or_offline"
+    assert moved.json()["internal_notes"] == "Call customer before starting."
+    assert moved.json()["events"][-1]["event_type"] == "status_changed"
+    assert moved.json()["events"][-1]["to_status"] == "in_progress"
+    assert moved.json()["events"][-1]["note"] == "Manual payment arranged offline."
+
+    skip = client.post(
+        f"/api/orders/{order_id}/status",
+        headers=auth(staff),
+        json={"status": "pending_payment"},
+    )
+    assert skip.status_code == 409
+
+    completed = client.post(
+        f"/api/orders/{order_id}/status",
+        headers=auth(staff),
+        json={"status": "completed"},
+    )
+    assert completed.status_code == 200, completed.text
+    completed_body = completed.json()
+    assert completed_body["status"] == "completed"
+    assert completed_body["completed_at"]
+    assert completed_body["payment_status"] == "manual_or_offline"
+    assert completed_body["internal_notes"] == "Call customer before starting."
+    assert completed_body["events"][-1]["note"] == "Company marked the order completed."
+    assert [event["event_type"] for event in completed_body["events"]] == [
+        "draft_created",
+        "confirmed",
+        "status_changed",
+        "status_changed",
+    ]
+
+    customer_final = client.get(f"/api/customer/orders/{order_id}", headers=auth(token))
+    assert customer_final.status_code == 200
+    final_body = customer_final.json()
+    assert final_body["status"] == "completed"
+    assert final_body["payment_status"] == "manual_or_offline"
+    assert final_body["requirements"] == answers
+    final_events = final_body["events"]
+    assert [event["event_type"] for event in final_events] == [
+        "draft_created",
+        "confirmed",
+        "status_changed",
+        "status_changed",
+    ]
+    assert "Payment is manual/offline" in final_events[1]["note"]
+    assert final_events[2]["note"] == "Manual payment arranged offline."
+    assert final_events[3]["note"] == "Company marked the order completed."
+    assert "call customer before starting" not in json.dumps(final_body).lower()
+
+
 def test_quote_based_order_staff_quotation_and_customer_acceptance(mailbox, fake_llm):
     seed_demo()
     make_demo_staff("nexora-technologies", "nexora.staff@example.com", role="owner")
