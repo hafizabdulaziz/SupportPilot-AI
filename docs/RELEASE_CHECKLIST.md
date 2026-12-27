@@ -12,7 +12,9 @@ Last updated: 2026-12-26
 > `https://supportpilot-ai-frontend.vercel.app` address remains an alias).
 > Backend URL: `https://supportpilot-ai-backend.vercel.app`. The preferred
 > `supportpilot.vercel.app` and `supportpilot-app.vercel.app` subdomains were
-> already occupied by unrelated applications. See
+> already occupied by unrelated applications; `supportpilot-ai.vercel.app`
+> redirected to Vercel's login/SSO host so that alias was removed and is not
+> claimed. See
 > [DEPLOYMENT.md](DEPLOYMENT.md#public-production-deployment-vercel--neon--gemini)
 > for the current architecture, env vars, verification evidence and remaining
 > limitations. Earlier date-stamped notes below describe the local Compose
@@ -30,7 +32,7 @@ security/deployment references it links to.
 **Verdict: DEPLOYED AND VERIFIED PUBLICLY (Vercel + Neon + Gemini + SMTP), WITH DOCUMENTED LIMITATIONS**
 
 - Application code, migrations, security controls, frontend build/tests,
-  backend `460 passed, 11 skipped`, frontend service tests `97 passed`,
+  backend `462 passed, 11 skipped, 1 warning`, frontend service tests `97 passed`,
   component tests `74 passed`, browser E2E `68/68`, responsive audit
   `295/295`, real local Ollama customer AI paths, backups and the local Docker
   runtime are verified locally.
@@ -40,7 +42,13 @@ security/deployment references it links to.
   the same-origin proxy; profile/avatar/theme persistence; Brandora owner and
   pricing answers from persisted data via Gemini with no relationship created;
   purchase-specific verification gating; mobile overflow checks on public
-  pages. Details and remaining limitations (no shared Redis rate-limit store,
+  pages. Final release verification on 2026-12-27 additionally passed
+  `51/51` browser/API workflow checks (registration/OTP/login/refresh, Gemini
+  company chat, chat history/New Chat, customer order draft/confirmation,
+  staff order processing and internal notes, customer privacy, company
+  isolation, analyst read-only restrictions) and `14/14` quotation-flow checks
+  (manual quotation send, customer visibility/acceptance, cancellation).
+  Details and remaining limitations (no shared Redis rate-limit store,
   ephemeral staff knowledge `/tmp` storage, no paid avatar bucket) are in
   DEPLOYMENT.md.
 - No GitHub push or automatic Vercel Git deployment was performed; deployments

@@ -30,8 +30,10 @@ update on 2026-12-27 renamed the frontend Vercel project to
 `https://supportpilotapp.vercel.app`, deployed the latest application and
 updated the backend database revision to Alembic head `b3c4d5e6f7a8`.
 The preferred `supportpilot.vercel.app` and `supportpilot-app.vercel.app`
-subdomains were already occupied by unrelated applications; the former
-`supportpilot-ai-frontend.vercel.app` address is retained as an alias.
+subdomains were already occupied by unrelated applications;
+`supportpilot-ai.vercel.app` was also unusable because Vercel redirected it to
+its own login/SSO host, so that alias was removed and is not claimed. The
+former `supportpilot-ai-frontend.vercel.app` address is retained as an alias.
 
 | Component | Public endpoint / configuration |
 |---|---|
@@ -173,12 +175,45 @@ outside the repo; final summary `61/61 checks passed; failed=no`):
   390 and 1280px. Local full audit covers 320/360/375/390/414/430/768/1280/1440
   with 295/295 checks and no overflow issues.
 
-Local regression evidence: backend `448 passed, 11 skipped`; focused backend
-recheck after database URL normalization (`test_production_readiness`,
-`test_migration`, `test_llm_provider`, `test_customer_platform`) `119 passed`;
-browser E2E regression `68/68` checks passed; responsive audit `295/295`
-passed; frontend `npm run test:all` (94 node tests + 65 component tests) and
-`npm run build` passed after final changes.
+### Final release verification (2026-12-27)
+
+Re-verified directly against `https://supportpilotapp.vercel.app` after the
+final frontend/backend production deployments:
+
+- `/`, `/login`, `/staff/login` and `/customer` return `200` SPA HTML; `/health`,
+  `/health/live` and `/health/ready` return `200` through the same-origin
+  proxy (`ready` with `database_status: connected`), and the direct backend
+  `/health/ready` also returns `200 ready`.
+- A final browser/API verification passed **51/51 checks**: customer
+  registration, real SMTP OTP delivery/verification, login and refresh after a
+  full reload; Brandora company support answered by Gemini
+  (`gemini-3.5-flash-lite`) from persisted catalogue data; chat history, New
+  Chat, conversation switching and persisted user/assistant turns; fixed-price
+  order draft (`17900` cents from the backend catalogue) and confirmation to
+  `pending_payment`/`manual_payment_pending`; staff browser login and order
+  visibility; staff internal notes, `in_progress` and `completed` processing
+  with readable history and manual/offline payment status; customer order
+  visibility with private notes omitted; cross-company read/list/mutate denial
+  (`404`); read-only analyst restrictions (`403` on status, notes and
+  quotation); and customer cancellation of a quotation request.
+- A separate API quotation-flow verification passed **14/14 checks**:
+  registration/OTP/verification, quote request creation and confirmation to
+  `quotation_requested`, Motionova owner sending a manual quotation
+  (`quotation_sent`, amount `125000` cents), customer visibility of the
+  quotation without internal notes, acceptance to `pending_payment`/
+  `manual_payment_pending`, and cleanup cancellation to `cancelled`.
+- CORS preflight for the production origin returns `200`, unauthenticated
+  `/api/customer/companies` and `/api/auth/me` return `401`, and the TLS
+  certificate serves `*.vercel.app` (Google Trust Services, valid through
+  2027-01-29).
+
+Local regression evidence (2026-12-27): backend full default suite
+`462 passed, 11 skipped, 1 warning` in `1275.03s (21:15)` (the only warning is
+anyio's `PytestRemovedIn10Warning`; the 11 skipped tests are the opt-in
+live/external integration suites); frontend `npm run test:all` (`97` service
+tests + `74` component tests across `17` files) and `npm run build` passed.
+Earlier local browser E2E regression `68/68` checks and responsive audit
+`295/295` checks also passed.
 
 ## Docker Compose
 

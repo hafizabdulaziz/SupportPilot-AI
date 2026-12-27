@@ -392,7 +392,7 @@ npm run test:browser:chat
 
 ### Latest verification (2026-12-27)
 
-- Backend full suite: **460 passed, 11 skipped**
+- Backend full suite: **462 passed, 11 skipped, 1 warning** (21:15)
 - Frontend service tests: **97 passed**
 - Frontend component tests: **74 passed across 17 files**
 - Production build: **passed** (`tsc && vite build`)
