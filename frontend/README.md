@@ -91,27 +91,29 @@ Compose `backend` service.
 
 ## Vercel deployment
 
-`frontend/vercel.json` is ready for a Vercel static deployment of this SPA:
-framework `vite`, `npm ci`, `npm run build`, output `dist/`, SPA rewrites to
-`/index.html` and baseline security/cache headers. In Vercel set the project
-**Root Directory** to `frontend`.
+`frontend/vercel.json` configures the Vercel deployment of this SPA: framework
+`vite`, `npm ci`, `npm run build`, output `dist/`, SPA fallback to
+`/index.html`, baseline security/cache headers, and same-origin rewrites for
+`/api/(.*)`, `/health` and `/health/(.*)` to
+`https://supportpilot-ai-backend.vercel.app`. In Vercel set the project
+**Root Directory** to `frontend` (production project `supportpilot-ai`, live at
+<https://supportpilotapp.vercel.app>).
 
-Required Vercel environment variable (set for Preview and Production):
+No `VITE_API_BASE_URL` is required for this same-origin deployment: browser
+requests stay on the frontend origin and are proxied to the FastAPI backend, so
+the HttpOnly refresh cookie remains first-party.
 
-- `VITE_API_BASE_URL` - absolute HTTPS origin of the separately deployed
-  FastAPI backend, e.g. `https://api.example.com` (no trailing slash). It is
-  embedded at build time and is public; never put secrets in `VITE_*`.
-
-External dependencies not included in this repository: a public HTTPS backend
-with managed PostgreSQL 16 (migrated with `alembic upgrade head`), a reachable
-Ollama runtime with an installed chat model, SMTP for customer OTP
-registration, and optionally n8n/Redis. On the backend add the exact Vercel
-origin(s) to `CORS_ORIGINS`; for cross-site refresh cookies also set
-`COOKIE_SECURE=true` and `COOKIE_SAME_SITE=None`. Vercel preview URLs include a
-unique deployment suffix unless a stable branch alias/custom domain is used, so
-add each origin that will actually be tested. See the root
-[Deployment Guide](../docs/DEPLOYMENT.md#vercel-frontend-deployment) for the
-complete procedure.
+For a separately hosted backend instead, set `VITE_API_BASE_URL` (for example
+`https://api.example.com`, no trailing slash) at build time for Preview and
+Production; it is public and must never contain secrets. Add the exact frontend
+origin(s) to backend `CORS_ORIGINS`; for cross-site refresh cookies also set
+`COOKIE_SECURE=true` and `COOKIE_SAME_SITE=None`. External production
+dependencies include a public HTTPS FastAPI backend with Neon PostgreSQL
+(migrated with `alembic upgrade head`), a configured AI provider (Gemini in the
+current public deployment), SMTP for customer OTP registration, and optionally
+n8n/Redis. See the root
+[Deployment Guide](../docs/DEPLOYMENT.md#public-production-deployment-vercel--neon--gemini)
+for the complete procedure.
 
 ## Tests
 

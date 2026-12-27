@@ -2,13 +2,17 @@
 
 Last updated: 2026-12-26
 
-> **Public production deployment update (2026-12-26):** the project is now
-> deployed and verified on Vercel (frontend SPA with same-origin `/api` proxy
-> + FastAPI backend serverless function), Neon PostgreSQL at Alembic head
-> `f5a6b7c8d9e0`, Google Gemini (`LLM_PROVIDER=gemini`, backend-only key) and
-> real SMTP. Public URLs:
-> `https://supportpilot-ai-frontend.vercel.app` and
-> `https://supportpilot-ai-backend.vercel.app`. See
+> **Public production deployment update (2026-12-27):** the project is
+> deployed on Vercel (frontend SPA with same-origin `/api` proxy + FastAPI
+> backend serverless function), Neon PostgreSQL at Alembic head
+> `b3c4d5e6f7a8`, Google Gemini (`LLM_PROVIDER=gemini`, backend-only key) and
+> real SMTP. The frontend Vercel project was renamed from
+> `supportpilot-ai-frontend` to `supportpilot-ai` and now serves the shorter
+> public URL `https://supportpilotapp.vercel.app` (the former
+> `https://supportpilot-ai-frontend.vercel.app` address remains an alias).
+> Backend URL: `https://supportpilot-ai-backend.vercel.app`. The preferred
+> `supportpilot.vercel.app` and `supportpilot-app.vercel.app` subdomains were
+> already occupied by unrelated applications. See
 > [DEPLOYMENT.md](DEPLOYMENT.md#public-production-deployment-vercel--neon--gemini)
 > for the current architecture, env vars, verification evidence and remaining
 > limitations. Earlier date-stamped notes below describe the local Compose
@@ -26,7 +30,8 @@ security/deployment references it links to.
 **Verdict: DEPLOYED AND VERIFIED PUBLICLY (Vercel + Neon + Gemini + SMTP), WITH DOCUMENTED LIMITATIONS**
 
 - Application code, migrations, security controls, frontend build/tests,
-  backend `448 passed, 11 skipped`, browser E2E `68/68`, responsive audit
+  backend `460 passed, 11 skipped`, frontend service tests `97 passed`,
+  component tests `74 passed`, browser E2E `68/68`, responsive audit
   `295/295`, real local Ollama customer AI paths, backups and the local Docker
   runtime are verified locally.
 - Public production is verified end-to-end on Vercel + Neon + Gemini + SMTP:
@@ -404,7 +409,7 @@ error responses.
   streaming (`done: true`), `llm_incomplete` on premature stream close without
   persisting partial assistant text, discovery fallback on `LLMError`, and
   stream timeout/error events.
-- Frontend: `npm run test:all` passed **92 service tests** and **60 component
+- Frontend: `npm run test:all` passed **97 service tests** and **74 component
   tests** across 14 files; `npm run build` passed. Component coverage includes
   partial/interrupted stream labelling and empty vs incomplete answers.
 - Responsive browser audit: 12 staff views at 6 viewports produced 72 checks

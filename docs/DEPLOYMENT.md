@@ -24,13 +24,20 @@ rollback runbook, see [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 ## Public production deployment (Vercel + Neon + Gemini)
 
 This deployment was built and verified on 2026-12-26 using free-tier services
-only; no paid infrastructure or billing was activated.
+only; no paid infrastructure or billing was activated. The final release
+update on 2026-12-27 renamed the frontend Vercel project to
+`supportpilot-ai`, assigned the shorter production URL
+`https://supportpilotapp.vercel.app`, deployed the latest application and
+updated the backend database revision to Alembic head `b3c4d5e6f7a8`.
+The preferred `supportpilot.vercel.app` and `supportpilot-app.vercel.app`
+subdomains were already occupied by unrelated applications; the former
+`supportpilot-ai-frontend.vercel.app` address is retained as an alias.
 
 | Component | Public endpoint / configuration |
 |---|---|
-| Frontend | `https://supportpilot-ai-frontend.vercel.app` (Vercel project `hafizabdulazizs-projects/supportpilot-ai-frontend`, Root Directory `frontend`) |
+| Frontend | `https://supportpilotapp.vercel.app` (Vercel project `hafizabdulazizs-projects/supportpilot-ai`, Root Directory `frontend`) |
 | Backend | `https://supportpilot-ai-backend.vercel.app` (Vercel project `hafizabdulazizs-projects/supportpilot-ai-backend`, Root Directory `backend`) |
-| Database | Neon PostgreSQL (pooled connection string), Alembic head `f5a6b7c8d9e0`, seeded demo catalogue/owners |
+| Database | Neon PostgreSQL (pooled connection string), Alembic head `b3c4d5e6f7a8`, seeded demo catalogue/owners |
 | Public AI | Google Gemini through `LLM_PROVIDER=gemini` and backend-only `GEMINI_API_KEY` |
 | Email | Configured SMTP provider for real OTP delivery |
 
@@ -46,7 +53,8 @@ only; no paid infrastructure or billing was activated.
   in `frontend/vercel.json`.
 - Because of the same-origin proxy, `COOKIE_SAME_SITE=Lax` is kept (no
   cross-site cookie relaxation) and backend `CORS_ORIGINS` contains the exact
-  production origin `https://supportpilot-ai-frontend.vercel.app`.
+  production origin `https://supportpilotapp.vercel.app` (plus the retained
+  legacy frontend alias while it remains active).
 - `vercel deploy --prod --yes --cwd frontend` is the deployment command once
   authenticated with `vercel login`. Preview deployments have different
   origins and need their own `CORS_ORIGINS` entry if tested cross-origin.
@@ -68,7 +76,7 @@ only; no paid infrastructure or billing was activated.
   `LOG_FORMAT=json`, `DATABASE_URL` (Neon pooled URL), fresh generated
   `JWT_SECRET`/`API_KEY`/`INTEGRATION_ENCRYPTION_KEY`/`N8N_WEBHOOK_SECRET`,
   `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=Lax`,
-  `CORS_ORIGINS=https://supportpilot-ai-frontend.vercel.app`, auth rate-limit
+  `CORS_ORIGINS=https://supportpilotapp.vercel.app`, auth rate-limit
   settings, `LLM_PROVIDER=gemini`, `GEMINI_API_KEY`,
   `GEMINI_MODEL=gemini-3.5-flash-lite`, `EMBEDDING_PROVIDER=hashing`,
   SMTP settings, `TRUST_PROXY_HEADERS=true` with the Vercel/private proxy CIDR
@@ -128,10 +136,11 @@ only; no paid infrastructure or billing was activated.
 
 ### Verified public evidence (2026-12-26)
 
-The following were exercised against `https://supportpilot-ai-frontend.vercel.app`
-with the public Vercel backend and Neon database through real browser/service
-checks (`public-verify.mjs`, log stored outside the repo; final summary
-`61/61 checks passed; failed=no`):
+The following were exercised on 2026-12-26 against the original
+`https://supportpilot-ai-frontend.vercel.app` address (now retained as an alias
+of `https://supportpilotapp.vercel.app`) with the public Vercel backend and Neon
+database through real browser/service checks (`public-verify.mjs`, log stored
+outside the repo; final summary `61/61 checks passed; failed=no`):
 
 - `/health/live`, `/health` and `/health/ready` return healthy/ready with
   `database_status: connected`; `/api/customer/*` unauthenticated requests are
@@ -475,20 +484,23 @@ configuration used for the verified public deployment described in
 [Public production deployment (Vercel + Neon + Gemini)](#public-production-deployment-vercel--neon--gemini).
 Key points:
 
-- **Frontend** Root Directory is `frontend`. It builds with Vite and proxies
-  `/api`, `/health` and `/health/*` to `https://supportpilot-ai-backend.vercel.app`
-  via `rewrites`; `VITE_API_BASE_URL` is omitted so the SPA uses the same-origin
-  proxy. Never put backend secrets in `VITE_*` values (they are public).
+- **Frontend** Root Directory is `frontend` (project `supportpilot-ai`,
+  production URL `https://supportpilotapp.vercel.app`). It builds with Vite and
+  proxies `/api`, `/health` and `/health/*` to
+  `https://supportpilot-ai-backend.vercel.app` via `rewrites`;
+  `VITE_API_BASE_URL` is omitted so the SPA uses the same-origin proxy. Never
+  put backend secrets in `VITE_*` values (they are public).
 - **Backend** Root Directory is `backend`; Vercel detects the FastAPI app in
   `app/main.py` and runs it as a serverless function (maxDuration 60s). It
   normalizes generic PostgreSQL URLs to `psycopg2` and uses pool pre-ping for
   Neon. Production env vars (database URL, JWT/API/integration keys, SMTP,
   Gemini key) are configured in the Vercel project, never in the repo.
-- **Database** must be migrated to Alembic head `f5a6b7c8d9e0`; `/health/ready`
-  returns `503` until the revision matches. Current head migrations include
-  company owners (`d2e3f4a5b6c7`), company-scoped support conversations
-  (`d3e4f5a6b7c8`), customer avatar fields (`e4f5a6b7c8d9`) and the idempotent
-  demo-owner backfill (`f5a6b7c8d9e0`).
+- **Database** must be migrated to Alembic head `b3c4d5e6f7a8`; `/health/ready`
+  returns `503` until the revision matches. Recent head migrations include
+  multi-conversation persistent chat (`a2b3c4d5e6f7`) and contact metadata /
+  quote-aware package pricing (`b3c4d5e6f7a8`), following company owners,
+  company-scoped support conversations, customer avatars and the idempotent
+  demo-owner backfill.
 - **Same-origin vs cross-site:** the verified setup uses the frontend proxy so
   cookies are first-party with `COOKIE_SECURE=true`,
   `COOKIE_SAME_SITE=Lax` and exact `CORS_ORIGINS`. If you instead set
