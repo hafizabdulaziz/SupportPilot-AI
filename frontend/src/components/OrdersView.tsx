@@ -31,6 +31,7 @@ import {
   SectionCard,
   Spinner,
 } from './ui/primitives';
+import { eventLabel } from '../customer/ui';
 
 interface OrdersViewProps {
   request: AuthorizedRequest;
@@ -166,7 +167,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ request, canManage }) =>
         request,
         detail.id,
         target,
-        statusNote || undefined,
+        statusNote.trim() || undefined,
       );
       applyUpdated(updated);
       setStatusNote('');
@@ -375,15 +376,32 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ request, canManage }) =>
 
                   {nextStatuses.length > 0 && (
                     <div className="rounded-xl border border-ink-800 bg-ink-950/40 p-3">
-                      <div className="text-[10px] uppercase tracking-wider text-ink-500">
-                        Update status {canQuote && detail.status === 'quotation_requested' ? '(send a quotation first)' : ''}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label
+                          htmlFor="order-status-note"
+                          className="text-[10px] uppercase tracking-wider text-ink-500"
+                        >
+                          Update status{' '}
+                          {canQuote && detail.status === 'quotation_requested'
+                            ? '(send a quotation first)'
+                            : ''}
+                        </label>
+                        <span className="rounded border border-ink-800 bg-ink-900/60 px-1.5 py-0.5 text-[8px] uppercase tracking-wider text-ink-500">
+                          Timeline note: optional
+                        </span>
                       </div>
                       <input
+                        id="order-status-note"
                         value={statusNote}
                         onChange={(event) => setStatusNote(event.target.value)}
-                        placeholder="Optional note for the customer timeline…"
+                        maxLength={2000}
+                        placeholder="e.g. Manual payment arranged offline; work starting Monday"
                         className="mt-2 w-full rounded-lg border border-ink-700 bg-ink-950/70 px-2.5 py-1.5 text-[10px] text-ink-100 placeholder-ink-500 outline-none focus:border-brand-400/60"
                       />
+                      <p className="mt-1 text-[9px] leading-relaxed text-ink-500">
+                        Optional note added to the customer's status history. Leave blank to use
+                        the standard update message for this status.
+                      </p>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {nextStatuses.map((target) => (
                           <button
@@ -484,7 +502,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ request, canManage }) =>
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                           <span className="font-medium text-ink-200">
-                            {humanize(event.event_type)}
+                            {eventLabel(event.event_type)}
                             {event.to_status
                               ? ` → ${ORDER_STATUS_LABELS[event.to_status as StaffOrderStatus] ?? humanize(event.to_status)}`
                               : ''}
@@ -649,15 +667,15 @@ function NotesEditor({
 }) {
   const [notes, setNotes] = useState(order.internal_notes ?? '');
   const [busy, setBusy] = useState(false);
+  const trimmed = notes.trim();
+  const unchanged = trimmed === (order.internal_notes ?? '').trim();
+  const canSave = Boolean(trimmed) && !unchanged && !busy;
 
   const save = async () => {
-    if (busy || !notes.trim()) {
-      if (!notes.trim()) onError('Internal notes cannot be empty when saving.');
-      return;
-    }
+    if (!canSave) return;
     setBusy(true);
     try {
-      onUpdated(await updateStaffOrderNotes(request, order.id, notes.trim()));
+      onUpdated(await updateStaffOrderNotes(request, order.id, trimmed));
     } catch (error: unknown) {
       onError(errorText(error, 'Could not save internal notes.'));
     } finally {
@@ -668,19 +686,32 @@ function NotesEditor({
   return (
     <SectionCard
       title="Internal notes"
-      description="Visible to staff only; never shown to customers."
+      description="Optional. Visible to staff only; never shown to customers."
     >
-      <textarea
-        value={notes}
-        onChange={(event) => setNotes(event.target.value)}
-        rows={3}
-        placeholder="Internal handling notes…"
-        className="w-full resize-y rounded-lg border border-ink-700 bg-ink-950/70 px-2.5 py-1.5 text-[11px] text-ink-100 placeholder-ink-500 outline-none focus:border-brand-400/60"
-      />
-      <div className="mt-2 flex justify-end">
+      <label htmlFor="internal-notes" className="block">
+        <span className="flex flex-wrap items-center gap-1.5 text-[10px] font-medium text-ink-300">
+          Internal notes
+          <span className="rounded border border-ink-800 bg-ink-900/60 px-1.5 py-0.5 text-[8px] uppercase tracking-wider text-ink-500">
+            Optional
+          </span>
+        </span>
+        <textarea
+          id="internal-notes"
+          value={notes}
+          onChange={(event) => setNotes(event.target.value)}
+          rows={3}
+          maxLength={4000}
+          placeholder="e.g. Call customer before starting; manual payment arranged offline"
+          className="mt-1 w-full resize-y rounded-lg border border-ink-700 bg-ink-950/70 px-2.5 py-1.5 text-[11px] text-ink-100 placeholder-ink-500 outline-none focus:border-brand-400/60"
+        />
+      </label>
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        {!trimmed && (
+          <span className="text-[9px] text-ink-500">Add a note to enable saving.</span>
+        )}
         <button
           type="button"
-          disabled={busy}
+          disabled={!canSave}
           onClick={() => void save()}
           className="sp-btn-secondary px-3 py-1.5 text-[10px]"
         >

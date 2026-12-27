@@ -18,6 +18,7 @@ import {
   ErrorPanel,
   LoadingPanel,
   errorText,
+  eventLabel,
   formatDateTime,
   money,
   panelClass,
@@ -47,6 +48,7 @@ function orderAmount(order: CustomerOrderSummary): string {
   if (order.quotation_amount_cents !== null && order.quotation_amount_cents !== undefined) {
     return money(order.quotation_amount_cents, order.currency);
   }
+  if (order.total_cents <= 0) return 'Quote-based — awaiting quotation';
   return money(order.total_cents, order.currency);
 }
 
@@ -176,8 +178,10 @@ export function OrdersSection({
                     {order.created_at ? ` · created ${formatDateTime(order.created_at)}` : ''}
                   </p>
                 </div>
-                <div className="text-right">
-                  <div className="font-mono text-[12px] text-brand-200">{orderAmount(order)}</div>
+                <div className="min-w-0 text-right">
+                  <div className="break-words font-mono text-[12px] text-brand-200">
+                    {orderAmount(order)}
+                  </div>
                   <div className="text-[9px] text-ink-500">{paymentLabel(order.payment_status)}</div>
                 </div>
               </div>
@@ -321,7 +325,13 @@ function OrderDetailView({
               </div>
             )}
             <div className="mt-0.5 text-[9px] text-ink-500">
-              {order.quotation_ref ? `Quotation ${order.quotation_ref}` : 'Order total'}
+              {order.quotation_ref
+                ? `Quotation ${order.quotation_ref}`
+                : order.items.some((item) => item.is_quote_based) &&
+                    (order.quotation_amount_cents === null ||
+                      order.quotation_amount_cents === undefined)
+                  ? 'Quote-based request'
+                  : 'Order total'}
             </div>
           </div>
         </div>
@@ -522,7 +532,7 @@ function OrderDetailView({
               <li key={event.id} className="rounded-lg border border-ink-800 bg-ink-950/40 p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                   <span className="font-medium text-ink-200">
-                    {humanizeKey(event.event_type)}
+                    {eventLabel(event.event_type)}
                     {event.to_status ? ` → ${statusLabel(event.to_status)}` : ''}
                   </span>
                   <span className="text-[9px] text-ink-500">

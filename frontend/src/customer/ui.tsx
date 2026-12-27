@@ -98,6 +98,23 @@ export function paymentLabel(status: string): string {
   return labels[status] ?? status.replace(/_/g, ' ');
 }
 
+export function eventLabel(eventType: string): string {
+  const labels: Record<string, string> = {
+    draft_created: 'Draft prepared',
+    confirmed: 'Customer confirmed',
+    requirements_updated: 'Requirements updated',
+    quotation_requested: 'Quotation requested',
+    quotation_prepared: 'Quotation draft prepared',
+    quotation_sent: 'Manual quotation sent',
+    quotation_accepted: 'Quotation accepted',
+    status_changed: 'Status updated',
+    cancelled: 'Order cancelled',
+  };
+  if (labels[eventType]) return labels[eventType];
+  const fallback = eventType.replace(/[_-]+/g, ' ').trim();
+  return fallback ? fallback.charAt(0).toUpperCase() + fallback.slice(1) : eventType;
+}
+
 export function LoadingPanel({ label }: { label: string }) {
   return (
     <div className={`${panelClass} flex items-center justify-center gap-2 p-8 text-[11px] text-ink-400`}>
