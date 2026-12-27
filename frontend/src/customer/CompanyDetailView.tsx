@@ -60,6 +60,29 @@ function safeWebsiteUrl(website: string): string {
   return /^https?:\/\//i.test(website) ? website : `https://${website}`;
 }
 
+function joinList(items: string[]): string {
+  if (items.length <= 1) return items.join('');
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+function questionsForService(
+  questions: CompanyDetail['requirement_questions'],
+  service: CompanyService,
+): CompanyDetail['requirement_questions'] {
+  const relevant = questions.filter((question) => {
+    const categories = question.categories ?? [];
+    const services = question.services ?? [];
+    if (categories.length === 0 && services.length === 0) return true;
+    if (services.length > 0 && services.includes(service.code)) return true;
+    if (categories.length > 0 && service.category && categories.includes(service.category)) {
+      return true;
+    }
+    return false;
+  });
+  return relevant;
+}
+
 export function CompanyDetailView({
   session,
   companyId,
@@ -98,6 +121,23 @@ export function CompanyDetailView({
     company.location_status === 'verified' || company.location_status === 'city_only'
       ? (company.location ?? '').trim()
       : '';
+  const missingChannels = [
+    !contactLocation ? 'location' : null,
+    !contactWebsite ? 'website' : null,
+    !contactEmail ? 'email' : null,
+    !contactPhone ? 'phone' : null,
+  ].filter((value): value is string => Boolean(value));
+  const coreContactsMissing = !contactWebsite && !contactEmail && !contactPhone;
+  const unavailableSummary =
+    missingChannels.length > 0
+      ? `${joinList(missingChannels).replace(/^./, (first) => first.toUpperCase())} ${
+          missingChannels.length === 1 ? 'is' : 'are'
+        } not published for this company.${
+          coreContactsMissing
+            ? ' Use “Open company support” to get in touch.'
+            : ''
+        }`
+      : '';
 
   return (
     <div className="space-y-3">
@@ -116,7 +156,6 @@ export function CompanyDetailView({
             <p className="mt-0.5 text-[11px] text-ink-400">
               {company.industry}
               {company.founded_year ? ` · established ${company.founded_year}` : ''}
-              {contactLocation ? ` · ${contactLocation}` : ''}
             </p>
             {company.tagline && <p className="mt-2 text-sm text-brand-200">{company.tagline}</p>}
           </div>
@@ -125,17 +164,21 @@ export function CompanyDetailView({
           <p className="mt-3 text-[11px] leading-relaxed text-ink-400">{company.description}</p>
         )}
 
-        <div className="mt-3 flex min-w-0 max-w-full flex-wrap gap-2 text-[10px] text-ink-400">
-          {contactLocation ? (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1">
-              <MapPin className="h-3 w-3 shrink-0 text-brand-400" /> <span className="min-w-0 break-words">{contactLocation}</span>
-            </span>
-          ) : (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800/70 bg-ink-950/30 px-2 py-1 text-ink-500">
-              <MapPin className="h-3 w-3 shrink-0 text-ink-500" /> Location not provided
+        <div className="mt-3 flex min-w-0 max-w-full flex-wrap items-center gap-2 text-[10px] text-ink-400">
+          {contactLocation && (
+            <span
+              title={
+                company.location_status === 'city_only'
+                  ? 'City-level location'
+                  : 'Company location'
+              }
+              className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1"
+            >
+              <MapPin className="h-3 w-3 shrink-0 text-brand-400" />{' '}
+              <span className="min-w-0 break-words">{contactLocation}</span>
             </span>
           )}
-          {contactWebsite ? (
+          {contactWebsite && (
             <a
               href={safeWebsiteUrl(contactWebsite)}
               target="_blank"
@@ -145,12 +188,8 @@ export function CompanyDetailView({
               <Globe className="h-3 w-3 shrink-0 text-brand-400" />
               <span className="min-w-0 break-all">{contactWebsite}</span>
             </a>
-          ) : (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800/70 bg-ink-950/30 px-2 py-1 text-ink-500">
-              <Globe className="h-3 w-3 shrink-0 text-ink-500" /> Website not provided
-            </span>
           )}
-          {contactEmail ? (
+          {contactEmail && (
             <a
               href={`mailto:${contactEmail}`}
               className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1 text-ink-300 hover:text-brand-200"
@@ -158,21 +197,19 @@ export function CompanyDetailView({
               <Mail className="h-3 w-3 shrink-0 text-brand-400" />
               <span className="min-w-0 break-all">{contactEmail}</span>
             </a>
-          ) : (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800/70 bg-ink-950/30 px-2 py-1 text-ink-500">
-              <Mail className="h-3 w-3 shrink-0 text-ink-500" /> Email not provided
-            </span>
           )}
-          {contactPhone ? (
+          {contactPhone && (
             <a
               href={`tel:${contactPhone}`}
               className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800 bg-ink-950/40 px-2 py-1 text-ink-300 hover:text-brand-200"
             >
-              <Phone className="h-3 w-3 shrink-0 text-brand-400" /> <span className="min-w-0 break-words">{contactPhone}</span>
+              <Phone className="h-3 w-3 shrink-0 text-brand-400" />{' '}
+              <span className="min-w-0 break-words">{contactPhone}</span>
             </a>
-          ) : (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-ink-800/70 bg-ink-950/30 px-2 py-1 text-ink-500">
-              <Phone className="h-3 w-3 shrink-0 text-ink-500" /> Phone not provided
+          )}
+          {unavailableSummary && (
+            <span className="inline-flex min-w-0 max-w-full items-start rounded-lg border border-ink-800/70 bg-ink-950/30 px-2 py-1 leading-relaxed text-ink-500">
+              <span className="min-w-0 break-words">{unavailableSummary}</span>
             </span>
           )}
         </div>
@@ -610,11 +647,22 @@ function OrderComposer({
       packageRow.price_cents <= 0
     : true;
   const itemName = packageRow ? `${packageRow.name} (${service.name})` : service.name;
-  const questions = company.requirement_questions ?? [];
+  const questions = questionsForService(company.requirement_questions ?? [], service);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    const missingRequired = questions.filter(
+      (question) => question.required && !(answers[question.key] ?? '').trim(),
+    );
+    if (missingRequired.length > 0) {
+      setError(
+        `Please complete the required question${
+          missingRequired.length === 1 ? '' : 's'
+        }: ${missingRequired.map((question) => question.label).join(', ')}`,
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     const requirements: Record<string, string> = {};
@@ -716,22 +764,48 @@ function OrderComposer({
 
               {questions.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="text-xs font-semibold text-ink-200">Tell the company about your needs</h3>
+                  <div>
+                    <h3 className="text-xs font-semibold text-ink-200">
+                      Tell {company.name} about your {service.name} needs
+                    </h3>
+                    <p className="mt-1 text-[9px] leading-relaxed text-ink-500">
+                      Questions are tailored to the selected service. Fields marked Required
+                      must be completed; optional questions and additional notes can be left
+                      blank and confirmed with the company later.
+                    </p>
+                  </div>
                   {questions.map((question) => (
                     <label key={question.key} className="block">
-                      <span className="text-[10px] font-medium text-ink-300">{question.label}</span>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-medium text-ink-300">
+                          {question.label}
+                        </span>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[8px] uppercase tracking-wider ${
+                            question.required
+                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                              : 'border-ink-800 bg-ink-900/60 text-ink-500'
+                          }`}
+                        >
+                          {question.required ? 'Required' : 'Optional'}
+                        </span>
+                      </span>
                       <span className="mt-0.5 block text-[9px] leading-relaxed text-ink-500">
                         {question.prompt}
                       </span>
                       <textarea
                         value={answers[question.key] ?? ''}
-                        onChange={(event) =>
+                        onChange={(event) => {
                           setAnswers((current) => ({
                             ...current,
                             [question.key]: event.target.value,
-                          }))
-                        }
+                          }));
+                          setError(null);
+                        }}
                         rows={2}
+                        aria-required={question.required ? true : undefined}
+                        maxLength={1500}
+                        placeholder={question.placeholder || 'Share a short example…'}
                         className="mt-1 w-full resize-y rounded-lg border border-ink-700 bg-ink-950/70 px-2.5 py-1.5 text-[10px] text-ink-100 placeholder-ink-500 outline-none focus:border-brand-400/60"
                       />
                     </label>
@@ -753,13 +827,22 @@ function OrderComposer({
               )}
 
               <label className="block">
-                <span className="text-[10px] font-medium text-ink-300">Additional notes (optional)</span>
+                <span className="text-[10px] font-medium text-ink-300">
+                  Additional notes{' '}
+                  <span className="rounded border border-ink-800 bg-ink-900/60 px-1.5 py-0.5 text-[8px] uppercase tracking-wider text-ink-500">
+                    Optional
+                  </span>
+                </span>
                 <textarea
                   value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
+                  onChange={(event) => {
+                    setNotes(event.target.value);
+                    setError(null);
+                  }}
                   rows={3}
+                  maxLength={4000}
                   className="mt-1 w-full resize-y rounded-lg border border-ink-700 bg-ink-950/70 px-2.5 py-1.5 text-[10px] text-ink-100 placeholder-ink-500 outline-none focus:border-brand-400/60"
-                  placeholder="Anything else the company should know about your request…"
+                  placeholder="e.g. Preferred start date, budget range or links to existing assets"
                 />
               </label>
 

@@ -137,6 +137,14 @@ export interface CompanyRequirementQuestion {
   key: string;
   label: string;
   prompt: string;
+  /** Short example shown inside the answer box. */
+  placeholder?: string;
+  /** True only for the primary scope question; deadline and notes stay optional. */
+  required?: boolean;
+  /** Show this question only for matching service categories. */
+  categories?: string[];
+  /** Show this question only for matching service codes. */
+  services?: string[];
 }
 
 export interface CompanyDetail extends CompanySummary {
