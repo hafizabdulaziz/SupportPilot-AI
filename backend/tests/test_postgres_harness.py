@@ -3,13 +3,27 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy.engine.url import make_url
 
 from db_utils import (
     UnsafeTestDatabaseError,
     assert_safe_postgres_test_engine,
     assert_safe_test_engine,
 )
+
+
+class _URLOnlyEngine:
+    """Engine stand-in exposing only the parsed URL used by the safety guards.
+
+    Building an actual SQLAlchemy Engine for ``postgresql+psycopg2`` eagerly
+    imports the native ``psycopg2._psycopg`` DLL. These guard tests never open
+    a connection and only inspect ``engine.url``, so loading the DBAPI would be
+    unnecessary and can fail on Windows hosts where Application Control blocks
+    the driver binary.
+    """
+
+    def __init__(self, url: str) -> None:
+        self.url = make_url(url)
 
 
 def _configure(monkeypatch, url: str) -> None:
@@ -25,7 +39,7 @@ def test_postgres_guard_rejects_non_local_or_non_test_databases(monkeypatch):
         "postgresql+psycopg2://u:p@127.0.0.1:5432/postgres",
     ):
         _configure(monkeypatch, url)
-        engine = create_engine(url)
+        engine = _URLOnlyEngine(url)
         with pytest.raises(UnsafeTestDatabaseError):
             assert_safe_postgres_test_engine(engine)
 
@@ -33,11 +47,11 @@ def test_postgres_guard_rejects_non_local_or_non_test_databases(monkeypatch):
 def test_postgres_guard_requires_explicit_opt_in_and_matching_engine(monkeypatch):
     url = "postgresql+psycopg2://u:p@127.0.0.1:5432/supportpilot_test_ci"
     _configure(monkeypatch, url)
-    matching = create_engine(url)
+    matching = _URLOnlyEngine(url)
     assert assert_safe_postgres_test_engine(matching) == "supportpilot_test_ci"
     assert assert_safe_test_engine(matching).name == "supportpilot_test_ci"
 
-    other = create_engine(
+    other = _URLOnlyEngine(
         "postgresql+psycopg2://u:p@127.0.0.1:5432/supportpilot_test_other"
     )
     with pytest.raises(UnsafeTestDatabaseError):
@@ -51,7 +65,7 @@ def test_postgres_guard_requires_explicit_opt_in_and_matching_engine(monkeypatch
 def test_postgres_guard_requires_matching_port(monkeypatch):
     url = "postgresql+psycopg2://u:p@127.0.0.1:5432/supportpilot_test_ci"
     _configure(monkeypatch, url)
-    other_port = create_engine(
+    other_port = _URLOnlyEngine(
         "postgresql+psycopg2://u:p@127.0.0.1:6543/supportpilot_test_ci"
     )
     with pytest.raises(UnsafeTestDatabaseError):
@@ -62,6 +76,6 @@ def test_postgres_guard_rejects_non_test_environment(monkeypatch):
     url = "postgresql+psycopg2://u:p@127.0.0.1:5432/supportpilot_test_ci"
     _configure(monkeypatch, url)
     monkeypatch.setenv("APP_ENV", "production")
-    engine = create_engine(url)
+    engine = _URLOnlyEngine(url)
     with pytest.raises(UnsafeTestDatabaseError):
         assert_safe_postgres_test_engine(engine)
